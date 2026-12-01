@@ -11,7 +11,7 @@ services:
     buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/v1/health
-    autoDeploy: true
+    autoDeployTrigger: commit
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9"
@@ -39,7 +39,7 @@ services:
     branch: main
     buildCommand: bash scripts/render_build_web.sh
     staticPublishPath: frontend_flutter/build/web
-    autoDeploy: true
+    autoDeployTrigger: commit
     envVars:
       - key: FLUTTER_VERSION
         value: "3.44.2"
