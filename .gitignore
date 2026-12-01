@@ -63,3 +63,6 @@ frontend_flutter/linux/flutter/ephemeral/
 *.tmp
 *.bak
 tmp/
+
+# Archivo temporal con variables para Render
+.render-vars.txt
