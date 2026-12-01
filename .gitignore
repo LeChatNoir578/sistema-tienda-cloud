@@ -1,0 +1,65 @@
+# ---------------------------------------------------------------------------
+# Python / FastAPI
+# ---------------------------------------------------------------------------
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Variables de entorno y secretos
+# ---------------------------------------------------------------------------
+.env
+.env.*
+.deploy.env
+!.env.example
+
+# ---------------------------------------------------------------------------
+# Flutter / Dart
+# ---------------------------------------------------------------------------
+frontend_flutter/build/
+frontend_flutter/.dart_tool/
+frontend_flutter/.flutter-plugins
+frontend_flutter/.flutter-plugins-dependencies
+frontend_flutter/.packages
+frontend_flutter/.pub-cache/
+frontend_flutter/.pub/
+frontend_flutter/.idea/
+frontend_flutter/.metadata
+frontend_flutter/android/.gradle/
+frontend_flutter/ios/Pods/
+frontend_flutter/ios/.symlinks/
+frontend_flutter/macos/Pods/
+frontend_flutter/windows/flutter/ephemeral/
+frontend_flutter/linux/flutter/ephemeral/
+.pub-cache/
+
+# ---------------------------------------------------------------------------
+# macOS y editores
+# ---------------------------------------------------------------------------
+.DS_Store
+._*
+**/.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ---------------------------------------------------------------------------
+# Logs y temporales
+# ---------------------------------------------------------------------------
+*.log
+*.tmp
+*.bak
+tmp/

@@ -1,0 +1,340 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../config/screen_theme.dart';
+import '../models/producto.dart';
+import '../services/api_service.dart';
+import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
+import '../widgets/glass_button.dart';
+import '../widgets/glass_container.dart';
+import '../widgets/glass_feedback.dart';
+
+/// Modal Crystal Glass para registrar un producto nuevo.
+class AddProductDialog extends StatefulWidget {
+  const AddProductDialog({super.key, required this.api});
+
+  final ApiService api;
+
+  static Future<bool?> show(
+    BuildContext context, {
+    required ApiService api,
+    ScreenTheme? theme,
+  }) {
+    final resolved =
+        theme ??
+        GlassThemeScope.maybeOf(context) ??
+        ScreenTheme.dashboardFallback;
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (_) => GlassThemeScope(
+        theme: resolved,
+        child: AddProductDialog(api: api),
+      ),
+    );
+  }
+
+  @override
+  State<AddProductDialog> createState() => _AddProductDialogState();
+}
+
+class _AddProductDialogState extends State<AddProductDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _nombre = TextEditingController();
+  final _codigo = TextEditingController();
+  final _categoria = TextEditingController(text: 'General');
+  final _cantidad = TextEditingController(text: '1');
+  final _precio = TextEditingController();
+  final _especificaciones = TextEditingController();
+
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _codigo.dispose();
+    _categoria.dispose();
+    _cantidad.dispose();
+    _precio.dispose();
+    _especificaciones.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final cantidad = int.tryParse(_cantidad.text.trim());
+    final precio = parseDecimal(_precio.text);
+    if (cantidad == null || cantidad < 0) {
+      setState(
+        () => _error = 'La cantidad debe ser un entero mayor o igual a 0.',
+      );
+      return;
+    }
+    if (precio == null || precio < 0) {
+      setState(
+        () => _error = 'El precio debe ser un número mayor o igual a 0.',
+      );
+      return;
+    }
+
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+
+    try {
+      await widget.api.crearProducto(
+        ProductoInput(
+          nombre: _nombre.text.trim(),
+          codigoBarras: _codigo.text.trim().isEmpty
+              ? null
+              : _codigo.text.trim(),
+          cantidad: cantidad,
+          precioVenta: precio,
+          categoria: _categoria.text.trim().isEmpty
+              ? 'General'
+              : _categoria.text.trim(),
+          especificaciones: parseEspecificaciones(_especificaciones.text),
+        ),
+      );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(true);
+    } on ApiException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(
+        () => _error = 'No se pudo guardar el producto. Intenta de nuevo.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _guardando = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 560,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(24),
+            borderRadius: 24,
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const GlassIcon(
+                        icon: Icons.add_rounded,
+                        size: 52,
+                        iconSize: 26,
+                        color: AppTheme.accent,
+                      ),
+                      const SizedBox(width: 14),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Agregar producto',
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              'Registra una entrada al inventario',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: 'Cerrar',
+                        onPressed: _guardando
+                            ? null
+                            : () => Navigator.of(context).pop(false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Divider(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    height: 1,
+                  ),
+                  const SizedBox(height: 18),
+                  GlassTextField(
+                    controller: _nombre,
+                    hint: 'Nombre del producto *',
+                    icon: Icons.inventory_2_outlined,
+                    textInputAction: TextInputAction.next,
+                    autofocus: true,
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Escribe el nombre del producto';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  GlassTextField(
+                    controller: _codigo,
+                    hint: 'Código de barras (opcional)',
+                    icon: Icons.qr_code_2_rounded,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 12),
+                  GlassTextField(
+                    controller: _categoria,
+                    hint: 'Categoría',
+                    icon: Icons.category_outlined,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final compact = constraints.maxWidth < 400;
+                      final cantidadField = GlassTextField(
+                        controller: _cantidad,
+                        hint: 'Cantidad *',
+                        icon: Icons.numbers_rounded,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.next,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        validator: (value) {
+                          final parsed = int.tryParse((value ?? '').trim());
+                          if (parsed == null || parsed < 0) {
+                            return 'Cantidad inválida';
+                          }
+                          return null;
+                        },
+                      );
+                      final precioField = GlassTextField(
+                        controller: _precio,
+                        hint: 'Precio de venta *',
+                        icon: Icons.attach_money_rounded,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textInputAction: TextInputAction.next,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                        ],
+                        validator: (value) {
+                          final parsed = parseDecimal(value ?? '');
+                          if (parsed == null || parsed < 0) {
+                            return 'Precio inválido';
+                          }
+                          return null;
+                        },
+                      );
+
+                      if (compact) {
+                        return Column(
+                          children: [
+                            cantidadField,
+                            const SizedBox(height: 12),
+                            precioField,
+                          ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: cantidadField),
+                          const SizedBox(width: 12),
+                          Expanded(child: precioField),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  GlassTextField(
+                    controller: _especificaciones,
+                    hint:
+                        'Especificaciones: una por línea con "Clave: Valor" '
+                        '(ej. Color: Azul)',
+                    icon: Icons.notes_rounded,
+                    maxLines: 4,
+                    minLines: 3,
+                    keyboardType: TextInputType.multiline,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Si escribes "Clave: Valor" en cada línea se guardan como '
+                    'mapa; de lo contrario se guarda como texto libre.',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.55),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    GlassErrorBox(message: _error!),
+                  ],
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GlassButton(
+                          label: 'Cancelar',
+                          onPressed: _guardando
+                              ? null
+                              : () => Navigator.of(context).pop(false),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: GlassButton(
+                          label: 'Guardar',
+                          icon: Icons.save_outlined,
+                          primary: true,
+                          loading: _guardando,
+                          onPressed: _guardando ? null : _guardar,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

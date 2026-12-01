@@ -1,0 +1,33 @@
+{
+  "id": "bg_ventana_bahia",
+  "target_screen": "dashboard_screen",
+  "filename": "1000213294.jpg",
+  "asset_path": "assets/images/fondo_paisaje.jpg",
+  "orientation": "portrait",
+  "art_style": "gouache_digital_illustration",
+  "scene_description": "Ventana abierta de par en par con contraventanas de madera azul vibrante a izquierda y derecha sobre muro gris claro, enmarcando una bahía de aguas turquesa y azul cobalto con un velero blanco, colinas suaves al fondo, cielo azul con nubes blancas, maceta de barro a la izquierda y follaje verde en la esquina inferior derecha.",
+  "color_palette": {
+    "shutter_cobalt_blue": "#0D5BA8",
+    "water_cerulean": "#2487D6",
+    "sky_azure": "#6BB8EB",
+    "wall_cool_grey": "#AEB7C0",
+    "foliage_olive_green": "#688C4A",
+    "terracotta_pot": "#A85636",
+    "cloud_white": "#F4F8FB"
+  },
+  "glassmorphism_calibration": {
+    "luminance": "medium_high",
+    "background_scrim_overlay": "rgba(10, 22, 36, 0.32)",
+    "glass_tint_color": "#0B2540",
+    "glass_opacity_start": 0.22,
+    "glass_opacity_end": 0.08,
+    "blur_sigma_x": 16.0,
+    "blur_sigma_y": 16.0,
+    "border_color": "rgba(255, 255, 255, 0.32)",
+    "border_width": 1.2,
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#DDF0FF",
+    "accent_button": "#1572C9",
+    "accent_highlight": "#3FA9F5"
+  }
+}

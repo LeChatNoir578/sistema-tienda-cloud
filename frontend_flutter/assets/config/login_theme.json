@@ -1,0 +1,33 @@
+{
+  "id": "bg_arco_mediterraneo",
+  "target_screen": "login_screen",
+  "filename": "1000213295.jpg",
+  "asset_path": "assets/images/fondo_login.jpg",
+  "orientation": "portrait",
+  "art_style": "impasto_oil_painting",
+  "scene_description": "Arco de piedra clara texturizada con enredadera superior izquierda, puerta de madera azul cobalto entreabierta a la derecha, farol colgante negro en la parte superior del arco, terraza de piedra ocre con macetas de terracota (flores rosas) y vista al mar azul profundo bajo cielo despejado.",
+  "color_palette": {
+    "primary_blue": "#195396",
+    "sky_light_blue": "#85C7EB",
+    "stone_wall_white_grey": "#CBD3DA",
+    "terracotta_accent": "#B84925",
+    "floral_pink": "#E36B88",
+    "warm_stone_floor": "#D4A36A",
+    "dark_shadow": "#1B2A38"
+  },
+  "glassmorphism_calibration": {
+    "luminance": "high",
+    "background_scrim_overlay": "rgba(12, 24, 38, 0.36)",
+    "glass_tint_color": "#0F233A",
+    "glass_opacity_start": 0.24,
+    "glass_opacity_end": 0.1,
+    "blur_sigma_x": 18.0,
+    "blur_sigma_y": 18.0,
+    "border_color": "rgba(255, 255, 255, 0.35)",
+    "border_width": 1.2,
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#E2EEF8",
+    "accent_button": "#1E6BB8",
+    "accent_highlight": "#E36B88"
+  }
+}

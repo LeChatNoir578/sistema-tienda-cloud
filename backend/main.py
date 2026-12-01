@@ -1,0 +1,98 @@
+"""Punto de entrada de la API FastAPI del Sistema de Tienda Cloud."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from . import config
+from .database import close_db, get_db, init_db
+from .routes import auth, facturas, productos
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger("sistema_tienda")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Inicializa Atlas al arrancar y cierra Motor al apagar."""
+    app.state.db_ready = False
+    if config.IS_DEFAULT_SECRET:
+        logger.warning(
+            "SECRET_KEY está usando el valor de desarrollo. "
+            "Configura una clave segura en Render."
+        )
+    try:
+        await init_db()
+        app.state.db_ready = True
+    except Exception as exc:  # noqa: BLE001
+        logger.error(
+            "MongoDB no disponible al arrancar (%s). La API responderá en modo "
+            "degradado y reintentará en /api/v1/health.",
+            exc,
+        )
+    yield
+    await close_db()
+
+
+app = FastAPI(
+    title="Sistema de Tienda Cloud API",
+    description=(
+        "API de inventario y facturación para tienda. "
+        "FastAPI + MongoDB Atlas (Motor)."
+    ),
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+)
+
+app.include_router(auth.router, prefix="/api/v1")
+app.include_router(productos.router, prefix="/api/v1")
+app.include_router(facturas.router, prefix="/api/v1")
+
+
+@app.get("/", tags=["Sistema"])
+async def root() -> dict:
+    """Información básica del servicio."""
+    return {
+        "servicio": "Sistema de Tienda Cloud API",
+        "version": app.version,
+        "docs": "/docs",
+        "health": "/api/v1/health",
+    }
+
+
+@app.get("/api/v1/health", tags=["Sistema"])
+async def health():
+    """Ping real a MongoDB Atlas para health checks de Render."""
+    try:
+        await get_db().command("ping")
+        if not getattr(app.state, "db_ready", False):
+            await init_db()
+            app.state.db_ready = True
+        return {"status": "ok", "database": "connected"}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Health check falló: %s", exc)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "error",
+                "database": "disconnected",
+                "detail": str(exc)[:200],
+            },
+        )

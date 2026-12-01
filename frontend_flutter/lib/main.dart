@@ -1,0 +1,25 @@
+import 'package:flutter/material.dart';
+
+import 'config/api_config.dart';
+import 'screens/login_screen.dart';
+import 'theme/app_theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ApiConfig.load();
+  runApp(const TiendaApp());
+}
+
+class TiendaApp extends StatelessWidget {
+  const TiendaApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Sistema Tienda Cloud',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.dark(),
+      home: const LoginScreen(),
+    );
+  }
+}

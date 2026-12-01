@@ -1,0 +1,299 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../config/api_config.dart';
+import '../models/producto.dart';
+
+/// Error controlado de la API con código HTTP y mensaje legible.
+class ApiException implements Exception {
+  ApiException(this.statusCode, this.message);
+
+  final int statusCode;
+  final String message;
+
+  bool get esNoAutorizado => statusCode == 401;
+
+  @override
+  String toString() => message;
+}
+
+class LoginResult {
+  const LoginResult({
+    required this.accessToken,
+    required this.tokenType,
+    required this.tienda,
+  });
+
+  final String accessToken;
+  final String tokenType;
+  final String tienda;
+}
+
+/// Cliente HTTP de la API del Sistema de Tienda Cloud.
+class ApiService {
+  ApiService({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
+  static const Duration _timeout = Duration(seconds: 25);
+
+  void dispose() {
+    _client.close();
+  }
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final uri = Uri.parse('${ApiConfig.apiBaseUrl}$path');
+    if (query == null || query.isEmpty) {
+      return uri;
+    }
+    return uri.replace(queryParameters: query);
+  }
+
+  Map<String, String> _headers({required bool auth}) {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
+    };
+    if (auth) {
+      final token = ApiConfig.token;
+      if (token == null || token.isEmpty) {
+        throw ApiException(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+      }
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+    bool auth = true,
+  }) async {
+    final uri = _uri(path, query);
+    late final http.Response response;
+
+    try {
+      switch (method) {
+        case 'GET':
+          response = await _client
+              .get(uri, headers: _headers(auth: auth))
+              .timeout(_timeout);
+        case 'POST':
+          response = await _client
+              .post(
+                uri,
+                headers: _headers(auth: auth),
+                body: jsonEncode(body ?? const <String, dynamic>{}),
+              )
+              .timeout(_timeout);
+        case 'PATCH':
+          response = await _client
+              .patch(
+                uri,
+                headers: _headers(auth: auth),
+                body: jsonEncode(body ?? const <String, dynamic>{}),
+              )
+              .timeout(_timeout);
+        case 'DELETE':
+          response = await _client
+              .delete(uri, headers: _headers(auth: auth))
+              .timeout(_timeout);
+        default:
+          throw ApiException(400, 'Método HTTP no soportado: $method');
+      }
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw ApiException(
+        408,
+        'La API tardó demasiado en responder. Verifica el servidor.',
+      );
+    } on http.ClientException {
+      throw ApiException(
+        503,
+        'No se pudo conectar con la API. Revisa la URL del servidor.',
+      );
+    } catch (_) {
+      throw ApiException(
+        503,
+        'No se pudo conectar con la API. Revisa la URL y tu conexión.',
+      );
+    }
+
+    return _decode(response);
+  }
+
+  dynamic _decode(http.Response response) {
+    final raw = response.bodyBytes.isEmpty
+        ? ''
+        : utf8.decode(response.bodyBytes, allowMalformed: true);
+
+    dynamic data;
+    if (raw.isNotEmpty) {
+      try {
+        data = jsonDecode(raw);
+      } catch (_) {
+        data = raw;
+      }
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return data;
+    }
+    throw ApiException(
+      response.statusCode,
+      _errorMessage(data, response.statusCode),
+    );
+  }
+
+  String _errorMessage(dynamic data, int statusCode) {
+    if (data is Map && data['detail'] != null) {
+      final detail = data['detail'];
+      if (detail is String && detail.trim().isNotEmpty) {
+        return detail;
+      }
+      if (detail is List) {
+        final mensajes = detail
+            .map((item) {
+              if (item is Map) {
+                return (item['msg'] ?? item.toString()).toString();
+              }
+              return item.toString();
+            })
+            .where((item) => item.trim().isNotEmpty)
+            .toList();
+        if (mensajes.isNotEmpty) {
+          return mensajes.join('\n');
+        }
+      }
+    }
+    switch (statusCode) {
+      case 401:
+        return 'Usuario o contraseña incorrectos, o la sesión expiró.';
+      case 403:
+        return 'No tienes permisos para realizar esta acción.';
+      case 404:
+        return 'El recurso solicitado no existe.';
+      case 409:
+        return 'La operación no se pudo completar por un conflicto de datos.';
+      case 422:
+        return 'Revisa los datos capturados e intenta de nuevo.';
+      default:
+        if (statusCode >= 500) {
+          return 'El servidor no está disponible. Intenta más tarde.';
+        }
+        return 'Error inesperado (HTTP $statusCode).';
+    }
+  }
+
+  Future<LoginResult> login({
+    required String username,
+    required String password,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/auth/login',
+      auth: false,
+      body: {'username': username, 'password': password},
+    );
+    if (data is! Map) {
+      throw ApiException(
+        500,
+        'Respuesta inválida del servidor al iniciar sesión.',
+      );
+    }
+    return LoginResult(
+      accessToken: (data['access_token'] ?? '').toString(),
+      tokenType: (data['token_type'] ?? 'bearer').toString(),
+      tienda: (data['tienda'] ?? 'Mi Tienda').toString(),
+    );
+  }
+
+  Future<List<Producto>> getProductos({String q = ''}) async {
+    final term = q.trim();
+    final data = await _request(
+      'GET',
+      '/productos',
+      query: term.isEmpty ? null : {'q': term},
+    );
+    if (data is! List) {
+      throw ApiException(
+        500,
+        'La lista de productos tiene un formato inválido.',
+      );
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Producto.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Producto> obtenerProducto(String id) async {
+    final data = await _request('GET', '/productos/$id');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del servidor.');
+    }
+    return Producto.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Producto> crearProducto(ProductoInput input) async {
+    final data = await _request('POST', '/productos', body: input.toJson());
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear el producto.');
+    }
+    return Producto.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Producto> ajustarStock(String id, int delta) async {
+    final data = await _request(
+      'PATCH',
+      '/productos/$id/ajustar',
+      body: {'delta': delta},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al ajustar el stock.');
+    }
+    return Producto.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarProducto(String id) async {
+    final data = await _request('DELETE', '/productos/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Producto eliminado correctamente.';
+  }
+
+  Future<List<Factura>> getFacturas({int limite = 100}) async {
+    final data = await _request(
+      'GET',
+      '/facturas',
+      query: {'limite': '$limite'},
+    );
+    if (data is! List) {
+      throw ApiException(
+        500,
+        'La lista de facturas tiene un formato inválido.',
+      );
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Factura.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Factura> crearFactura(List<FacturaItem> items) async {
+    final data = await _request(
+      'POST',
+      '/facturas',
+      body: {'items': items.map((item) => item.toJson()).toList()},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear la factura.');
+    }
+    return Factura.fromJson(Map<String, dynamic>.from(data));
+  }
+}

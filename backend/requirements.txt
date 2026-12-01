@@ -1,0 +1,13 @@
+# Dependencias de producción del backend (Render / Python 3.11+)
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+motor==3.7.1
+pymongo==4.20.2
+certifi==2026.11.20
+# Necesario para resolver cadenas MongoDB Atlas mongodb+srv://
+dnspython==2.9.2
+pydantic==2.14.4
+PyJWT==2.15.1
+passlib[bcrypt]==1.9.5
+bcrypt==5.0.0
+python-dotenv==1.2.4

@@ -1,0 +1,53 @@
+services:
+  # ---------------------------------------------------------------------------
+  # API (FastAPI + MongoDB Atlas)
+  # ---------------------------------------------------------------------------
+  - type: web
+    name: sistema-tienda-api
+    runtime: python
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: MONGODB_URI
+        sync: false
+      - key: DB_NAME
+        value: sistema_tienda
+      - key: SECRET_KEY
+        generateValue: true
+      - key: TOKEN_EXPIRE_MINUTES
+        value: "720"
+      - key: TIENDA_NOMBRE
+        value: Mi Tienda
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+
+  # ---------------------------------------------------------------------------
+  # App Flutter Web (sitio estático, siempre encendido)
+  # ---------------------------------------------------------------------------
+  - type: web
+    name: sistema-tienda-web
+    runtime: static
+    branch: main
+    buildCommand: bash scripts/render_build_web.sh
+    staticPublishPath: frontend_flutter/build/web
+    autoDeploy: true
+    envVars:
+      - key: FLUTTER_VERSION
+        value: "3.44.2"
+      # URL pública de la API. Si Render cambia el nombre del servicio de la API,
+      # actualiza este valor y vuelve a desplegar el sitio estático.
+      - key: API_BASE_URL
+        value: https://sistema-tienda-api.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
