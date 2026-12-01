@@ -4,8 +4,8 @@ Esta guía deja la app publicada en Internet con dos servicios gratuitos de Rend
 
 | Servicio | Tipo | URL esperada |
 | --- | --- | --- |
-| `sistema-tienda-api` | Web (Python/FastAPI) | `https://sistema-tienda-api.onrender.com` |
-| `sistema-tienda-web` | Sitio estático (Flutter Web) | `https://sistema-tienda-web.onrender.com` |
+| `sistema-tienda-api-q4v7` | Web (Python/FastAPI) | `https://sistema-tienda-api-q4v7.onrender.com` |
+| `sistema-tienda-web-q4v7` | Sitio estático (Flutter Web) | `https://sistema-tienda-web-q4v7.onrender.com` |
 
 Los datos viven en **MongoDB Atlas** (capa gratuita M0), así que sobreviven a
 los reinicios y despliegues de Render.
@@ -77,10 +77,10 @@ https://render.com/deploy?repo=https://github.com/TU_USUARIO/sistema-tienda-clou
 
 ```bash
 # La API debe responder "ok" y "connected"
-curl https://sistema-tienda-api.onrender.com/api/v1/health
+curl https://sistema-tienda-api-q4v7.onrender.com/api/v1/health
 
 # La app debe devolver 200
-curl -I https://sistema-tienda-web.onrender.com
+curl -I https://sistema-tienda-web-q4v7.onrender.com
 ```
 
 En la app entra con:
@@ -94,7 +94,7 @@ En la app entra con:
 
 ## 5. Usarla en el móvil
 
-1. Abre `https://sistema-tienda-web.onrender.com` en Chrome (Android) o Safari
+1. Abre `https://sistema-tienda-web-q4v7.onrender.com` en Chrome (Android) o Safari
    (iPhone).
 2. Menú del navegador → **Agregar a la pantalla de inicio**. Al ser una PWA con
    HTTPS queda como una app con ícono propio.
@@ -108,8 +108,8 @@ En la app entra con:
   minutos sin uso. La primera petición puede tardar 30–60 segundos en
   despertarlo; después responde normal. El sitio estático no se suspende.
 - **Cambiar la URL de la API:** si Render le agrega un sufijo al nombre
-  (`sistema-tienda-api-xxxx`), edita la variable `API_BASE_URL` del servicio
-  `sistema-tienda-web` y vuelve a desplegarlo.
+  (`sistema-tienda-api-q4v7-xxxx`), edita la variable `API_BASE_URL` del servicio
+  `sistema-tienda-web-q4v7` y vuelve a desplegarlo.
 - **Cambiar la contraseña del admin:** se define con `ADMIN_PASSWORD` al crear
   la base por primera vez. Si ya existe el usuario, cámbiala desde la base o
   borra la colección `usuarios` y reinicia el servicio para que se vuelva a
