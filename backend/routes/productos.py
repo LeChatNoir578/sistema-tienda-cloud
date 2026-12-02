@@ -102,6 +102,38 @@ async def listar_productos(
     return [ProductoOut(**doc_to_api(doc)) for doc in documentos]
 
 
+@router.get("/codigo/{codigo:path}", response_model=ProductoOut)
+async def obtener_producto_por_codigo(codigo: str) -> ProductoOut:
+    """Busca un producto por su código de barras exacto.
+
+    Se usa desde la consulta rápida de precio del Dashboard. Si el código no
+    existe se responde 404 para que el frontend ofrezca darlo de alta con ese
+    mismo código ya prellenado.
+    """
+    limpio = codigo.strip()
+    if not limpio:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El código de barras no puede estar vacío",
+        )
+
+    productos = get_db().productos
+    documento = await productos.find_one({"codigo_barras": limpio})
+    if documento is None:
+        # Tolerancia a lectores que cambian mayúsculas/minúsculas (Code 39/128).
+        patron = "^" + re.escape(limpio) + "$"
+        documento = await productos.find_one(
+            {"codigo_barras": {"$regex": patron, "$options": "i"}}
+        )
+
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Producto no registrado para el código {limpio}",
+        )
+    return ProductoOut(**doc_to_api(documento))
+
+
 @router.get("/{producto_id}", response_model=ProductoOut)
 async def obtener_producto(producto_id: str) -> ProductoOut:
     """Obtiene un producto puntual por su identificador."""

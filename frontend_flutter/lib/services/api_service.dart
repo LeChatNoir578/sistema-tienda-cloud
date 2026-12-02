@@ -231,6 +231,32 @@ class ApiService {
         .toList();
   }
 
+  /// Busca un producto por su código de barras exacto.
+  ///
+  /// Devuelve `null` cuando el código no está registrado (HTTP 404), para que
+  /// la consulta rápida de precio pueda ofrecer darlo de alta.
+  Future<Producto?> buscarPorCodigo(String codigo) async {
+    final limpio = codigo.trim();
+    if (limpio.isEmpty) {
+      return null;
+    }
+    try {
+      final data = await _request(
+        'GET',
+        '/productos/codigo/${Uri.encodeComponent(limpio)}',
+      );
+      if (data is! Map) {
+        throw ApiException(500, 'Respuesta inválida del servidor.');
+      }
+      return Producto.fromJson(Map<String, dynamic>.from(data));
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   Future<Producto> obtenerProducto(String id) async {
     final data = await _request('GET', '/productos/$id');
     if (data is! Map) {

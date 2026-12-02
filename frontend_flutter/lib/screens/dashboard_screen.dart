@@ -5,15 +5,20 @@ import 'package:flutter/material.dart';
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/add_product_dialog.dart';
+import '../dialogs/checkout_dialog.dart';
+import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
+import '../models/cuenta.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/product_card.dart';
+import '../widgets/scan_button.dart';
 import 'login_screen.dart';
 
 /// Pantalla 2: dashboard de una sola vista con búsqueda, acciones y grid.
@@ -32,6 +37,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final ApiService _api = ApiService();
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _ajustando = <String>{};
+  final Cuenta _cuenta = Cuenta();
 
   List<Producto> _productos = [];
   Timer? _debounce;
@@ -174,6 +180,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         if (index >= 0) {
           _productos[index] = actualizado;
         }
+        _cuenta.sincronizar(actualizado);
       });
     } on ApiException catch (error) {
       if (!mounted) {
@@ -201,10 +208,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       api: _api,
       theme: _theme,
     );
-    if (!mounted || creado != true) {
+    if (!mounted || creado == null) {
       return;
     }
-    _snack('Producto agregado al inventario.');
+    _snack('${creado.nombre} agregado al inventario.');
     await _cargar(q: _searchController.text);
   }
 
@@ -219,6 +226,108 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     _snack(mensaje);
     await _cargar(q: _searchController.text);
+    await _sincronizarCuenta();
+  }
+
+  /// Consulta rápida de precio con el escáner del buscador.
+  Future<void> _abrirEscaner() async {
+    final result = await PriceScanDialog.show(
+      context,
+      api: _api,
+      theme: _theme,
+    );
+    if (!mounted || result == null) {
+      return;
+    }
+
+    final producto = result.producto;
+    final agregado =
+        result.accion == PriceScanAction.agregarCuenta && producto != null;
+
+    if (result.productoCreado) {
+      await _cargar(q: _searchController.text);
+      if (!mounted) {
+        return;
+      }
+    }
+
+    if (agregado) {
+      final previas = _cuenta.cantidadDe(producto.id);
+      final ok = _cuenta.agregar(producto);
+      setState(() {});
+      if (ok) {
+        _snack(
+          '${producto.nombre} agregado a la cuenta · '
+          '${formatMoney(_cuenta.total)} en total.',
+          actionLabel: 'Cobrar',
+          onAction: _abrirCobrar,
+        );
+      } else if (previas > 0) {
+        _snack(
+          'Sin más existencias de ${producto.nombre} '
+          '(stock ${producto.cantidad}).',
+        );
+      } else {
+        _snack('${producto.nombre} no tiene existencias.');
+      }
+      return;
+    }
+
+    if (result.productoCreado) {
+      _snack('Producto registrado en el inventario.');
+    }
+  }
+
+  /// Abre la cuenta de cobro con el escáner continuo.
+  Future<void> _abrirCobrar() async {
+    final result = await CheckoutDialog.show(
+      context,
+      api: _api,
+      theme: _theme,
+      cuenta: _cuenta,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+
+    final factura = result?.factura;
+    if (factura != null) {
+      _snack(
+        'Venta cobrada: ${factura.folio} · ${formatMoney(factura.total)}.',
+      );
+    }
+
+    if (factura != null || (result?.inventarioCambiado ?? false)) {
+      await _cargar(q: _searchController.text);
+    }
+  }
+
+  /// Refresca los renglones de la cuenta con los datos más recientes.
+  Future<void> _sincronizarCuenta() async {
+    if (_cuenta.vacia) {
+      return;
+    }
+    try {
+      final productos = await _api.getProductos();
+      if (!mounted) {
+        return;
+      }
+      final porId = <String, Producto>{
+        for (final producto in productos) producto.id: producto,
+      };
+      for (final item in _cuenta.items.toList()) {
+        final actual = porId[item.producto.id];
+        if (actual == null) {
+          _cuenta.quitar(item);
+        } else {
+          _cuenta.sincronizar(actual);
+        }
+      }
+      setState(() {});
+    } catch (_) {
+      // Si la API no responde, la cuenta se conserva tal cual está.
+    }
   }
 
   void _manejarSesionExpirada() {
@@ -245,14 +354,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  void _snack(String message) {
+  void _snack(String message, {String? actionLabel, VoidCallback? onAction}) {
     if (!mounted) {
       return;
     }
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: actionLabel != null && onAction != null
+              ? SnackBarAction(label: actionLabel, onPressed: onAction)
+              : null,
+        ),
+      );
   }
 
   @override
@@ -269,6 +385,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final desktop = constraints.maxWidth >= 1000;
+              final short = constraints.maxHeight < 560;
               return Padding(
                 padding: EdgeInsets.fromLTRB(
                   desktop ? 24 : 14,
@@ -287,17 +404,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               children: [
                                 SizedBox(
                                   width: 302,
-                                  child: _buildActionPanel(),
+                                  child: _buildActionPanel(dense: short),
                                 ),
                                 const SizedBox(width: 18),
-                                Expanded(child: _buildProductsPanel()),
+                                Expanded(
+                                  child: _buildProductsPanel(dense: short),
+                                ),
                               ],
                             )
                           : Column(
                               children: [
-                                _buildActionPanel(horizontal: true),
+                                _buildActionPanel(
+                                  horizontal: true,
+                                  dense: short,
+                                ),
                                 const SizedBox(height: 12),
-                                Expanded(child: _buildProductsPanel()),
+                                Expanded(
+                                  child: _buildProductsPanel(dense: short),
+                                ),
                               ],
                             ),
                     ),
@@ -317,7 +441,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       borderRadius: 20,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 760;
+          final compact = constraints.maxWidth < 560;
 
           final brand = Row(
             mainAxisSize: MainAxisSize.min,
@@ -360,20 +484,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           );
 
-          final search = GlassTextField(
-            controller: _searchController,
-            hint: 'Buscar en el inventario...',
-            icon: Icons.search_rounded,
-            onChanged: _onBuscar,
-            suffix: _searchController.text.isEmpty
-                ? null
-                : GlassIconButton(
-                    icon: Icons.close_rounded,
-                    size: 32,
-                    iconSize: 16,
-                    tooltip: 'Limpiar búsqueda',
-                    onPressed: _limpiarBusqueda,
-                  ),
+          final cuentaChip = Tooltip(
+            message: 'Abrir cuenta de cobro',
+            child: _buildCuentaChip(compact: compact),
           );
 
           final logout = GlassIconButton(
@@ -383,17 +496,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           );
 
           if (compact) {
-            return Column(
+            return Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(child: brand),
-                    const SizedBox(width: 10),
-                    logout,
-                  ],
-                ),
-                const SizedBox(height: 12),
-                search,
+                Expanded(child: brand),
+                const SizedBox(width: 8),
+                cuentaChip,
+                const SizedBox(width: 8),
+                logout,
               ],
             );
           }
@@ -401,9 +510,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           return Row(
             children: [
               Expanded(child: brand),
-              const SizedBox(width: 24),
-              SizedBox(width: 360, child: search),
-              const SizedBox(width: 12),
+              const SizedBox(width: 16),
+              cuentaChip,
+              const SizedBox(width: 10),
               logout,
             ],
           );
@@ -412,13 +521,71 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildActionPanel({bool horizontal = false}) {
+  Widget _buildCuentaChip({bool compact = false}) {
+    final vacia = _cuenta.vacia;
+    final color = vacia ? Colors.white : AppTheme.accent;
+    return GlassContainer(
+      onTap: _abrirCobrar,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 13, vertical: 8),
+      borderRadius: 14,
+      showShadow: false,
+      borderColor: color.withValues(alpha: vacia ? 0.20 : 0.55),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          color.withValues(alpha: vacia ? 0.08 : 0.22),
+          color.withValues(alpha: 0.04),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GlassIcon(
+            icon: Icons.shopping_cart_outlined,
+            size: compact ? 34 : 38,
+            iconSize: compact ? 17 : 18,
+            color: vacia ? Colors.white70 : color,
+          ),
+          SizedBox(width: compact ? 7 : 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                vacia ? 'Cuenta' : 'Cuenta · ${_cuenta.unidades}',
+                style: TextStyle(
+                  fontSize: compact ? 9.5 : 10,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white.withValues(alpha: 0.70),
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                formatMoney(_cuenta.total),
+                style: TextStyle(
+                  fontSize: compact ? 13 : 15,
+                  fontWeight: FontWeight.w800,
+                  color: vacia ? Colors.white70 : color,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionPanel({bool horizontal = false, bool dense = false}) {
     final agregar = _ActionTile(
       icon: Icons.add_rounded,
       title: 'Agregar producto',
       subtitle: 'Entrada de inventario',
       accent: AppTheme.accent,
       onTap: _abrirAgregar,
+      vertical: horizontal,
+      dense: dense,
     );
     final quitar = _ActionTile(
       icon: Icons.remove_rounded,
@@ -426,158 +593,218 @@ class _DashboardScreenState extends State<DashboardScreen> {
       subtitle: 'Ajustar stock o eliminar',
       accent: AppTheme.warning,
       onTap: _abrirQuitar,
+      vertical: horizontal,
+      dense: dense,
+    );
+    final cobrar = _ActionTile(
+      icon: Icons.payments_rounded,
+      title: 'Cobrar',
+      subtitle: _cuenta.vacia
+          ? 'Cuenta y escáner continuo'
+          : '${_cuenta.renglones} art. · ${formatMoney(_cuenta.total)}',
+      accent: AppTheme.success,
+      onTap: _abrirCobrar,
+      vertical: horizontal,
+      dense: dense,
     );
 
     return GlassContainer(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(dense ? 10 : 16),
       borderRadius: 20,
       child: Column(
         mainAxisSize: horizontal ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const GlassIcon(
-                icon: Icons.touch_app_outlined,
-                size: 38,
-                iconSize: 18,
-                color: AppTheme.accentBlue,
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Acciones rápidas',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(height: 1),
-                    Text(
-                      'Todo se guarda en Atlas',
-                      style: TextStyle(fontSize: 10.5, color: Colors.white60),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          if (horizontal)
+          if (!horizontal && !dense) ...[
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: agregar),
-                const SizedBox(width: 12),
-                Expanded(child: quitar),
+                const GlassIcon(
+                  icon: Icons.touch_app_outlined,
+                  size: 38,
+                  iconSize: 18,
+                  color: AppTheme.accentBlue,
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Acciones rápidas',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      SizedBox(height: 1),
+                      Text(
+                        'Todo se guarda en Atlas',
+                        style: TextStyle(fontSize: 10.5, color: Colors.white60),
+                      ),
+                    ],
+                  ),
+                ),
               ],
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (horizontal)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: agregar),
+                  const SizedBox(width: 10),
+                  Expanded(child: quitar),
+                  const SizedBox(width: 10),
+                  Expanded(child: cobrar),
+                ],
+              ),
             )
           else ...[
             agregar,
             const SizedBox(height: 12),
             quitar,
-            const Spacer(),
-            const SizedBox(height: 14),
-            GlassContainer(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              borderRadius: 14,
-              showShadow: false,
-              child: Row(
-                children: [
-                  GlassIcon(
-                    icon: Icons.analytics_outlined,
-                    size: 36,
-                    iconSize: 17,
-                    color: AppTheme.stockColor(_totalUnidades > 0 ? 1 : 0),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$_totalUnidades unidades',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        Text(
-                          'en ${_productos.length} productos',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: Colors.white.withValues(alpha: 0.58),
-                          ),
-                        ),
-                      ],
+            const SizedBox(height: 12),
+            cobrar,
+            if (!dense) ...[
+              const Spacer(),
+              const SizedBox(height: 14),
+              GlassContainer(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                borderRadius: 14,
+                showShadow: false,
+                child: Row(
+                  children: [
+                    GlassIcon(
+                      icon: Icons.analytics_outlined,
+                      size: 36,
+                      iconSize: 17,
+                      color: AppTheme.stockColor(_totalUnidades > 0 ? 1 : 0),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$_totalUnidades unidades',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'en ${_productos.length} productos',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Colors.white.withValues(alpha: 0.58),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         ],
       ),
     );
   }
 
-  Widget _buildProductsPanel() {
+  Widget _buildProductsPanel({bool dense = false}) {
     return GlassContainer(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(dense ? 12 : 16),
       borderRadius: 20,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const GlassIcon(
-                icon: Icons.grid_view_rounded,
-                size: 38,
-                iconSize: 18,
-                color: AppTheme.accentBlue,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Inventario',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      '$_totalUnidades unidades en existencia',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: Colors.white.withValues(alpha: 0.58),
-                      ),
-                    ),
-                  ],
+          if (!dense) ...[
+            Row(
+              children: [
+                const GlassIcon(
+                  icon: Icons.grid_view_rounded,
+                  size: 38,
+                  iconSize: 18,
+                  color: AppTheme.accentBlue,
                 ),
-              ),
-              GlassChip(
-                label: '${_productos.length}',
-                icon: Icons.inventory_2_outlined,
-                color: AppTheme.accentBlue,
-                fontSize: 10.5,
-              ),
-              const SizedBox(width: 8),
-              GlassIconButton(
-                icon: Icons.refresh_rounded,
-                size: 38,
-                iconSize: 18,
-                tooltip: 'Actualizar inventario',
-                onPressed: _buscando ? null : _refrescar,
-              ),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Inventario',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        '$_totalUnidades unidades en existencia',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: Colors.white.withValues(alpha: 0.58),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                GlassChip(
+                  label: '${_productos.length}',
+                  icon: Icons.inventory_2_outlined,
+                  color: AppTheme.accentBlue,
+                  fontSize: 10.5,
+                ),
+                const SizedBox(width: 8),
+                GlassIconButton(
+                  icon: Icons.refresh_rounded,
+                  size: 38,
+                  iconSize: 18,
+                  tooltip: 'Actualizar inventario',
+                  onPressed: _buscando ? null : _refrescar,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 460;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: GlassTextField(
+                      controller: _searchController,
+                      hint: compact
+                          ? 'Buscar producto...'
+                          : 'Buscar por nombre, código o categoría...',
+                      icon: Icons.search_rounded,
+                      onChanged: _onBuscar,
+                      suffix: _searchController.text.isEmpty
+                          ? null
+                          : GlassIconButton(
+                              icon: Icons.close_rounded,
+                              size: 32,
+                              iconSize: 16,
+                              tooltip: 'Limpiar búsqueda',
+                              onPressed: _limpiarBusqueda,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  ScanButton(compact: compact, onPressed: _abrirEscaner),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: dense ? 6 : 8),
           AnimatedOpacity(
             duration: const Duration(milliseconds: 180),
             opacity: _buscando ? 1 : 0,
@@ -586,7 +813,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: const LinearProgressIndicator(minHeight: 2),
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: dense ? 6 : 8),
           Expanded(child: _buildProductos()),
         ],
       ),
@@ -683,6 +910,8 @@ class _ActionTile extends StatelessWidget {
     required this.subtitle,
     required this.accent,
     required this.onTap,
+    this.vertical = false,
+    this.dense = false,
   });
 
   final IconData icon;
@@ -690,23 +919,61 @@ class _ActionTile extends StatelessWidget {
   final String subtitle;
   final Color accent;
   final VoidCallback onTap;
+  final bool vertical;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
+    final gradient = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [accent.withValues(alpha: 0.20), accent.withValues(alpha: 0.05)],
+    );
+
+    if (vertical) {
+      return GlassContainer(
+        onTap: onTap,
+        padding: EdgeInsets.symmetric(
+          horizontal: dense ? 6 : 10,
+          vertical: dense ? 8 : 12,
+        ),
+        borderRadius: 16,
+        showShadow: false,
+        borderColor: accent.withValues(alpha: 0.38),
+        gradient: gradient,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GlassIcon(
+              icon: icon,
+              size: dense ? 34 : 42,
+              iconSize: dense ? 17 : 21,
+              color: accent,
+            ),
+            SizedBox(height: dense ? 6 : 8),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: dense ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: dense ? 11.5 : 12.5,
+                fontWeight: FontWeight.w800,
+                height: 1.12,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return GlassContainer(
       onTap: onTap,
       padding: const EdgeInsets.all(13),
       borderRadius: 16,
       showShadow: false,
       borderColor: accent.withValues(alpha: 0.38),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          accent.withValues(alpha: 0.20),
-          accent.withValues(alpha: 0.05),
-        ],
-      ),
+      gradient: gradient,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < 210;

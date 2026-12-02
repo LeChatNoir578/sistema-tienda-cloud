@@ -12,26 +12,31 @@ import '../widgets/glass_feedback.dart';
 
 /// Modal Crystal Glass para registrar un producto nuevo.
 class AddProductDialog extends StatefulWidget {
-  const AddProductDialog({super.key, required this.api});
+  const AddProductDialog({super.key, required this.api, this.initialCodigo});
 
   final ApiService api;
 
-  static Future<bool?> show(
+  /// Código de barras detectado por el escáner que se prellena en el formulario.
+  final String? initialCodigo;
+
+  /// Devuelve el producto creado o `null` si se canceló.
+  static Future<Producto?> show(
     BuildContext context, {
     required ApiService api,
     ScreenTheme? theme,
+    String? initialCodigo,
   }) {
     final resolved =
         theme ??
         GlassThemeScope.maybeOf(context) ??
         ScreenTheme.dashboardFallback;
-    return showDialog<bool>(
+    return showDialog<Producto>(
       context: context,
       barrierDismissible: true,
       barrierColor: Colors.black.withValues(alpha: 0.55),
       builder: (_) => GlassThemeScope(
         theme: resolved,
-        child: AddProductDialog(api: api),
+        child: AddProductDialog(api: api, initialCodigo: initialCodigo),
       ),
     );
   }
@@ -43,7 +48,7 @@ class AddProductDialog extends StatefulWidget {
 class _AddProductDialogState extends State<AddProductDialog> {
   final _formKey = GlobalKey<FormState>();
   final _nombre = TextEditingController();
-  final _codigo = TextEditingController();
+  late final TextEditingController _codigo;
   final _categoria = TextEditingController(text: 'General');
   final _cantidad = TextEditingController(text: '1');
   final _precio = TextEditingController();
@@ -51,6 +56,12 @@ class _AddProductDialogState extends State<AddProductDialog> {
 
   bool _guardando = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _codigo = TextEditingController(text: widget.initialCodigo ?? '');
+  }
 
   @override
   void dispose() {
@@ -90,7 +101,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
     });
 
     try {
-      await widget.api.crearProducto(
+      final creado = await widget.api.crearProducto(
         ProductoInput(
           nombre: _nombre.text.trim(),
           codigoBarras: _codigo.text.trim().isEmpty
@@ -107,7 +118,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop(creado);
     } on ApiException catch (error) {
       if (!mounted) {
         return;
@@ -185,7 +196,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                         tooltip: 'Cerrar',
                         onPressed: _guardando
                             ? null
-                            : () => Navigator.of(context).pop(false),
+                            : () => Navigator.of(context).pop(),
                       ),
                     ],
                   ),
@@ -215,6 +226,30 @@ class _AddProductDialogState extends State<AddProductDialog> {
                     icon: Icons.qr_code_2_rounded,
                     textInputAction: TextInputAction.next,
                   ),
+                  if (widget.initialCodigo != null) ...[
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 15,
+                          color: AppTheme.accentBlue,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Código escaneado: ${widget.initialCodigo}. '
+                            'Completa nombre, precio y existencias.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.35,
+                              color: Colors.white.withValues(alpha: 0.70),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   GlassTextField(
                     controller: _categoria,
@@ -314,7 +349,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                           label: 'Cancelar',
                           onPressed: _guardando
                               ? null
-                              : () => Navigator.of(context).pop(false),
+                              : () => Navigator.of(context).pop(),
                         ),
                       ),
                       const SizedBox(width: 12),
