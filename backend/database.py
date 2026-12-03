@@ -67,7 +67,7 @@ def get_db() -> AsyncIOMotorDatabase:
 
 
 async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
-    """Crea los índices de las cuatro colecciones del sistema."""
+    """Crea los índices de las colecciones del sistema."""
     await db.usuarios.create_index(
         "username", unique=True, name="ux_usuarios_username"
     )
@@ -98,6 +98,24 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
     )
     await db.movimientos_inventario.create_index(
         [("fecha", DESCENDING)], name="ix_movimientos_fecha"
+    )
+
+    # Ventas y cortes: fecha exacta en UTC y etiquetas locales de la tienda.
+    await db.ventas_cuentas.create_index(
+        "folio", unique=True, name="ux_ventas_cuentas_folio"
+    )
+    await db.ventas_cuentas.create_index(
+        [("fecha", DESCENDING)], name="ix_ventas_cuentas_fecha"
+    )
+    await db.ventas_cuentas.create_index(
+        [("dia_str", ASCENDING), ("fecha", DESCENDING)],
+        name="ix_ventas_cuentas_dia_fecha",
+    )
+    await db.ventas_cuentas.create_index(
+        "semana_iso", name="ix_ventas_cuentas_semana"
+    )
+    await db.ventas_cuentas.create_index(
+        "mes_str", name="ix_ventas_cuentas_mes"
     )
 
 

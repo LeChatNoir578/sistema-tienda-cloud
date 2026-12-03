@@ -20,6 +20,7 @@ import '../widgets/landscape_background.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
 import 'login_screen.dart';
+import 'reportes_dashboard_screen.dart';
 
 /// Pantalla 2: dashboard de una sola vista con búsqueda, acciones y grid.
 class DashboardScreen extends StatefulWidget {
@@ -303,6 +304,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Abre la pantalla de ganancias y cortes; al volver refresca el stock.
+  Future<void> _abrirReportes() async {
+    await Navigator.of(context).push(ReportesDashboardScreen.route());
+    if (!mounted) {
+      return;
+    }
+    await _cargar(q: _searchController.text);
+  }
+
   /// Refresca los renglones de la cuenta con los datos más recientes.
   Future<void> _sincronizarCuenta() async {
     if (_cuenta.vacia) {
@@ -441,7 +451,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       borderRadius: 20,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 560;
+          final compact = constraints.maxWidth < 720;
 
           final brand = Row(
             mainAxisSize: MainAxisSize.min,
@@ -495,14 +505,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onPressed: _saliendo ? null : _cerrarSesion,
           );
 
+          // Botón grande de acceso a la segunda pantalla de cortes.
+          final reportes = SizedBox(
+            height: 56,
+            child: GlassButton(
+              label: 'Ver Ganancias / Cortes',
+              icon: Icons.bar_chart_rounded,
+              primary: true,
+              expanded: false,
+              onPressed: _saliendo ? null : _abrirReportes,
+            ),
+          );
+
           if (compact) {
-            return Row(
+            return Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(child: brand),
-                const SizedBox(width: 8),
-                cuentaChip,
-                const SizedBox(width: 8),
-                logout,
+                Row(
+                  children: [
+                    Expanded(child: brand),
+                    const SizedBox(width: 8),
+                    cuentaChip,
+                    const SizedBox(width: 8),
+                    logout,
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(width: double.infinity, child: reportes),
               ],
             );
           }
@@ -511,6 +540,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               Expanded(child: brand),
               const SizedBox(width: 16),
+              reportes,
+              const SizedBox(width: 10),
               cuentaChip,
               const SizedBox(width: 10),
               logout,

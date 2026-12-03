@@ -1,0 +1,163 @@
+"""Registro de cobros: folio, corte local, inventario y movimientos."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from bson import ObjectId
+from fastapi import HTTPException, status
+from pymongo import ReturnDocument
+
+from .database import get_db
+from .dependencies import object_id_or_400
+from .models import FacturaItem
+from .tz import etiquetas_fecha
+
+logger = logging.getLogger("sistema_tienda.ventas")
+
+
+def _redondear(valor: float) -> float:
+    return round(float(valor or 0), 2)
+
+
+async def _siguiente_folio(dia_str: str) -> str:
+    """Genera un folio consecutivo por día: V-AAAAMMDD-001."""
+    clave = f"venta-{dia_str}"
+    documento = await get_db().contadores.find_one_and_update(
+        {"_id": clave},
+        {"$inc": {"secuencia": 1}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    secuencia = int(documento.get("secuencia", 1)) if documento else 1
+    return f"V-{dia_str.replace('-', '')}-{secuencia:03d}"
+
+
+def _items_para_guardar(items: list[FacturaItem]) -> list[dict[str, Any]]:
+    resultado: list[dict[str, Any]] = []
+    for item in items:
+        precio = _redondear(item.precio_unitario)
+        resultado.append(
+            {
+                "producto_id": item.producto_id,
+                "nombre": item.nombre,
+                "cantidad": item.cantidad,
+                "precio_unitario": precio,
+                "subtotal": _redondear(item.cantidad * precio),
+            }
+        )
+    return resultado
+
+
+async def registrar_cobro(
+    items: list[FacturaItem],
+    usuario_id: str,
+    monto_recibido: Optional[float] = None,
+) -> dict[str, Any]:
+    """Descuenta stock y guarda la cuenta completa en ``ventas_cuentas``.
+
+    Si algo falla después de descontar inventario, se revierten los descuentos
+    ya aplicados para no dejar existencias inconsistentes.
+    """
+    db = get_db()
+    items_guardar = _items_para_guardar(items)
+    total = _redondear(sum(item["subtotal"] for item in items_guardar))
+    recibido = _redondear(total if monto_recibido is None else monto_recibido)
+
+    if recibido + 0.005 < total:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"El monto recibido ({recibido:.2f}) no cubre el total "
+                f"de la cuenta ({total:.2f})"
+            ),
+        )
+
+    cambio = _redondear(max(recibido - total, 0))
+    ahora = datetime.now(timezone.utc)
+    etiquetas = etiquetas_fecha(ahora)
+    aplicados: list[tuple[ObjectId, int]] = []
+    movimientos: list[dict[str, Any]] = []
+
+    try:
+        for item in items:
+            if not item.producto_id:
+                continue
+
+            oid = object_id_or_400(item.producto_id)
+            actualizado = await db.productos.find_one_and_update(
+                {"_id": oid, "cantidad": {"$gte": item.cantidad}},
+                {
+                    "$inc": {"cantidad": -item.cantidad},
+                    "$set": {"actualizado_en": ahora},
+                },
+                return_document=ReturnDocument.AFTER,
+            )
+            if actualizado is None:
+                existe = await db.productos.find_one({"_id": oid}, {"nombre": 1})
+                detalle = (
+                    f"Stock insuficiente para "
+                    f"'{existe.get('nombre', item.nombre)}'"
+                    if existe
+                    else f"El producto '{item.nombre}' ya no existe"
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=detalle
+                )
+
+            aplicados.append((oid, item.cantidad))
+            movimientos.append(
+                {
+                    "producto_id": str(oid),
+                    "nombre_producto": actualizado["nombre"],
+                    "tipo": "salida",
+                    "cantidad": item.cantidad,
+                    "fecha": ahora,
+                }
+            )
+
+        folio = await _siguiente_folio(etiquetas["dia_str"])
+        documento = {
+            "folio": folio,
+            "items": items_guardar,
+            "total": total,
+            "monto_recibido": recibido,
+            "cambio": cambio,
+            "fecha": ahora,
+            "dia_str": etiquetas["dia_str"],
+            "semana_iso": etiquetas["semana_iso"],
+            "mes_str": etiquetas["mes_str"],
+            "unidades": sum(item["cantidad"] for item in items_guardar),
+            "usuario_id": usuario_id,
+        }
+        resultado = await db.ventas_cuentas.insert_one(documento)
+        documento["_id"] = resultado.inserted_id
+    except Exception:
+        # Revertir cualquier descuento aplicado antes del fallo.
+        for oid, cantidad in aplicados:
+            try:
+                await db.productos.update_one(
+                    {"_id": oid},
+                    {
+                        "$inc": {"cantidad": cantidad},
+                        "$set": {"actualizado_en": datetime.now(timezone.utc)},
+                    },
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "No se pudo revertir el stock del producto %s", oid
+                )
+        raise
+
+    if movimientos:
+        try:
+            await db.movimientos_inventario.insert_many(movimientos)
+        except Exception:  # noqa: BLE001 - la venta ya quedó registrada
+            logger.exception(
+                "No se pudieron registrar los movimientos de la venta %s",
+                documento.get("folio"),
+            )
+
+    return documento

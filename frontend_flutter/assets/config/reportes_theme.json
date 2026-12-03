@@ -1,0 +1,33 @@
+{
+  "id": "bg_reporte_bahia",
+  "target_screen": "reportes_dashboard_screen",
+  "filename": "1000213294.jpg",
+  "asset_path": "assets/images/fondo_paisaje.jpg",
+  "orientation": "portrait",
+  "art_style": "gouache_digital_illustration",
+  "scene_description": "La misma ventana abierta a la bahía del Dashboard, con un velo más oscuro para que las cifras grandes de los cortes se lean sin esfuerzo.",
+  "color_palette": {
+    "shutter_cobalt_blue": "#0D5BA8",
+    "water_cerulean": "#2487D6",
+    "sky_azure": "#6BB8EB",
+    "wall_cool_grey": "#AEB7C0",
+    "foliage_olive_green": "#688C4A",
+    "terracotta_pot": "#A85636",
+    "cloud_white": "#F4F8FB"
+  },
+  "glassmorphism_calibration": {
+    "luminance": "medium",
+    "background_scrim_overlay": "rgba(10, 22, 36, 0.42)",
+    "glass_tint_color": "#081E33",
+    "glass_opacity_start": 0.34,
+    "glass_opacity_end": 0.16,
+    "blur_sigma_x": 18.0,
+    "blur_sigma_y": 18.0,
+    "border_color": "rgba(255, 255, 255, 0.35)",
+    "border_width": 1.2,
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#E4F2FF",
+    "accent_button": "#1572C9",
+    "accent_highlight": "#3FA9F5"
+  }
+}

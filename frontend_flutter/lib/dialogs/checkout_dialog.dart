@@ -83,6 +83,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   ];
 
   final Map<String, DateTime> _ultimaLectura = <String, DateTime>{};
+  final TextEditingController _montoController = TextEditingController();
 
   bool _procesando = false;
   bool _cobrando = false;
@@ -99,6 +100,36 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
   Cuenta get _cuenta => widget.cuenta;
 
+  /// Efectivo recibido; si el campo está vacío se cobra el total exacto.
+  double get _montoRecibido {
+    final texto = _montoController.text.trim();
+    if (texto.isEmpty) {
+      return _cuenta.total;
+    }
+    return parseDecimal(texto) ?? 0;
+  }
+
+  double get _cambio {
+    final diferencia = _montoRecibido - _cuenta.total;
+    return diferencia > 0 ? diferencia : 0;
+  }
+
+  bool get _montoValido {
+    final texto = _montoController.text.trim();
+    if (texto.isEmpty) {
+      return true;
+    }
+    final valor = parseDecimal(texto);
+    return valor != null && valor + 0.005 >= _cuenta.total;
+  }
+
+  void _usarMontoExacto() {
+    setState(() {
+      _montoController.text = _cuenta.total.toStringAsFixed(2);
+      _error = null;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -114,6 +145,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _montoController.dispose();
     unawaited(_controller.dispose());
     super.dispose();
   }
@@ -336,6 +368,13 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     if (_cuenta.vacia || _cobrando) {
       return;
     }
+    if (!_montoValido) {
+      setState(() {
+        _error = 'El efectivo recibido no cubre el total de la cuenta.';
+      });
+      return;
+    }
+    final recibido = _montoRecibido;
     setState(() {
       _cobrando = true;
       _error = null;
@@ -358,11 +397,15 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         .toList();
 
     try {
-      final factura = await widget.api.crearFactura(items);
+      final factura = await widget.api.cobrarVenta(
+        items,
+        montoRecibido: recibido,
+      );
       if (!mounted) {
         return;
       }
       _cuenta.limpiar();
+      _montoController.clear();
       setState(() {
         _cobrando = false;
         _factura = factura;
@@ -396,6 +439,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   }
 
   void _nuevaVenta() {
+    _montoController.clear();
     setState(() {
       _factura = null;
       _error = null;
@@ -901,6 +945,69 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          GlassContainer(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            borderRadius: 14,
+            showShadow: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GlassTextField(
+                  controller: _montoController,
+                  hint: 'Efectivo recibido (opcional)',
+                  icon: Icons.payments_outlined,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  enabled: !_cuenta.vacia && !_cobrando,
+                  onChanged: (_) => setState(() => _error = null),
+                  suffix: GlassIconButton(
+                    icon: Icons.price_check_rounded,
+                    size: 36,
+                    iconSize: 18,
+                    tooltip: 'Usar el total exacto',
+                    onPressed: _cuenta.vacia || _cobrando
+                        ? null
+                        : _usarMontoExacto,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'CAMBIO',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.0,
+                          color: Colors.white.withValues(alpha: 0.62),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      formatMoney(_cambio),
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: _cambio > 0 ? AppTheme.success : Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+                if (!_montoValido)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'El efectivo recibido no cubre el total.',
+                      style: TextStyle(color: AppTheme.danger, fontSize: 12),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           if (_error != null) ...[
             const SizedBox(height: 10),
             GlassErrorBox(message: _error!),
@@ -913,7 +1020,9 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             icon: Icons.payments_rounded,
             primary: true,
             loading: _cobrando,
-            onPressed: _cuenta.vacia || _cobrando ? null : _cobrar,
+            onPressed: _cuenta.vacia || _cobrando || !_montoValido
+                ? null
+                : _cobrar,
           ),
           const SizedBox(height: 8),
           GlassButton(
@@ -1099,6 +1208,36 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                   color: Colors.white.withValues(alpha: 0.64),
                 ),
               ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    _FilaPago(
+                      etiqueta: 'Efectivo recibido',
+                      valor: formatMoney(factura.montoRecibido),
+                    ),
+                    const SizedBox(height: 4),
+                    _FilaPago(
+                      etiqueta: 'Cambio',
+                      valor: formatMoney(factura.cambio),
+                      color: factura.cambio > 0
+                          ? AppTheme.success
+                          : Colors.white,
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 22),
               GlassButton(
                 label: 'Nueva venta',
@@ -1116,6 +1255,44 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Renglón de efectivo recibido / cambio en la pantalla de éxito.
+class _FilaPago extends StatelessWidget {
+  const _FilaPago({
+    required this.etiqueta,
+    required this.valor,
+    this.color = Colors.white,
+  });
+
+  final String etiqueta;
+  final String valor;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            etiqueta,
+            style: TextStyle(
+              fontSize: 13,
+              color: Colors.white.withValues(alpha: 0.72),
+            ),
+          ),
+        ),
+        Text(
+          valor,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: color,
+          ),
+        ),
+      ],
     );
   }
 }

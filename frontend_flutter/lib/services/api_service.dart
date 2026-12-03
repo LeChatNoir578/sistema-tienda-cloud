@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import '../models/producto.dart';
+import '../models/reporte.dart';
 
 /// Error controlado de la API con código HTTP y mensaje legible.
 class ApiException implements Exception {
@@ -311,15 +312,53 @@ class ApiService {
         .toList();
   }
 
-  Future<Factura> crearFactura(List<FacturaItem> items) async {
-    final data = await _request(
-      'POST',
-      '/facturas',
-      body: {'items': items.map((item) => item.toJson()).toList()},
-    );
+  Future<Factura> cobrarVenta(
+    List<FacturaItem> items, {
+    double? montoRecibido,
+  }) async {
+    final body = <String, dynamic>{
+      'items': items.map((item) => item.toJson()).toList(),
+    };
+    if (montoRecibido != null) {
+      body['monto_recibido'] = montoRecibido;
+    }
+    final data = await _request('POST', '/ventas/cobrar', body: body);
     if (data is! Map) {
-      throw ApiException(500, 'Respuesta inválida al crear la factura.');
+      throw ApiException(500, 'Respuesta inválida al cobrar la venta.');
     }
     return Factura.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<ResumenReportes> getResumenReportes() async {
+    final data = await _request('GET', '/reportes/resumen');
+    if (data is! Map) {
+      throw ApiException(
+        500,
+        'El resumen de ventas tiene un formato inválido.',
+      );
+    }
+    return ResumenReportes.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<List<HistoricoItem>> getHistorico({String periodo = 'semanal'}) async {
+    final data = await _request(
+      'GET',
+      '/reportes/historico',
+      query: {'periodo': periodo},
+    );
+    if (data is! Map) {
+      throw ApiException(
+        500,
+        'El histórico de ventas tiene un formato inválido.',
+      );
+    }
+    final elementos = data['elementos'];
+    if (elementos is! List) {
+      return const <HistoricoItem>[];
+    }
+    return elementos
+        .whereType<Map>()
+        .map((item) => HistoricoItem.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
   }
 }

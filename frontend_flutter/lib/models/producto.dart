@@ -137,7 +137,10 @@ class Factura {
     required this.folio,
     required this.items,
     required this.total,
+    this.montoRecibido = 0,
+    this.cambio = 0,
     this.fecha,
+    this.diaStr,
     this.usuarioId,
   });
 
@@ -145,10 +148,14 @@ class Factura {
   final String folio;
   final List<FacturaItem> items;
   final double total;
+  final double montoRecibido;
+  final double cambio;
   final DateTime? fecha;
+  final String? diaStr;
   final String? usuarioId;
 
   factory Factura.fromJson(Map<String, dynamic> json) {
+    final total = (json['total'] as num?)?.toDouble() ?? 0;
     return Factura(
       id: (json['id'] ?? '').toString(),
       folio: (json['folio'] ?? '').toString(),
@@ -156,8 +163,12 @@ class Factura {
           .whereType<Map>()
           .map((item) => FacturaItem.fromJson(Map<String, dynamic>.from(item)))
           .toList(),
-      total: (json['total'] as num?)?.toDouble() ?? 0,
+      total: total,
+      montoRecibido:
+          (json['monto_recibido'] as num?)?.toDouble() ?? total,
+      cambio: (json['cambio'] as num?)?.toDouble() ?? 0,
       fecha: DateTime.tryParse((json['fecha'] ?? '').toString())?.toLocal(),
+      diaStr: json['dia_str'] as String?,
       usuarioId: json['usuario_id'] as String?,
     );
   }

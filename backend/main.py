@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 
 from . import config
 from .database import close_db, get_db, init_db
-from .routes import auth, facturas, productos
+from .routes import auth, facturas, productos, reportes, ventas
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,7 +48,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -64,6 +64,8 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(productos.router, prefix="/api/v1")
 app.include_router(facturas.router, prefix="/api/v1")
+app.include_router(ventas.router, prefix="/api/v1")
+app.include_router(reportes.router, prefix="/api/v1")
 
 
 @app.get("/", tags=["Sistema"])

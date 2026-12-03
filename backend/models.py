@@ -147,3 +147,83 @@ class FacturaOut(BaseModel):
     total: float
     fecha: Optional[datetime] = None
     usuario_id: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Ventas y cortes
+# ---------------------------------------------------------------------------
+class VentaCobroRequest(BaseModel):
+    """Datos del cobro: artículos y efectivo recibido (opcional)."""
+
+    items: list[FacturaItem] = Field(min_length=1, max_length=200)
+    monto_recibido: Optional[float] = Field(
+        default=None, ge=0, le=100_000_000
+    )
+
+
+class VentaItemOut(FacturaItem):
+    subtotal: float
+
+
+class VentaOut(BaseModel):
+    id: str
+    folio: str
+    items: list[VentaItemOut]
+    total: float
+    monto_recibido: float
+    cambio: float
+    fecha: Optional[datetime] = None
+    dia_str: str
+    semana_iso: str
+    mes_str: str
+    unidades: int
+    usuario_id: Optional[str] = None
+
+
+class ResumenPeriodoOut(BaseModel):
+    total_dinero: float = 0
+    numero_ventas: int = 0
+    productos_vendidos: int = 0
+
+
+class DesgloseDiaOut(BaseModel):
+    fecha: str
+    dia_nombre: str
+    total: float = 0
+
+
+class SemanaResumenOut(ResumenPeriodoOut):
+    desglose_por_dia: list[DesgloseDiaOut] = Field(default_factory=list)
+
+
+class CuentaRecienteOut(BaseModel):
+    id: str
+    folio: str
+    fecha: Optional[datetime] = None
+    hora: str
+    dia_str: str
+    unidades: int
+    total: float
+    monto_recibido: float
+    cambio: float
+    items: list[VentaItemOut] = Field(default_factory=list)
+
+
+class ResumenReportesOut(BaseModel):
+    hoy: ResumenPeriodoOut
+    semana_actual: SemanaResumenOut
+    mes_actual: ResumenPeriodoOut
+    ultimas_cuentas: list[CuentaRecienteOut] = Field(default_factory=list)
+
+
+class HistoricoItemOut(BaseModel):
+    periodo: str
+    etiqueta: str
+    total_dinero: float
+    numero_ventas: int
+    productos_vendidos: int
+
+
+class HistoricoOut(BaseModel):
+    periodo: str
+    elementos: list[HistoricoItemOut] = Field(default_factory=list)

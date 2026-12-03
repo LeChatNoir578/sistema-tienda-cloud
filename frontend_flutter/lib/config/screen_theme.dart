@@ -85,6 +85,30 @@ class ScreenTheme {
     ],
   );
 
+  /// Calibración más oscura y contrastada para leer cifras grandes.
+  static const ScreenTheme reportsFallback = ScreenTheme(
+    id: 'bg_reporte_bahia',
+    assetPath: 'assets/images/fondo_paisaje.jpg',
+    scrimOverlay: Color(0x6B0A1624), // rgba(10,22,36,0.42)
+    glassTintColor: Color(0xFF081E33),
+    glassOpacityStart: 0.34,
+    glassOpacityEnd: 0.16,
+    blurSigmaX: 18.0,
+    blurSigmaY: 18.0,
+    borderColor: Color(0x59FFFFFF), // rgba(255,255,255,0.35)
+    borderWidth: 1.2,
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFE4F2FF),
+    accentButton: Color(0xFF1572C9),
+    accentHighlight: Color(0xFF3FA9F5),
+    fallbackColors: [
+      Color(0xFF0D5BA8),
+      Color(0xFF2487D6),
+      Color(0xFF6BB8EB),
+      Color(0xFFAEB7C0),
+    ],
+  );
+
   LinearGradient get fallbackGradient => LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
