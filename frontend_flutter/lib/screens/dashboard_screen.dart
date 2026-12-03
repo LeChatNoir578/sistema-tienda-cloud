@@ -191,6 +191,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _manejarSesionExpirada();
       } else {
         _snack(error.message);
+        if (error.statusCode == 404) {
+          await _cargar(q: _searchController.text);
+        }
       }
     } catch (_) {
       if (mounted) {
