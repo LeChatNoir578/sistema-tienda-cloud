@@ -13,7 +13,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from ..database import get_db
-from ..dependencies import get_current_user, object_id_or_400
+from ..dependencies import get_current_tienda, get_current_user, object_id_or_400
 from ..models import (
     AjusteStock,
     MensajeOut,
@@ -55,11 +55,13 @@ async def _registrar_movimiento(
     nombre_producto: str,
     tipo: str,
     cantidad: int,
+    tienda_id: str,
 ) -> None:
     """Agrega un registro al historial de movimientos de inventario."""
     try:
         await get_db().movimientos_inventario.insert_one(
             {
+                "tienda_id": tienda_id,
                 "producto_id": producto_id,
                 "nombre_producto": nombre_producto,
                 "tipo": tipo,
@@ -78,22 +80,33 @@ async def listar_productos(
         max_length=120,
         description="Búsqueda en nombre, código de barras y especificaciones",
     ),
+    tienda_id: str = Depends(get_current_tienda),
 ) -> list[ProductoOut]:
-    """Lista productos o filtra por texto de forma insensible a mayúsculas."""
+    """Lista los productos del negocio o filtra por texto."""
     productos = get_db().productos
     termino = (q or "").strip()
+    filtro_tienda = {"tienda_id": tienda_id}
 
     if not termino:
-        documentos = await productos.find({}).sort("actualizado_en", -1).to_list(None)
+        documentos = (
+            await productos.find(filtro_tienda)
+            .sort("actualizado_en", -1)
+            .to_list(None)
+        )
         return [ProductoOut(**doc_to_api(doc)) for doc in documentos]
 
     patron = re.escape(termino)
     filtro = {
-        "$or": [
-            {"nombre": {"$regex": patron, "$options": "i"}},
-            {"codigo_barras": {"$regex": patron, "$options": "i"}},
-            {"busqueda": {"$regex": patron, "$options": "i"}},
-            {"especificaciones": {"$regex": patron, "$options": "i"}},
+        "$and": [
+            filtro_tienda,
+            {
+                "$or": [
+                    {"nombre": {"$regex": patron, "$options": "i"}},
+                    {"codigo_barras": {"$regex": patron, "$options": "i"}},
+                    {"busqueda": {"$regex": patron, "$options": "i"}},
+                    {"especificaciones": {"$regex": patron, "$options": "i"}},
+                ]
+            },
         ]
     }
     documentos = (
@@ -103,7 +116,10 @@ async def listar_productos(
 
 
 @router.get("/codigo/{codigo:path}", response_model=ProductoOut)
-async def obtener_producto_por_codigo(codigo: str) -> ProductoOut:
+async def obtener_producto_por_codigo(
+    codigo: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ProductoOut:
     """Busca un producto por su código de barras exacto.
 
     Se usa desde la consulta rápida de precio del Dashboard. Si el código no
@@ -118,12 +134,17 @@ async def obtener_producto_por_codigo(codigo: str) -> ProductoOut:
         )
 
     productos = get_db().productos
-    documento = await productos.find_one({"codigo_barras": limpio})
+    documento = await productos.find_one(
+        {"tienda_id": tienda_id, "codigo_barras": limpio}
+    )
     if documento is None:
         # Tolerancia a lectores que cambian mayúsculas/minúsculas (Code 39/128).
         patron = "^" + re.escape(limpio) + "$"
         documento = await productos.find_one(
-            {"codigo_barras": {"$regex": patron, "$options": "i"}}
+            {
+                "tienda_id": tienda_id,
+                "codigo_barras": {"$regex": patron, "$options": "i"},
+            }
         )
 
     if documento is None:
@@ -135,10 +156,15 @@ async def obtener_producto_por_codigo(codigo: str) -> ProductoOut:
 
 
 @router.get("/{producto_id}", response_model=ProductoOut)
-async def obtener_producto(producto_id: str) -> ProductoOut:
+async def obtener_producto(
+    producto_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ProductoOut:
     """Obtiene un producto puntual por su identificador."""
     oid = object_id_or_400(producto_id)
-    documento = await get_db().productos.find_one({"_id": oid})
+    documento = await get_db().productos.find_one(
+        {"_id": oid, "tienda_id": tienda_id}
+    )
     if documento is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -148,10 +174,14 @@ async def obtener_producto(producto_id: str) -> ProductoOut:
 
 
 @router.post("", response_model=ProductoOut, status_code=status.HTTP_201_CREATED)
-async def crear_producto(payload: ProductoCreate) -> ProductoOut:
+async def crear_producto(
+    payload: ProductoCreate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ProductoOut:
     """Crea un producto y registra la entrada inicial de inventario."""
     ahora = _now()
     documento = {
+        "tienda_id": tienda_id,
         "nombre": payload.nombre,
         "codigo_barras": payload.codigo_barras,
         "cantidad": payload.cantidad,
@@ -177,19 +207,24 @@ async def crear_producto(payload: ProductoCreate) -> ProductoOut:
             nombre_producto=payload.nombre,
             tipo="entrada",
             cantidad=payload.cantidad,
+            tienda_id=tienda_id,
         )
 
     return ProductoOut(**doc_to_api(documento))
 
 
 @router.patch("/{producto_id}/ajustar", response_model=ProductoOut)
-async def ajustar_stock(producto_id: str, payload: AjusteStock) -> ProductoOut:
+async def ajustar_stock(
+    producto_id: str,
+    payload: AjusteStock,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ProductoOut:
     """Suma o resta stock de forma atómica con ``$inc``, sin bajar de cero."""
     oid = object_id_or_400(producto_id)
     productos = get_db().productos
     delta = payload.delta
 
-    filtro: dict[str, Any] = {"_id": oid}
+    filtro: dict[str, Any] = {"_id": oid, "tienda_id": tienda_id}
     if delta < 0:
         filtro["cantidad"] = {"$gte": abs(delta)}
 
@@ -203,7 +238,9 @@ async def ajustar_stock(producto_id: str, payload: AjusteStock) -> ProductoOut:
     )
 
     if actualizado is None:
-        existe = await productos.find_one({"_id": oid}, {"_id": 1})
+        existe = await productos.find_one(
+            {"_id": oid, "tienda_id": tienda_id}, {"_id": 1}
+        )
         if existe is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -219,16 +256,22 @@ async def ajustar_stock(producto_id: str, payload: AjusteStock) -> ProductoOut:
         nombre_producto=actualizado["nombre"],
         tipo="entrada" if delta > 0 else "salida",
         cantidad=abs(delta),
+        tienda_id=tienda_id,
     )
 
     return ProductoOut(**doc_to_api(actualizado))
 
 
 @router.delete("/{producto_id}", response_model=MensajeOut)
-async def eliminar_producto(producto_id: str) -> MensajeOut:
+async def eliminar_producto(
+    producto_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> MensajeOut:
     """Elimina un producto por ID. Los movimientos históricos se conservan."""
     oid: ObjectId = object_id_or_400(producto_id)
-    eliminado = await get_db().productos.find_one_and_delete({"_id": oid})
+    eliminado = await get_db().productos.find_one_and_delete(
+        {"_id": oid, "tienda_id": tienda_id}
+    )
 
     if eliminado is None:
         raise HTTPException(

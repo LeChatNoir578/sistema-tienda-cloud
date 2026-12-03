@@ -10,7 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 
 from ..database import get_db
-from ..dependencies import get_current_user
+from ..dependencies import get_current_tienda, get_current_user
 from ..models import (
     CuentaRecienteOut,
     DesgloseDiaOut,
@@ -92,16 +92,17 @@ async def _resumen_periodo(filtro: dict[str, Any]) -> ResumenPeriodoOut:
 
 
 async def _desglose_semana(
-    inicio: date, fin: date
+    inicio: date, fin: date, tienda_id: str
 ) -> list[DesgloseDiaOut]:
     """Totales por día de lunes a domingo, incluyendo días sin ventas."""
     pipeline = [
         {
             "$match": {
+                "tienda_id": tienda_id,
                 "dia_str": {
                     "$gte": inicio.isoformat(),
                     "$lte": fin.isoformat(),
-                }
+                },
             }
         },
         {"$project": {"dia_str": 1, "total": 1}},
@@ -208,8 +209,10 @@ def _etiqueta_mes(periodo: str) -> str:
 
 
 @router.get("/resumen", response_model=ResumenReportesOut)
-async def resumen_reportes() -> ResumenReportesOut:
-    """Totales de hoy, semana y mes, más las últimas 20 cuentas."""
+async def resumen_reportes(
+    tienda_id: str = Depends(get_current_tienda),
+) -> ResumenReportesOut:
+    """Totales de hoy, semana y mes, más las últimas 20 cuentas del negocio."""
     local = ahora_local()
     hoy_str = local.strftime("%Y-%m-%d")
     inicio_semana = local.date() - timedelta(days=local.weekday())
@@ -217,19 +220,20 @@ async def resumen_reportes() -> ResumenReportesOut:
     mes_str = local.strftime("%Y-%m")
 
     hoy, semana, desglose, mes, documentos = await asyncio.gather(
-        _resumen_periodo({"dia_str": hoy_str}),
+        _resumen_periodo({"tienda_id": tienda_id, "dia_str": hoy_str}),
         _resumen_periodo(
             {
+                "tienda_id": tienda_id,
                 "dia_str": {
                     "$gte": inicio_semana.isoformat(),
                     "$lte": fin_semana.isoformat(),
-                }
+                },
             }
         ),
-        _desglose_semana(inicio_semana, fin_semana),
-        _resumen_periodo({"mes_str": mes_str}),
+        _desglose_semana(inicio_semana, fin_semana, tienda_id),
+        _resumen_periodo({"tienda_id": tienda_id, "mes_str": mes_str}),
         get_db()
-        .ventas_cuentas.find({})
+        .ventas_cuentas.find({"tienda_id": tienda_id})
         .sort("fecha", -1)
         .limit(20)
         .to_list(None),
@@ -256,6 +260,7 @@ async def historico_ventas(
         default="semanal",
         description="Agrupa semanas ISO o meses anteriores al actual",
     ),
+    tienda_id: str = Depends(get_current_tienda),
 ) -> HistoricoOut:
     """Historial de semanas o meses anteriores para comparar el negocio."""
     local = ahora_local()
@@ -264,12 +269,12 @@ async def historico_ventas(
         anio, semana, _ = local.isocalendar()
         actual = f"{anio}-W{semana:02d}"
         campo = "$semana_iso"
-        filtro = {"semana_iso": {"$lt": actual}}
+        filtro = {"tienda_id": tienda_id, "semana_iso": {"$lt": actual}}
         etiqueta = _etiqueta_semana
     else:
         actual = local.strftime("%Y-%m")
         campo = "$mes_str"
-        filtro = {"mes_str": {"$lt": actual}}
+        filtro = {"tienda_id": tienda_id, "mes_str": {"$lt": actual}}
         etiqueta = _etiqueta_mes
 
     pipeline = [

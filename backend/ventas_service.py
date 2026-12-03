@@ -22,9 +22,9 @@ def _redondear(valor: float) -> float:
     return round(float(valor or 0), 2)
 
 
-async def _siguiente_folio(dia_str: str) -> str:
-    """Genera un folio consecutivo por día: V-AAAAMMDD-001."""
-    clave = f"venta-{dia_str}"
+async def _siguiente_folio(dia_str: str, tienda_id: str) -> str:
+    """Genera un folio consecutivo por negocio y día: V-AAAAMMDD-001."""
+    clave = f"{tienda_id}:venta-{dia_str}"
     documento = await get_db().contadores.find_one_and_update(
         {"_id": clave},
         {"$inc": {"secuencia": 1}},
@@ -54,6 +54,7 @@ def _items_para_guardar(items: list[FacturaItem]) -> list[dict[str, Any]]:
 async def registrar_cobro(
     items: list[FacturaItem],
     usuario_id: str,
+    tienda_id: str,
     monto_recibido: Optional[float] = None,
 ) -> dict[str, Any]:
     """Descuenta stock y guarda la cuenta completa en ``ventas_cuentas``.
@@ -88,7 +89,11 @@ async def registrar_cobro(
 
             oid = object_id_or_400(item.producto_id)
             actualizado = await db.productos.find_one_and_update(
-                {"_id": oid, "cantidad": {"$gte": item.cantidad}},
+                {
+                    "_id": oid,
+                    "tienda_id": tienda_id,
+                    "cantidad": {"$gte": item.cantidad},
+                },
                 {
                     "$inc": {"cantidad": -item.cantidad},
                     "$set": {"actualizado_en": ahora},
@@ -96,7 +101,9 @@ async def registrar_cobro(
                 return_document=ReturnDocument.AFTER,
             )
             if actualizado is None:
-                existe = await db.productos.find_one({"_id": oid}, {"nombre": 1})
+                existe = await db.productos.find_one(
+                    {"_id": oid, "tienda_id": tienda_id}, {"nombre": 1}
+                )
                 detalle = (
                     f"Stock insuficiente para "
                     f"'{existe.get('nombre', item.nombre)}'"
@@ -110,6 +117,7 @@ async def registrar_cobro(
             aplicados.append((oid, item.cantidad))
             movimientos.append(
                 {
+                    "tienda_id": tienda_id,
                     "producto_id": str(oid),
                     "nombre_producto": actualizado["nombre"],
                     "tipo": "salida",
@@ -118,8 +126,9 @@ async def registrar_cobro(
                 }
             )
 
-        folio = await _siguiente_folio(etiquetas["dia_str"])
+        folio = await _siguiente_folio(etiquetas["dia_str"], tienda_id)
         documento = {
+            "tienda_id": tienda_id,
             "folio": folio,
             "items": items_guardar,
             "total": total,
@@ -139,7 +148,7 @@ async def registrar_cobro(
         for oid, cantidad in aplicados:
             try:
                 await db.productos.update_one(
-                    {"_id": oid},
+                    {"_id": oid, "tienda_id": tienda_id},
                     {
                         "$inc": {"cantidad": cantidad},
                         "$set": {"actualizado_en": datetime.now(timezone.utc)},

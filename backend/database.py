@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 import certifi
+from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import DuplicateKeyError
@@ -18,6 +19,7 @@ logger = logging.getLogger("sistema_tienda.database")
 
 _client: Optional[AsyncIOMotorClient] = None
 _db: Optional[AsyncIOMotorDatabase] = None
+DEFAULT_TENANT_ID = "000000000000000000000001"
 
 
 def _requires_tls(uri: str) -> bool:
@@ -66,65 +68,175 @@ def get_db() -> AsyncIOMotorDatabase:
     return _db
 
 
+async def _drop_legacy_indexes(db: AsyncIOMotorDatabase) -> None:
+    """Elimina índices globales que impedirían datos iguales entre negocios."""
+    legacy = {
+        "productos": ("ux_productos_codigo_barras",),
+        "facturas": ("ux_facturas_folio",),
+        "ventas_cuentas": ("ux_ventas_cuentas_folio",),
+    }
+    for nombre_coleccion, indices in legacy.items():
+        coleccion = db[nombre_coleccion]
+        try:
+            existentes = await coleccion.index_information()
+        except Exception:  # noqa: BLE001
+            continue
+        for indice in indices:
+            if indice in existentes:
+                try:
+                    await coleccion.drop_index(indice)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "No se pudo eliminar el índice %s de %s: %s",
+                        indice,
+                        nombre_coleccion,
+                        exc,
+                    )
+
+
 async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
-    """Crea los índices de las colecciones del sistema."""
+    """Crea los índices de las colecciones del sistema (por negocio)."""
+    # El usuario es único globalmente para que el login no sea ambiguo.
     await db.usuarios.create_index(
         "username", unique=True, name="ux_usuarios_username"
     )
+    await db.usuarios.create_index(
+        [("tienda_id", ASCENDING), ("username", ASCENDING)],
+        unique=True,
+        name="ux_usuarios_tienda_username",
+    )
 
-    await db.productos.create_index("nombre", name="ix_productos_nombre")
-    await db.productos.create_index("categoria", name="ix_productos_categoria")
     await db.productos.create_index(
-        [("actualizado_en", DESCENDING)], name="ix_productos_actualizado"
+        [("tienda_id", ASCENDING), ("nombre", ASCENDING)],
+        name="ix_productos_tienda_nombre",
     )
     await db.productos.create_index(
-        "codigo_barras",
+        [("tienda_id", ASCENDING), ("categoria", ASCENDING)],
+        name="ix_productos_tienda_categoria",
+    )
+    await db.productos.create_index(
+        [("tienda_id", ASCENDING), ("actualizado_en", DESCENDING)],
+        name="ix_productos_tienda_actualizado",
+    )
+    await db.productos.create_index(
+        [("tienda_id", ASCENDING), ("codigo_barras", ASCENDING)],
         unique=True,
-        name="ux_productos_codigo_barras",
+        name="ux_productos_tienda_codigo_barras",
         partialFilterExpression={"codigo_barras": {"$type": "string"}},
     )
 
-    await db.facturas.create_index("folio", unique=True, name="ux_facturas_folio")
     await db.facturas.create_index(
-        [("fecha", DESCENDING)], name="ix_facturas_fecha"
+        [("tienda_id", ASCENDING), ("folio", ASCENDING)],
+        unique=True,
+        name="ux_facturas_tienda_folio",
     )
     await db.facturas.create_index(
-        [("usuario_id", ASCENDING)], name="ix_facturas_usuario"
+        [("tienda_id", ASCENDING), ("fecha", DESCENDING)],
+        name="ix_facturas_tienda_fecha",
+    )
+    await db.facturas.create_index(
+        [("tienda_id", ASCENDING), ("usuario_id", ASCENDING)],
+        name="ix_facturas_tienda_usuario",
     )
 
     await db.movimientos_inventario.create_index(
-        [("producto_id", ASCENDING), ("fecha", DESCENDING)],
-        name="ix_movimientos_producto_fecha",
+        [("tienda_id", ASCENDING), ("producto_id", ASCENDING), ("fecha", DESCENDING)],
+        name="ix_movimientos_tienda_producto_fecha",
     )
     await db.movimientos_inventario.create_index(
-        [("fecha", DESCENDING)], name="ix_movimientos_fecha"
+        [("tienda_id", ASCENDING), ("fecha", DESCENDING)],
+        name="ix_movimientos_tienda_fecha",
     )
 
     # Ventas y cortes: fecha exacta en UTC y etiquetas locales de la tienda.
     await db.ventas_cuentas.create_index(
-        "folio", unique=True, name="ux_ventas_cuentas_folio"
+        [("tienda_id", ASCENDING), ("folio", ASCENDING)],
+        unique=True,
+        name="ux_ventas_tienda_folio",
     )
     await db.ventas_cuentas.create_index(
-        [("fecha", DESCENDING)], name="ix_ventas_cuentas_fecha"
+        [("tienda_id", ASCENDING), ("fecha", DESCENDING)],
+        name="ix_ventas_tienda_fecha",
     )
     await db.ventas_cuentas.create_index(
-        [("dia_str", ASCENDING), ("fecha", DESCENDING)],
-        name="ix_ventas_cuentas_dia_fecha",
+        [("tienda_id", ASCENDING), ("dia_str", ASCENDING), ("fecha", DESCENDING)],
+        name="ix_ventas_tienda_dia_fecha",
     )
     await db.ventas_cuentas.create_index(
-        "semana_iso", name="ix_ventas_cuentas_semana"
+        [("tienda_id", ASCENDING), ("semana_iso", ASCENDING)],
+        name="ix_ventas_tienda_semana",
     )
     await db.ventas_cuentas.create_index(
-        "mes_str", name="ix_ventas_cuentas_mes"
+        [("tienda_id", ASCENDING), ("mes_str", ASCENDING)],
+        name="ix_ventas_tienda_mes",
     )
 
 
-async def _seed_admin(db: AsyncIOMotorDatabase) -> None:
-    """Crea admin/admin123 si la colección de usuarios está vacía."""
-    if await db.usuarios.count_documents({}) > 0:
+async def _asegurar_tenant_unico(db: AsyncIOMotorDatabase) -> str:
+    """Garantiza un tenant por defecto y devuelve su ``tienda_id``."""
+    ahora = datetime.now(timezone.utc)
+    tenant = await db.negocios.find_one({"_id": ObjectId(DEFAULT_TENANT_ID)})
+    if tenant is None:
+        try:
+            await db.negocios.insert_one(
+                {
+                    "_id": ObjectId(DEFAULT_TENANT_ID),
+                    "nombre": config.TIENDA_NOMBRE,
+                    "creado_en": ahora,
+                }
+            )
+        except DuplicateKeyError:
+            pass
+    return DEFAULT_TENANT_ID
+
+
+async def _backfill_tienda_id(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
+    """Asigna el negocio por defecto a documentos creados antes del multinegocio."""
+    colecciones: list[tuple[Any, str]] = [
+        (db.usuarios, "usuarios"),
+        (db.productos, "productos"),
+        (db.facturas, "facturas"),
+        (db.movimientos_inventario, "movimientos_inventario"),
+        (db.ventas_cuentas, "ventas_cuentas"),
+    ]
+    for coleccion, nombre in colecciones:
+        try:
+            await coleccion.update_many(
+                {"tienda_id": {"$exists": False}},
+                {"$set": {"tienda_id": tienda_id}},
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("No se pudo migrar %s al tenant: %s", nombre, exc)
+
+    # Los contadores de folios se particionan por negocio para que dos tiendas
+    # puedan emitir V-AAAAMMDD-001 el mismo día sin colisionar.
+    try:
+        await db.contadores.update_many(
+            {"tienda_id": {"$exists": False}},
+            {"$set": {"tienda_id": tienda_id}},
+        )
+        antiguos = await db.contadores.find({"_id": {"$not": {"$regex": "^.+:"}}}).to_list(None)
+        for contador in antiguos:
+            await db.contadores.delete_one({"_id": contador["_id"]})
+            await db.contadores.update_one(
+                {"_id": f"{contador.get('tienda_id', tienda_id)}:{contador['_id']}"},
+                {"$set": {"secuencia": contador.get("secuencia", 0)}},
+                upsert=True,
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudieron migrar los contadores: %s", exc)
+
+
+async def _seed_admin(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
+    """Crea admin/admin123 si no existe usuario para el negocio por defecto."""
+    existe = await db.usuarios.count_documents(
+        {"tienda_id": tienda_id, "username": config.ADMIN_USERNAME}
+    )
+    if existe:
         return
 
     admin_doc = {
+        "tienda_id": tienda_id,
         "username": config.ADMIN_USERNAME,
         "password_hash": hash_password(config.ADMIN_PASSWORD),
         "nombre_tienda": config.TIENDA_NOMBRE,
@@ -143,11 +255,14 @@ async def _seed_admin(db: AsyncIOMotorDatabase) -> None:
 
 
 async def init_db() -> AsyncIOMotorDatabase:
-    """Hace ping, crea índices y siembra el usuario administrador (idempotente)."""
+    """Hace ping, crea índices y garantiza el negocio inicial (idempotente)."""
     db = get_db()
     await db.command("ping")
+    tienda_id = await _asegurar_tenant_unico(db)
+    await _backfill_tienda_id(db, tienda_id)
+    await _drop_legacy_indexes(db)
     await _create_indexes(db)
-    await _seed_admin(db)
+    await _seed_admin(db, tienda_id)
     logger.info(
         "MongoDB Atlas conectado (base de datos: %s).", config.MONGODB_DB
     )

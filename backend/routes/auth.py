@@ -2,15 +2,76 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime, timezone
 
-from ..database import get_db
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, status
+from pymongo.errors import DuplicateKeyError
+
+from ..database import DEFAULT_TENANT_ID, get_db
 from ..dependencies import get_current_user
-from ..models import LoginRequest, TokenResponse, UsuarioOut
-from ..security import create_access_token, verify_password
+from ..models import LoginRequest, RegisterRequest, TokenResponse, UsuarioOut
+from ..security import create_access_token, hash_password, verify_password
 from ..serializers import doc_to_api
 
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def register(payload: RegisterRequest) -> TokenResponse:
+    """Crea un negocio nuevo con su propio usuario administrador.
+
+    Cada negocio recibe un ``tienda_id`` y desde ese momento inventario,
+    facturas, cortes y movimientos quedan aislados del resto.
+    """
+    db = get_db()
+
+    if await db.usuarios.find_one({"username": payload.username}, {"_id": 1}):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ese usuario ya está en uso. Elige otro.",
+        )
+
+    ahora = datetime.now(timezone.utc)
+    tienda_oid = ObjectId()
+    negocio_doc = {
+        "_id": tienda_oid,
+        "nombre": payload.nombre_tienda,
+        "creado_en": ahora,
+    }
+    usuario_doc = {
+        "tienda_id": str(tienda_oid),
+        "username": payload.username,
+        "password_hash": hash_password(payload.password),
+        "nombre_tienda": payload.nombre_tienda,
+        "rol": "admin",
+        "creado_en": ahora,
+    }
+
+    await db.negocios.insert_one(negocio_doc)
+    try:
+        resultado = await db.usuarios.insert_one(usuario_doc)
+    except DuplicateKeyError as exc:
+        # Otra petición ganó la carrera por el mismo usuario: no dejar negocio huérfano.
+        await db.negocios.delete_one({"_id": tienda_oid})
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ese usuario ya está en uso. Elige otro.",
+        ) from exc
+
+    token = create_access_token(
+        user_id=str(resultado.inserted_id),
+        username=payload.username,
+        rol="admin",
+        tienda=payload.nombre_tienda,
+        tienda_id=str(tienda_oid),
+    )
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        tienda=payload.nombre_tienda,
+        tienda_id=str(tienda_oid),
+    )
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -30,13 +91,20 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         )
 
     tienda = usuario.get("nombre_tienda") or "Mi Tienda"
+    tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
     token = create_access_token(
         user_id=str(usuario["_id"]),
         username=usuario["username"],
         rol=usuario.get("rol", "vendedor"),
         tienda=tienda,
+        tienda_id=tienda_id,
     )
-    return TokenResponse(access_token=token, token_type="bearer", tienda=tienda)
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        tienda=tienda,
+        tienda_id=tienda_id,
+    )
 
 
 @router.get("/me", response_model=UsuarioOut)
@@ -48,5 +116,6 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
         username=data["username"],
         nombre_tienda=data.get("nombre_tienda", "Mi Tienda"),
         rol=data.get("rol", "vendedor"),
+        tienda_id=data.get("tienda_id"),
         creado_en=data.get("creado_en"),
     )

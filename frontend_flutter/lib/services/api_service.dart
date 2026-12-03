@@ -25,11 +25,13 @@ class LoginResult {
     required this.accessToken,
     required this.tokenType,
     required this.tienda,
+    this.tiendaId,
   });
 
   final String accessToken;
   final String tokenType;
   final String tienda;
+  final String? tiendaId;
 }
 
 /// Cliente HTTP de la API del Sistema de Tienda Cloud.
@@ -210,6 +212,37 @@ class ApiService {
       accessToken: (data['access_token'] ?? '').toString(),
       tokenType: (data['token_type'] ?? 'bearer').toString(),
       tienda: (data['tienda'] ?? 'Mi Tienda').toString(),
+      tiendaId: data['tienda_id']?.toString(),
+    );
+  }
+
+  /// Crea un negocio nuevo con su usuario administrador y devuelve su sesión.
+  Future<LoginResult> registrarNegocio({
+    required String nombreTienda,
+    required String username,
+    required String password,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/auth/register',
+      auth: false,
+      body: {
+        'nombre_tienda': nombreTienda.trim(),
+        'username': username.trim(),
+        'password': password,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(
+        500,
+        'Respuesta inválida del servidor al crear el negocio.',
+      );
+    }
+    return LoginResult(
+      accessToken: (data['access_token'] ?? '').toString(),
+      tokenType: (data['token_type'] ?? 'bearer').toString(),
+      tienda: (data['tienda'] ?? nombreTienda).toString(),
+      tiendaId: data['tienda_id']?.toString(),
     );
   }
 

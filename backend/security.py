@@ -42,6 +42,7 @@ def create_access_token(
     username: str,
     rol: str,
     tienda: str,
+    tienda_id: Optional[str] = None,
 ) -> str:
     """Crea un JWT HS256 firmado con la SECRET_KEY configurada."""
     now = datetime.now(timezone.utc)
@@ -53,6 +54,8 @@ def create_access_token(
         "iat": now,
         "exp": now + timedelta(minutes=config.TOKEN_EXPIRE_MINUTES),
     }
+    if tienda_id:
+        payload["tienda_id"] = tienda_id
     return jwt.encode(payload, config.SECRET_KEY, algorithm=config.JWT_ALGORITHM)
 
 

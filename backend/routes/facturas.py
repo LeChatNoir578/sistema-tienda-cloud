@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from ..database import get_db
-from ..dependencies import get_current_user, object_id_or_400
+from ..dependencies import get_current_tienda, get_current_user, object_id_or_400
 from ..models import FacturaCreate, FacturaOut
 from ..serializers import doc_to_api
 from ..ventas_service import registrar_cobro
@@ -20,12 +20,12 @@ router = APIRouter(prefix="/facturas", tags=["Facturas"])
 @router.get("", response_model=list[FacturaOut])
 async def listar_facturas(
     limite: int = Query(default=100, ge=1, le=500),
-    _usuario: dict = Depends(get_current_user),
+    tienda_id: str = Depends(get_current_tienda),
 ) -> list[FacturaOut]:
-    """Lista las facturas más recientes (máximo 500 por consulta)."""
+    """Lista las facturas más recientes del negocio (máximo 500)."""
     documentos = (
         await get_db()
-        .facturas.find({})
+        .facturas.find({"tienda_id": tienda_id})
         .sort("fecha", -1)
         .limit(limite)
         .to_list(None)
@@ -36,11 +36,13 @@ async def listar_facturas(
 @router.get("/{factura_id}", response_model=FacturaOut)
 async def obtener_factura(
     factura_id: str,
-    _usuario: dict = Depends(get_current_user),
+    tienda_id: str = Depends(get_current_tienda),
 ) -> FacturaOut:
     """Obtiene una factura por ID."""
     oid = object_id_or_400(factura_id)
-    documento = await get_db().facturas.find_one({"_id": oid})
+    documento = await get_db().facturas.find_one(
+        {"_id": oid, "tienda_id": tienda_id}
+    )
     if documento is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -53,6 +55,7 @@ async def obtener_factura(
 async def crear_factura(
     payload: FacturaCreate,
     usuario: dict = Depends(get_current_user),
+    tienda_id: str = Depends(get_current_tienda),
 ) -> FacturaOut:
     """Compatibilidad: cobra con la misma lógica de ventas y cortes.
 
@@ -63,5 +66,6 @@ async def crear_factura(
     documento = await registrar_cobro(
         payload.items,
         usuario_id=str(usuario["_id"]),
+        tienda_id=tienda_id,
     )
     return FacturaOut(**doc_to_api(documento))

@@ -8,7 +8,7 @@ from bson import ObjectId
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .database import get_db
+from .database import DEFAULT_TENANT_ID, get_db
 from .security import decode_access_token
 
 bearer_scheme = HTTPBearer(
@@ -44,6 +44,17 @@ async def get_current_user(
     if usuario is None:
         raise _credentials_error("El usuario ya no existe")
     return usuario
+
+
+async def get_current_tienda(
+    usuario: dict[str, Any] = Depends(get_current_user),
+) -> str:
+    """Devuelve el identificador del negocio del usuario autenticado.
+
+    Aísla inventario, facturas, cortes y movimientos entre perfiles de negocio.
+    """
+    tienda_id = str(usuario.get("tienda_id") or "").strip()
+    return tienda_id or DEFAULT_TENANT_ID
 
 
 def object_id_or_400(value: str) -> ObjectId:

@@ -23,10 +23,33 @@ class LoginRequest(BaseModel):
         return value.strip().lower()
 
 
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=60)
+    password: str = Field(min_length=6, max_length=200)
+    nombre_tienda: str = Field(min_length=2, max_length=120)
+
+    @field_validator("username")
+    @classmethod
+    def _username_limpio(cls, value: str) -> str:
+        limpio = value.strip().lower()
+        if not limpio:
+            raise ValueError("El usuario no puede estar vacío")
+        return limpio
+
+    @field_validator("nombre_tienda")
+    @classmethod
+    def _nombre_tienda_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre del negocio no puede estar vacío")
+        return limpio
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     tienda: str
+    tienda_id: Optional[str] = None
 
 
 class UsuarioOut(BaseModel):
@@ -34,6 +57,7 @@ class UsuarioOut(BaseModel):
     username: str
     nombre_tienda: str
     rol: str
+    tienda_id: Optional[str] = None
     creado_en: Optional[datetime] = None
 
 

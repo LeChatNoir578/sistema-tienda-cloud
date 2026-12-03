@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
+import '../dialogs/register_business_dialog.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
@@ -74,6 +75,64 @@ class _LoginScreenState extends State<LoginScreen> {
     if (mounted) {
       setState(() => _theme = theme);
     }
+  }
+
+  Future<void> _crearNegocio() async {
+    FocusScope.of(context).unfocus();
+    if (_cargando) {
+      return;
+    }
+
+    final normalized = ApiConfig.normalizeBaseUrl(_servidor.text);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.host.isEmpty) {
+      setState(() {
+        _error =
+            'La URL del servidor no es válida. '
+            'Ejemplo: https://mi-api.onrender.com';
+        _mostrarServidor = true;
+      });
+      return;
+    }
+
+    try {
+      final base = await ApiConfig.saveBaseUrl(normalized);
+      _endpointGuardado = base;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'No se pudo guardar la URL del servidor.');
+      }
+      return;
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    final resultado = await RegisterBusinessDialog.show(
+      context,
+      api: _api!,
+      theme: _theme,
+    );
+    if (!mounted || resultado == null) {
+      return;
+    }
+    if (resultado.accessToken.isEmpty) {
+      setState(
+        () => _error =
+            'El servidor no devolvió un token válido al crear el negocio.',
+      );
+      return;
+    }
+
+    await ApiConfig.saveSession(
+      token: resultado.accessToken,
+      tienda: resultado.tienda,
+    );
+    if (!mounted) {
+      return;
+    }
+    Navigator.of(context).pushReplacement(DashboardScreen.route());
   }
 
   Future<void> _entrar() async {
@@ -317,6 +376,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                 loading: _cargando,
                                 onPressed: _cargando ? null : _entrar,
                               ),
+                              const SizedBox(height: 10),
+                              GlassButton(
+                                label: 'Crear perfil de negocio',
+                                icon: Icons.add_business_rounded,
+                                onPressed: _cargando ? null : _crearNegocio,
+                              ),
                               const SizedBox(height: 20),
                               Row(
                                 children: [
@@ -356,7 +421,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Sistema de Tienda Cloud · v1.0.0',
+                        'Sistema de Tienda Cloud · v1.2.0',
                         style: TextStyle(
                           fontSize: 10.5,
                           letterSpacing: 0.4,
