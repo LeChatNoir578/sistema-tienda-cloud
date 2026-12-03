@@ -133,9 +133,13 @@ async def listar_productos(
         default=False,
         description="Solo productos sin precio o marcados como pendientes",
     ),
+    libres: bool = Query(
+        default=False,
+        description="Solo productos libres / a granel (sin código de barras)",
+    ),
     tienda_id: str = Depends(get_current_tienda),
 ) -> list[ProductoOut]:
-    """Lista los productos del negocio, con búsqueda y filtro de pendientes."""
+    """Lista los productos del negocio, con búsqueda y filtros."""
     productos = get_db().productos
     termino = (q or "").strip()
     condiciones: list[dict[str, Any]] = [{"tienda_id": tienda_id}]
@@ -149,6 +153,9 @@ async def listar_productos(
                 ]
             }
         )
+
+    if libres:
+        condiciones.append({"is_free_item": True})
 
     if termino:
         patron = re.escape(termino)
@@ -309,7 +316,8 @@ async def crear_producto(
         "precio_venta": precio,
         "categoria": payload.categoria,
         "especificaciones": payload.especificaciones,
-        "needs_completion": precio <= 0,
+        "needs_completion": (precio <= 0) and not payload.is_free_item,
+        "is_free_item": payload.is_free_item,
         "busqueda": _texto_busqueda(
             payload.nombre,
             payload.codigo_barras,
@@ -341,6 +349,7 @@ async def crear_producto(
 
 
 @_rutas.put("/{producto_id}", response_model=ProductoOut)
+@_rutas.patch("/{producto_id}", response_model=ProductoOut)
 async def actualizar_producto(
     producto_id: str,
     payload: ProductoUpdate,
@@ -382,13 +391,20 @@ async def actualizar_producto(
                     detail="Ya existe otro producto con ese código de barras",
                 )
         cambios["codigo_barras"] = nuevo_codigo
+    es_libre = bool(
+        cambios.get("is_free_item", actual.get("is_free_item", False))
+    )
     if "precio_venta" in campos and payload.precio_venta is not None:
         cambios["precio_venta"] = round(float(payload.precio_venta), 2)
-        cambios["needs_completion"] = cambios["precio_venta"] <= 0
+        cambios["needs_completion"] = (
+            cambios["precio_venta"] <= 0 and not es_libre
+        )
     if "cantidad" in campos and payload.cantidad is not None:
         cambios["cantidad"] = int(payload.cantidad)
     if "especificaciones" in campos:
         cambios["especificaciones"] = payload.especificaciones
+    if "is_free_item" in campos and payload.is_free_item is not None:
+        cambios["is_free_item"] = payload.is_free_item
 
     if not cambios:
         return ProductoOut(**doc_to_api(actual))

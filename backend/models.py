@@ -71,6 +71,7 @@ class ProductoCreate(BaseModel):
     precio_venta: float = Field(default=0.0, ge=0, le=100_000_000)
     categoria: str = Field(default="General", max_length=80)
     especificaciones: Optional[Especificaciones] = None
+    is_free_item: bool = False
 
     @field_validator("nombre")
     @classmethod
@@ -123,6 +124,7 @@ class ProductoOut(BaseModel):
     categoria: str
     especificaciones: Optional[Especificaciones] = None
     needs_completion: bool = False
+    is_free_item: bool = False
     actualizado_en: Optional[datetime] = None
 
 
@@ -184,6 +186,7 @@ class ProductoUpdate(BaseModel):
     especificaciones: Optional[Especificaciones] = Field(
         default=None, alias="specifications"
     )
+    is_free_item: Optional[bool] = Field(default=None, alias="isFreeItem")
 
     @field_validator("nombre")
     @classmethod
@@ -263,6 +266,22 @@ class FacturaItem(BaseModel):
     nombre: str = Field(min_length=1, max_length=160)
     cantidad: int = Field(ge=1, le=10_000_000)
     precio_unitario: float = Field(ge=0, le=100_000_000)
+
+    # Producto libre / a granel: no se descuenta inventario ni se exige código.
+    is_free_item: bool = Field(
+        default=False,
+        alias="isFreeItem",
+        serialization_alias="is_free_item",
+    )
+    peso_kg: Optional[float] = Field(
+        default=None,
+        alias="pesoKg",
+        serialization_alias="peso_kg",
+        ge=0,
+        le=1_000_000,
+    )
+
+    model_config = ConfigDict(populate_by_name=True)
 
     @field_validator("nombre")
     @classmethod

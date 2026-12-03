@@ -16,6 +16,7 @@ import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'add_product_dialog.dart';
 import 'deduction_dialog.dart';
+import 'free_item_dialog.dart';
 
 /// Resultado de la ventana de cobro.
 class CheckoutResult {
@@ -101,6 +102,9 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
   Cuenta get _cuenta => widget.cuenta;
 
+  /// Productos libres guardados en catálogo (acceso rápido).
+  List<Producto> _libresGuardados = <Producto>[];
+
   /// Efectivo recibido; si el campo está vacío se cobra el total exacto.
   double get _montoRecibido {
     final texto = _montoController.text.trim();
@@ -141,6 +145,19 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       detectionSpeed: DetectionSpeed.normal,
       formats: _formatos,
     );
+    _cargarLibresGuardados();
+  }
+
+  Future<void> _cargarLibresGuardados() async {
+    try {
+      final libres = await widget.api.getProductos(libres: true);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _libresGuardados = libres);
+    } catch (_) {
+      // Si no hay conexión, el acceso rápido simplemente no aparece.
+    }
   }
 
   @override
@@ -338,6 +355,9 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   }
 
   void _sumar(CuentaItem item) {
+    if (item.isFreeItem) {
+      return;
+    }
     if (!_cuenta.sumar(item)) {
       _snack(
         'Sin más existencias de ${item.producto.nombre} '
@@ -353,13 +373,14 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   }
 
   void _restar(CuentaItem item) {
+    final nombre = item.producto.nombre;
     setState(() {
       _error = null;
       _cuenta.restar(item);
-      if (item.cantidad <= 0) {
-        _aviso = '${item.producto.nombre} salió de la cuenta.';
+      if (item.isFreeItem || item.cantidad <= 0) {
+        _aviso = '$nombre salió de la cuenta.';
       } else {
-        _aviso = '${item.producto.nombre}: ${item.cantidad} en la cuenta.';
+        _aviso = '$nombre: ${item.cantidad} en la cuenta.';
       }
       _tono = _Tono.info;
     });
@@ -373,6 +394,52 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       _aviso = '${item.producto.nombre} eliminado de la cuenta.';
       _tono = _Tono.info;
     });
+  }
+
+  /// Abre el diálogo de producto libre / a granel (sin código, sin stock).
+  Future<void> _abrirProductoLibre() async {
+    if (_cobrando) {
+      return;
+    }
+    final resultado = await FreeItemDialog.show(
+      context,
+      api: widget.api,
+      theme: widget.theme,
+    );
+    if (!mounted || resultado == null) {
+      return;
+    }
+    setState(() {
+      _error = null;
+      _cuenta.agregarLibre(
+        nombre: resultado.nombre,
+        monto: resultado.monto,
+        pesoKg: resultado.pesoKg,
+      );
+      _aviso = resultado.pesoKg != null
+          ? '${resultado.nombre} · ${resultado.pesoKg!.toStringAsFixed(3)} kg '
+                '· ${formatMoney(resultado.monto)}'
+          : '${resultado.nombre} · ${formatMoney(resultado.monto)}';
+      _tono = _Tono.ok;
+    });
+    unawaited(HapticFeedback.selectionClick());
+    if (resultado.guardarEnCatalogo) {
+      await _cargarLibresGuardados();
+    }
+  }
+
+  /// Agrega un producto libre guardado en catálogo.
+  void _agregarLibreGuardado(Producto producto) {
+    setState(() {
+      _error = null;
+      _cuenta.agregarLibre(
+        nombre: producto.nombre,
+        monto: producto.precioVenta,
+      );
+      _aviso = '${producto.nombre} · ${formatMoney(producto.precioVenta)}';
+      _tono = _Tono.ok;
+    });
+    unawaited(HapticFeedback.selectionClick());
   }
 
   /// Abre el diálogo rápido para restar un monto al total.
@@ -431,12 +498,22 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
     final items = _cuenta.items
         .map(
-          (item) => FacturaItem(
-            productoId: item.producto.id,
-            nombre: item.producto.nombre,
-            cantidad: item.cantidad,
-            precioUnitario: item.producto.precioVenta,
-          ),
+          (item) => item.isFreeItem
+              ? FacturaItem(
+                  // Producto libre / a granel: sin código, sin inventario.
+                  productoId: null,
+                  nombre: item.producto.nombre,
+                  cantidad: 1,
+                  precioUnitario: item.subtotal,
+                  isFreeItem: true,
+                  pesoKg: item.pesoKg,
+                )
+              : FacturaItem(
+                  productoId: item.producto.id,
+                  nombre: item.producto.nombre,
+                  cantidad: item.cantidad,
+                  precioUnitario: item.producto.precioVenta,
+                ),
         )
         .toList();
 
@@ -962,6 +1039,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             SizedBox(height: 210, child: _buildLista())
           else
             Expanded(child: _buildLista()),
+          const SizedBox(height: 10),
+          _buildProductoLibre(),
           const SizedBox(height: 8),
           Divider(color: AppTheme.glassBorder, height: 1),
           const SizedBox(height: 10),
@@ -1082,6 +1161,67 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           ),
         ],
       ),
+    );
+  }
+
+  /// Botón grande + Producto Libre / Granel y acceso rápido a los guardados.
+  Widget _buildProductoLibre() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GlassButton(
+          label: '+ Producto Libre / Granel',
+          icon: Icons.shopping_bag_outlined,
+          primary: true,
+          fontSize: 16,
+          padding: const EdgeInsets.symmetric(vertical: 17),
+          onPressed: _cobrando ? null : _abrirProductoLibre,
+        ),
+        if (_libresGuardados.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            'ACCESO RÁPIDO · SIN CÓDIGO',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+              color: AppTheme.mint.withValues(alpha: 0.85),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final producto in _libresGuardados)
+                ActionChip(
+                  backgroundColor: AppTheme.velvetSurface.withValues(
+                    alpha: 0.75,
+                  ),
+                  side: BorderSide(
+                    color: AppTheme.emeraldGlow.withValues(alpha: 0.35),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  avatar: const Icon(
+                    Icons.shopping_bag_outlined,
+                    size: 18,
+                    color: AppTheme.emeraldGlow,
+                  ),
+                  label: Text(
+                    '${producto.nombre} · ${formatMoney(producto.precioVenta)}',
+                    style: const TextStyle(color: AppTheme.ivory, fontSize: 13),
+                  ),
+                  onPressed: _cobrando
+                      ? null
+                      : () => _agregarLibreGuardado(producto),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
@@ -1208,15 +1348,30 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${formatMoney(producto.precioVenta)} c/u · '
-                      '${formatMoney(item.subtotal)}',
+                      item.isFreeItem
+                          ? (item.pesoKg != null
+                                ? '${formatMoney(item.subtotal)} · '
+                                      '${item.pesoKg!.toStringAsFixed(3)} kg'
+                                : '${formatMoney(item.subtotal)} · sin stock')
+                          : '${formatMoney(producto.precioVenta)} c/u · '
+                                '${formatMoney(item.subtotal)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 10.5,
-                        color: Colors.white.withValues(alpha: 0.62),
+                        color: AppTheme.mint.withValues(alpha: 0.85),
                       ),
                     ),
+                    if (item.isFreeItem) ...[
+                      const SizedBox(height: 3),
+                      const GlassChip(
+                        label: 'Libre',
+                        icon: Icons.shopping_bag_outlined,
+                        color: AppTheme.emeraldGlow,
+                        textColor: AppTheme.emeraldGlow,
+                        fontSize: 10.5,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1247,7 +1402,10 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 iconSize: 24,
                 color: AppTheme.emeraldGlow,
                 tooltip: 'Agregar una unidad',
-                onPressed: _cobrando || item.cantidad >= item.disponible
+                onPressed:
+                    _cobrando ||
+                        item.isFreeItem ||
+                        item.cantidad >= item.disponible
                     ? null
                     : () => _sumar(item),
               ),

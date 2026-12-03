@@ -4,15 +4,33 @@ import 'producto.dart';
 
 /// Un producto con la cantidad que se va a cobrar en la cuenta actual.
 class CuentaItem {
-  CuentaItem({required this.producto, this.cantidad = 1});
+  CuentaItem({
+    required this.producto,
+    this.cantidad = 1,
+    this.isFreeItem = false,
+    this.pesoKg,
+    this.subtotalLibre,
+  });
 
   Producto producto;
   int cantidad;
 
-  /// Unidades disponibles en el inventario según la última lectura.
-  int get disponible => producto.cantidad;
+  /// `true` para productos libres / a granel (sin stock que descontar).
+  final bool isFreeItem;
 
-  double get subtotal => producto.precioVenta * cantidad;
+  /// Peso capturado en kg cuando el libre se cobra por peso.
+  final double? pesoKg;
+
+  /// Monto ya calculado para un renglón libre.
+  final double? subtotalLibre;
+
+  /// Unidades disponibles en el inventario según la última lectura.
+  int get disponible => isFreeItem ? cantidad : producto.cantidad;
+
+  /// Subtotal del renglón (los libres usan el monto capturado).
+  double get subtotal => isFreeItem
+      ? (subtotalLibre ?? producto.precioVenta * cantidad)
+      : producto.precioVenta * cantidad;
 }
 
 /// Cuenta de cobro (carrito): renglones y restas listos para la factura.
@@ -45,7 +63,7 @@ class Cuenta {
 
   CuentaItem? itemDe(String productoId) {
     for (final item in _items) {
-      if (item.producto.id == productoId) {
+      if (!item.isFreeItem && item.producto.id == productoId) {
         return item;
       }
     }
@@ -77,17 +95,49 @@ class Cuenta {
     return true;
   }
 
+  /// Agrega un **producto libre / a granel**: sin código, sin stock.
+  ///
+  /// `monto` es el total a cobrar en este renglón (ya calculado por monto
+  /// directo o por precio/kg × peso). Nunca se descuenta inventario.
+  void agregarLibre({
+    required String nombre,
+    required double monto,
+    double? pesoKg,
+  }) {
+    final limpio = monto < 0 ? 0.0 : monto;
+    final synthetic = Producto(
+      id: 'libre-${_items.length}-${nombre.hashCode}',
+      nombre: nombre,
+      cantidad: 0,
+      precioVenta: limpio,
+      categoria: 'Producto libre',
+    );
+    _items.add(
+      CuentaItem(
+        producto: synthetic,
+        cantidad: 1,
+        isFreeItem: true,
+        pesoKg: pesoKg,
+        subtotalLibre: limpio,
+      ),
+    );
+  }
+
   /// Suma una unidad a un renglón existente. `false` si ya no hay existencias.
   bool sumar(CuentaItem item) {
-    if (item.cantidad >= item.disponible) {
+    if (item.isFreeItem || item.cantidad >= item.disponible) {
       return false;
     }
     item.cantidad += 1;
     return true;
   }
 
-  /// Resta una unidad; elimina el renglón cuando llega a cero.
+  /// Resta una unidad; elimina el renglón cuando llega a cero o si es libre.
   void restar(CuentaItem item) {
+    if (item.isFreeItem) {
+      _items.remove(item);
+      return;
+    }
     item.cantidad -= 1;
     if (item.cantidad <= 0) {
       _items.remove(item);
@@ -110,7 +160,7 @@ class Cuenta {
   /// Actualiza precio y existencias con la versión más reciente del producto.
   void sincronizar(Producto actualizado) {
     final item = itemDe(actualizado.id);
-    if (item == null) {
+    if (item == null || item.isFreeItem) {
       return;
     }
     item.producto = actualizado;

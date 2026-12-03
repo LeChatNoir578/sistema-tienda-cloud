@@ -100,6 +100,14 @@ class ApiService {
                 body: jsonEncode(body ?? const <String, dynamic>{}),
               )
               .timeout(_timeout);
+        case 'PUT':
+          response = await _client
+              .put(
+                uri,
+                headers: _headers(auth: auth),
+                body: jsonEncode(body ?? const <String, dynamic>{}),
+              )
+              .timeout(_timeout);
         case 'DELETE':
           response = await _client
               .delete(uri, headers: _headers(auth: auth))
@@ -249,11 +257,13 @@ class ApiService {
   Future<List<Producto>> getProductos({
     String q = '',
     bool soloPendientes = false,
+    bool libres = false,
   }) async {
     final term = q.trim();
     final query = <String, String>{
       if (term.isNotEmpty) 'q': term,
       if (soloPendientes) 'pending_only': 'true',
+      if (libres) 'libres': 'true',
     };
     final data = await _request(
       'GET',

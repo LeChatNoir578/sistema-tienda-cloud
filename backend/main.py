@@ -48,7 +48,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="1.3.0",
+    version="1.3.1",
     lifespan=lifespan,
 )
 
@@ -56,7 +56,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["*"],
+    allow_methods=["*"],  # incluye PUT, PATCH, POST, GET, DELETE, OPTIONS
     allow_headers=["*"],
     expose_headers=["*"],
 )

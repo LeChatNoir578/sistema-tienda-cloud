@@ -46,6 +46,10 @@ def _items_para_guardar(items: list[FacturaItem]) -> list[dict[str, Any]]:
                 "cantidad": item.cantidad,
                 "precio_unitario": precio,
                 "subtotal": _redondear(item.cantidad * precio),
+                "is_free_item": bool(item.is_free_item),
+                "peso_kg": (
+                    _redondear(item.peso_kg) if item.peso_kg is not None else None
+                ),
             }
         )
     return resultado
@@ -95,7 +99,8 @@ async def registrar_cobro(
 
     try:
         for item in items:
-            if not item.producto_id:
+            # Producto libre / a granel o sin código: no toca inventario.
+            if item.is_free_item or not item.producto_id:
                 continue
 
             oid = object_id_or_400(item.producto_id)

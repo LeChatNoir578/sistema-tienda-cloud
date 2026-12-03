@@ -9,6 +9,7 @@ class Producto {
     this.codigoBarras,
     this.especificaciones,
     this.needsCompletion = false,
+    this.isFreeItem = false,
     this.actualizadoEn,
   });
 
@@ -22,6 +23,9 @@ class Producto {
 
   /// `true` cuando el producto se dio de alta en modo express y falta precio.
   final bool needsCompletion;
+
+  /// `true` para productos libres / a granel (sin código, no descuentan stock).
+  final bool isFreeItem;
   final DateTime? actualizadoEn;
 
   factory Producto.fromJson(Map<String, dynamic> json) {
@@ -34,6 +38,7 @@ class Producto {
       categoria: (json['categoria'] ?? 'General').toString(),
       especificaciones: json['especificaciones'],
       needsCompletion: json['needs_completion'] as bool? ?? false,
+      isFreeItem: json['is_free_item'] as bool? ?? false,
       actualizadoEn: DateTime.tryParse(
         (json['actualizado_en'] ?? '').toString(),
       )?.toLocal(),
@@ -44,6 +49,7 @@ class Producto {
     int? cantidad,
     double? precioVenta,
     bool? needsCompletion,
+    bool? isFreeItem,
   }) {
     return Producto(
       id: id,
@@ -54,6 +60,7 @@ class Producto {
       categoria: categoria,
       especificaciones: especificaciones,
       needsCompletion: needsCompletion ?? this.needsCompletion,
+      isFreeItem: isFreeItem ?? this.isFreeItem,
       actualizadoEn: actualizadoEn,
     );
   }
@@ -104,6 +111,7 @@ class ProductoInput {
     required this.categoria,
     this.codigoBarras,
     this.especificaciones,
+    this.isFreeItem = false,
   });
 
   final String nombre;
@@ -112,6 +120,7 @@ class ProductoInput {
   final double precioVenta;
   final String categoria;
   final dynamic especificaciones;
+  final bool isFreeItem;
 
   Map<String, dynamic> toJson() {
     return {
@@ -121,6 +130,7 @@ class ProductoInput {
       'precio_venta': precioVenta,
       'categoria': categoria,
       'especificaciones': especificaciones,
+      'is_free_item': isFreeItem,
     };
   }
 }
@@ -166,6 +176,8 @@ class FacturaItem {
     required this.cantidad,
     required this.precioUnitario,
     this.productoId,
+    this.isFreeItem = false,
+    this.pesoKg,
   });
 
   final String? productoId;
@@ -173,12 +185,21 @@ class FacturaItem {
   final int cantidad;
   final double precioUnitario;
 
+  /// Producto libre / a granel: no se descuenta inventario.
+  final bool isFreeItem;
+  final double? pesoKg;
+
   factory FacturaItem.fromJson(Map<String, dynamic> json) {
     return FacturaItem(
       productoId: json['producto_id'] as String?,
       nombre: (json['nombre'] ?? '').toString(),
       cantidad: (json['cantidad'] as num?)?.toInt() ?? 0,
       precioUnitario: (json['precio_unitario'] as num?)?.toDouble() ?? 0,
+      isFreeItem:
+          json['is_free_item'] as bool? ?? json['isFreeItem'] as bool? ?? false,
+      pesoKg:
+          (json['peso_kg'] as num?)?.toDouble() ??
+          (json['pesoKg'] as num?)?.toDouble(),
     );
   }
 
@@ -188,6 +209,8 @@ class FacturaItem {
       'nombre': nombre,
       'cantidad': cantidad,
       'precio_unitario': precioUnitario,
+      'is_free_item': isFreeItem,
+      if (pesoKg != null) 'peso_kg': pesoKg,
     };
   }
 }

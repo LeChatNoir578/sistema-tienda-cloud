@@ -382,6 +382,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         for (final producto in productos) producto.id: producto,
       };
       for (final item in _cuenta.items.toList()) {
+        // Productos libres / a granel no están en inventario: no se quitan.
+        if (item.isFreeItem) {
+          continue;
+        }
         final actual = porId[item.producto.id];
         if (actual == null) {
           _cuenta.quitar(item);

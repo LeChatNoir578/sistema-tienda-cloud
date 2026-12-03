@@ -152,6 +152,8 @@ def _cuenta_reciente(documento: dict[str, Any]) -> CuentaRecienteOut:
                 subtotal=_redondear(
                     item.get("subtotal", cantidad * precio)
                 ),
+                is_free_item=bool(item.get("is_free_item", False)),
+                peso_kg=item.get("peso_kg"),
             )
         )
 
