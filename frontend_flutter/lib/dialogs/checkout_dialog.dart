@@ -15,6 +15,7 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'add_product_dialog.dart';
+import 'deduction_dialog.dart';
 
 /// Resultado de la ventana de cobro.
 class CheckoutResult {
@@ -364,6 +365,49 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     });
   }
 
+  /// Elimina el renglón completo de la cuenta.
+  void _quitarRenglon(CuentaItem item) {
+    setState(() {
+      _error = null;
+      _cuenta.quitar(item);
+      _aviso = '${item.producto.nombre} eliminado de la cuenta.';
+      _tono = _Tono.info;
+    });
+  }
+
+  /// Abre el diálogo rápido para restar un monto al total.
+  Future<void> _abrirRestar() async {
+    if (_cuenta.vacia || _cobrando) {
+      return;
+    }
+    final deduccion = await DeductionDialog.show(
+      context,
+      theme: widget.theme,
+      subtotal: _cuenta.subtotal,
+    );
+    if (!mounted || deduccion == null) {
+      return;
+    }
+    setState(() {
+      _error = null;
+      _cuenta.agregarDeduccion(deduccion);
+      _aviso =
+          'Resta aplicada: -${formatMoney(deduccion.monto)} '
+          '(${deduccion.motivo}).';
+      _tono = _Tono.ok;
+    });
+    unawaited(HapticFeedback.selectionClick());
+  }
+
+  void _quitarDeduccion(Deduccion deduccion) {
+    setState(() {
+      _error = null;
+      _cuenta.quitarDeduccion(deduccion);
+      _aviso = 'Resta eliminada: ${deduccion.motivo}.';
+      _tono = _Tono.info;
+    });
+  }
+
   Future<void> _cobrar() async {
     if (_cuenta.vacia || _cobrando) {
       return;
@@ -400,6 +444,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       final factura = await widget.api.cobrarVenta(
         items,
         montoRecibido: recibido,
+        deducciones: _cuenta.deducciones,
       );
       if (!mounted) {
         return;
@@ -918,29 +963,32 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           else
             Expanded(child: _buildLista()),
           const SizedBox(height: 8),
-          Divider(color: Colors.white.withValues(alpha: 0.14), height: 1),
+          Divider(color: AppTheme.glassBorder, height: 1),
+          const SizedBox(height: 10),
+          _buildDesglose(),
           const SizedBox(height: 10),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
                 child: Text(
-                  'TOTAL',
+                  'TOTAL A PAGAR',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.1,
-                    color: Colors.white.withValues(alpha: 0.62),
+                    color: AppTheme.mint.withValues(alpha: 0.85),
                   ),
                 ),
               ),
               Text(
                 formatMoney(_cuenta.total),
                 style: const TextStyle(
-                  fontSize: 28,
+                  fontSize: 30,
                   fontWeight: FontWeight.w800,
                   height: 1,
                   letterSpacing: -0.8,
+                  color: AppTheme.ivory,
                 ),
               ),
             ],
@@ -992,7 +1040,9 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
-                        color: _cambio > 0 ? AppTheme.success : Colors.white70,
+                        color: _cambio > 0
+                            ? AppTheme.emeraldGlow
+                            : AppTheme.mint,
                       ),
                     ),
                   ],
@@ -1032,6 +1082,88 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           ),
         ],
       ),
+    );
+  }
+
+  /// Subtotal, botón de resta y renglones de restas aplicadas.
+  Widget _buildDesglose() {
+    final deducciones = _cuenta.deducciones;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Subtotal',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.mint.withValues(alpha: 0.9),
+                ),
+              ),
+            ),
+            Text(
+              formatMoney(_cuenta.subtotal),
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.ivory,
+              ),
+            ),
+          ],
+        ),
+        for (final deduccion in deducciones) ...[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppTheme.terracotta.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppTheme.terracotta.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '- ${formatMoney(deduccion.monto)} (${deduccion.motivo})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.terracottaLight,
+                    ),
+                  ),
+                ),
+                GlassIconButton(
+                  icon: Icons.close_rounded,
+                  size: 40,
+                  iconSize: 22,
+                  color: AppTheme.terracottaLight,
+                  tooltip: 'Quitar esta resta',
+                  onPressed: _cobrando
+                      ? null
+                      : () => _quitarDeduccion(deduccion),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        GlassButton(
+          label: '- Restar a la cuenta',
+          icon: Icons.remove_circle_outline_rounded,
+          filled: true,
+          tint: AppTheme.terracotta,
+          fontSize: 16,
+          padding: const EdgeInsets.symmetric(vertical: 17),
+          onPressed: _cuenta.vacia || _cobrando ? null : _abrirRestar,
+        ),
+      ],
     );
   }
 
@@ -1091,30 +1223,42 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               const SizedBox(width: 6),
               GlassIconButton(
                 icon: Icons.remove_rounded,
-                size: 32,
-                iconSize: 16,
+                size: 46,
+                iconSize: 24,
+                color: AppTheme.terracottaLight,
                 tooltip: 'Quitar una unidad',
                 onPressed: _cobrando ? null : () => _restar(item),
               ),
               SizedBox(
-                width: 30,
+                width: 34,
                 child: Text(
                   '${item.cantidad}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: 18,
                     fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
                   ),
                 ),
               ),
               GlassIconButton(
                 icon: Icons.add_rounded,
-                size: 32,
-                iconSize: 16,
+                size: 46,
+                iconSize: 24,
+                color: AppTheme.emeraldGlow,
                 tooltip: 'Agregar una unidad',
                 onPressed: _cobrando || item.cantidad >= item.disponible
                     ? null
                     : () => _sumar(item),
+              ),
+              const SizedBox(width: 4),
+              GlassIconButton(
+                icon: Icons.delete_outline_rounded,
+                size: 46,
+                iconSize: 22,
+                color: AppTheme.terracottaLight,
+                tooltip: 'Eliminar renglón',
+                onPressed: _cobrando ? null : () => _quitarRenglon(item),
               ),
             ],
           ),
@@ -1215,14 +1359,25 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.06),
+                  color: AppTheme.velvetSurface.withValues(alpha: 0.60),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.14),
-                  ),
+                  border: Border.all(color: AppTheme.glassBorder),
                 ),
                 child: Column(
                   children: [
+                    _FilaPago(
+                      etiqueta: 'Subtotal',
+                      valor: formatMoney(factura.subtotal),
+                    ),
+                    for (final deduccion in factura.deducciones) ...[
+                      const SizedBox(height: 4),
+                      _FilaPago(
+                        etiqueta: 'Resta · ${deduccion.motivo}',
+                        valor: '- ${formatMoney(deduccion.monto)}',
+                        color: AppTheme.terracottaLight,
+                      ),
+                    ],
+                    const SizedBox(height: 4),
                     _FilaPago(
                       etiqueta: 'Efectivo recibido',
                       valor: formatMoney(factura.montoRecibido),
@@ -1232,8 +1387,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                       etiqueta: 'Cambio',
                       valor: formatMoney(factura.cambio),
                       color: factura.cambio > 0
-                          ? AppTheme.success
-                          : Colors.white,
+                          ? AppTheme.emeraldGlow
+                          : AppTheme.ivory,
                     ),
                   ],
                 ),

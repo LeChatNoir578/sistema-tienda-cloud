@@ -48,7 +48,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="1.2.0",
+    version="1.3.0",
     lifespan=lifespan,
 )
 
@@ -62,7 +62,12 @@ app.add_middleware(
 )
 
 app.include_router(auth.router, prefix="/api/v1")
-app.include_router(productos.router, prefix="/api/v1")
+app.include_router(productos.router, prefix="/api/v1/productos")
+app.include_router(
+    productos.router,
+    prefix="/api/v1/products",
+    tags=["Productos (alias)"],
+)
 app.include_router(facturas.router, prefix="/api/v1")
 app.include_router(ventas.router, prefix="/api/v1")
 app.include_router(reportes.router, prefix="/api/v1")

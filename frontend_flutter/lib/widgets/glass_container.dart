@@ -183,7 +183,7 @@ class GlassIconButton extends StatelessWidget {
     this.tooltip,
     this.size = 44,
     this.iconSize,
-    this.color = Colors.white,
+    this.color = AppTheme.ivory,
   });
 
   final IconData icon;
@@ -275,15 +275,15 @@ class GlassTextField extends StatelessWidget {
     final multiline = maxLines > 1;
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+      borderSide: const BorderSide(color: AppTheme.glassBorder),
     );
 
     return TextFormField(
       controller: controller,
       initialValue: initialValue,
       focusNode: focusNode,
-      style: const TextStyle(color: Colors.white, fontSize: 15),
-      cursorColor: AppTheme.accent,
+      style: const TextStyle(color: AppTheme.ivory, fontSize: 16),
+      cursorColor: AppTheme.emeraldGlow,
       obscureText: obscureText,
       keyboardType: keyboardType,
       textInputAction: textInputAction,
@@ -299,11 +299,11 @@ class GlassTextField extends StatelessWidget {
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: TextStyle(
-          color: Colors.white.withValues(alpha: 0.55),
-          fontSize: 14,
+          color: AppTheme.mint.withValues(alpha: 0.62),
+          fontSize: 14.5,
         ),
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.07),
+        fillColor: AppTheme.velvetSurface.withValues(alpha: 0.72),
         contentPadding:
             contentPadding ??
             EdgeInsets.symmetric(horizontal: 14, vertical: multiline ? 14 : 17),
@@ -319,7 +319,7 @@ class GlassTextField extends StatelessWidget {
                   icon: icon!,
                   size: 36,
                   iconSize: 18,
-                  color: Colors.white.withValues(alpha: 0.85),
+                  color: AppTheme.mint,
                 ),
               ),
         prefixIconConstraints: const BoxConstraints(
@@ -339,26 +339,26 @@ class GlassTextField extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: AppTheme.accent.withValues(alpha: 0.70),
-            width: 1.4,
+            color: AppTheme.emeraldGlow.withValues(alpha: 0.85),
+            width: 1.6,
           ),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: AppTheme.danger.withValues(alpha: 0.70),
+            color: AppTheme.terracotta.withValues(alpha: 0.80),
           ),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: AppTheme.danger.withValues(alpha: 0.90),
-            width: 1.4,
+            color: AppTheme.terracottaLight.withValues(alpha: 0.95),
+            width: 1.6,
           ),
         ),
         errorStyle: TextStyle(
-          color: AppTheme.danger.withValues(alpha: 0.95),
-          fontSize: 12,
+          color: AppTheme.terracottaLight.withValues(alpha: 0.95),
+          fontSize: 12.5,
         ),
       ),
     );

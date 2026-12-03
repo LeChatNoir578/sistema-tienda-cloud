@@ -1,0 +1,349 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../config/screen_theme.dart';
+import '../models/producto.dart';
+import '../services/api_service.dart';
+import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
+import '../widgets/glass_button.dart';
+import '../widgets/glass_container.dart';
+import '../widgets/glass_feedback.dart';
+
+/// Modal reutilizable de edición completa de un producto.
+///
+/// Se abre desde el Inventario Principal y desde la lista de últimos
+/// escaneados del Alta Rápida. Guarda con `PUT /productos/{id}` y devuelve el
+/// producto actualizado.
+class EditProductDialog extends StatefulWidget {
+  const EditProductDialog({
+    super.key,
+    required this.api,
+    required this.producto,
+  });
+
+  final ApiService api;
+  final Producto producto;
+
+  static Future<Producto?> show(
+    BuildContext context, {
+    required ApiService api,
+    required Producto producto,
+    ScreenTheme? theme,
+  }) {
+    final resolved =
+        theme ??
+        GlassThemeScope.maybeOf(context) ??
+        ScreenTheme.dashboardFallback;
+    return showDialog<Producto>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      builder: (_) => GlassThemeScope(
+        theme: resolved,
+        child: EditProductDialog(api: api, producto: producto),
+      ),
+    );
+  }
+
+  @override
+  State<EditProductDialog> createState() => _EditProductDialogState();
+}
+
+class _EditProductDialogState extends State<EditProductDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nombre;
+  late final TextEditingController _codigo;
+  late final TextEditingController _precio;
+  late final TextEditingController _especificaciones;
+  late int _cantidad;
+
+  bool _guardando = false;
+  String? _error;
+
+  bool get _precioPendiente => widget.producto.precioVenta <= 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _nombre = TextEditingController(text: widget.producto.nombre);
+    _codigo = TextEditingController(text: widget.producto.codigoBarras ?? '');
+    _precio = TextEditingController(
+      text: widget.producto.precioVenta <= 0
+          ? ''
+          : widget.producto.precioVenta.toStringAsFixed(2),
+    );
+    _especificaciones = TextEditingController(
+      text: widget.producto.especificacionesEditables,
+    );
+    _cantidad = widget.producto.cantidad;
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _codigo.dispose();
+    _precio.dispose();
+    _especificaciones.dispose();
+    super.dispose();
+  }
+
+  void _sumar() => setState(() => _cantidad += 1);
+
+  void _restar() {
+    if (_cantidad <= 0) {
+      return;
+    }
+    setState(() => _cantidad -= 1);
+  }
+
+  Future<void> _guardar() async {
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final precio = parseDecimal(_precio.text) ?? 0;
+    final codigo = _codigo.text.trim();
+    final specs = parseEspecificaciones(_especificaciones.text);
+
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+
+    try {
+      final actualizado = await widget.api.actualizarProducto(
+        widget.producto.id,
+        nombre: _nombre.text.trim(),
+        codigoBarras: codigo.isEmpty ? null : codigo,
+        precioVenta: precio,
+        cantidad: _cantidad,
+        especificaciones: specs,
+        limpiarEspecificaciones: specs == null,
+      );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(actualizado);
+    } on ApiException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(
+        () => _error = 'No se pudo guardar el producto. Intenta de nuevo.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _guardando = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 560,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+        ),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(24),
+            borderRadius: 24,
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const GlassIcon(
+                        icon: Icons.edit_note_rounded,
+                        size: 52,
+                        iconSize: 26,
+                        color: AppTheme.emeraldGlow,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Editar producto',
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: AppTheme.ivory,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              _precioPendiente
+                                  ? 'Falta capturar el precio de venta'
+                                  : 'Actualiza los datos y guarda',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: _precioPendiente
+                                    ? AppTheme.amber
+                                    : AppTheme.mint,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: 'Cerrar',
+                        onPressed: _guardando
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Divider(color: AppTheme.glassBorder, height: 1),
+                  const SizedBox(height: 16),
+                  if (_error != null) ...[
+                    GlassErrorBox(message: _error!),
+                    const SizedBox(height: 14),
+                  ],
+                  GlassTextField(
+                    controller: _nombre,
+                    hint: 'Nombre del producto *',
+                    icon: Icons.inventory_2_outlined,
+                    textInputAction: TextInputAction.next,
+                    autofocus: !_precioPendiente,
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Escribe el nombre del producto';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  GlassTextField(
+                    controller: _codigo,
+                    hint: 'Código de barras',
+                    icon: Icons.qr_code_2_rounded,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 12),
+                  GlassTextField(
+                    controller: _precio,
+                    hint: 'Precio de venta (\$) *',
+                    icon: Icons.attach_money_rounded,
+                    autofocus: _precioPendiente,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    validator: (value) {
+                      final parsed = parseDecimal(value ?? '');
+                      if (parsed == null || parsed < 0) {
+                        return 'Precio inválido';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'CANTIDAD EN STOCK',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                      color: AppTheme.mint.withValues(alpha: 0.85),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      GlassIconButton(
+                        icon: Icons.remove_rounded,
+                        size: 56,
+                        iconSize: 28,
+                        color: AppTheme.terracottaLight,
+                        tooltip: 'Quitar 1 unidad',
+                        onPressed: _guardando || _cantidad <= 0
+                            ? null
+                            : _restar,
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            '$_cantidad',
+                            style: const TextStyle(
+                              fontSize: 34,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.8,
+                              color: AppTheme.ivory,
+                            ),
+                          ),
+                        ),
+                      ),
+                      GlassIconButton(
+                        icon: Icons.add_rounded,
+                        size: 56,
+                        iconSize: 28,
+                        color: AppTheme.emeraldGlow,
+                        tooltip: 'Agregar 1 unidad',
+                        onPressed: _guardando ? null : _sumar,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  GlassTextField(
+                    controller: _especificaciones,
+                    hint: 'Especificaciones: una por línea con "Clave: Valor"',
+                    icon: Icons.notes_rounded,
+                    maxLines: 4,
+                    minLines: 3,
+                    keyboardType: TextInputType.multiline,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GlassButton(
+                          label: 'Cancelar',
+                          onPressed: _guardando
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: GlassButton(
+                          label: 'Guardar cambios',
+                          icon: Icons.save_outlined,
+                          primary: true,
+                          loading: _guardando,
+                          onPressed: _guardando ? null : _guardar,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

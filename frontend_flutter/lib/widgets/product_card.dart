@@ -6,7 +6,7 @@ import '../utils/formatters.dart';
 import 'glass_container.dart';
 import 'landscape_background.dart';
 
-/// Tarjeta Crystal Glass de un producto con controles rápidos -1 / +1.
+/// Tarjeta Crystal Glass de un producto con controles rápidos -1 / +1 / Editar.
 class ProductCard extends StatelessWidget {
   const ProductCard({
     super.key,
@@ -14,12 +14,14 @@ class ProductCard extends StatelessWidget {
     required this.ajustando,
     required this.onMenos,
     required this.onMas,
+    this.onEditar,
   });
 
   final Producto producto;
   final bool ajustando;
   final VoidCallback? onMenos;
   final VoidCallback? onMas;
+  final VoidCallback? onEditar;
 
   @override
   Widget build(BuildContext context) {
@@ -45,10 +47,22 @@ class ProductCard extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                     height: 1.15,
                     letterSpacing: -0.2,
+                    color: AppTheme.ivory,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
+              if (onEditar != null) ...[
+                GlassIconButton(
+                  icon: Icons.edit_rounded,
+                  size: 36,
+                  iconSize: 17,
+                  color: AppTheme.mint,
+                  tooltip: 'Editar producto',
+                  onPressed: ajustando ? null : onEditar,
+                ),
+                const SizedBox(width: 6),
+              ],
               GlassIcon(
                 icon: producto.sinStock
                     ? Icons.remove_shopping_cart_outlined
@@ -64,14 +78,26 @@ class ProductCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 4,
             children: [
+              if (producto.faltaPrecio)
+                const GlassChip(
+                  label: 'Falta precio',
+                  icon: Icons.warning_amber_rounded,
+                  color: AppTheme.amber,
+                  textColor: AppTheme.amber,
+                  fontSize: 11,
+                ),
               GlassChip(
                 label: producto.categoria,
                 icon: Icons.label_outline_rounded,
+                color: AppTheme.mint,
+                fontSize: 11,
               ),
               if (producto.codigoBarras != null)
                 GlassChip(
                   label: producto.codigoBarras!,
                   icon: Icons.qr_code_2_rounded,
+                  color: AppTheme.mint,
+                  fontSize: 11,
                 ),
             ],
           ),
@@ -84,8 +110,8 @@ class ProductCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.35,
-                color: Colors.white.withValues(
-                  alpha: specs.isEmpty ? 0.40 : 0.64,
+                color: AppTheme.mint.withValues(
+                  alpha: specs.isEmpty ? 0.45 : 0.80,
                 ),
                 fontStyle: specs.isEmpty ? FontStyle.italic : FontStyle.normal,
               ),
@@ -96,10 +122,11 @@ class ProductCard extends StatelessWidget {
             children: [
               Text(
                 formatMoney(producto.precioVenta),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.4,
+                  color: producto.faltaPrecio ? AppTheme.amber : AppTheme.ivory,
                 ),
               ),
               const Spacer(),
@@ -116,7 +143,7 @@ class ProductCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: Container(
               height: 4,
-              color: Colors.white.withValues(alpha: 0.10),
+              color: AppTheme.glassBorder,
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: stockRatio(producto.cantidad),
@@ -135,8 +162,9 @@ class ProductCard extends StatelessWidget {
             children: [
               GlassIconButton(
                 icon: Icons.remove_rounded,
-                size: 38,
-                iconSize: 18,
+                size: 44,
+                iconSize: 22,
+                color: AppTheme.terracottaLight,
                 tooltip: 'Quitar 1 unidad',
                 onPressed: onMenos,
               ),
@@ -156,7 +184,7 @@ class ProductCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: stockColor,
                           ),
@@ -166,8 +194,9 @@ class ProductCard extends StatelessWidget {
               const SizedBox(width: 8),
               GlassIconButton(
                 icon: Icons.add_rounded,
-                size: 38,
-                iconSize: 18,
+                size: 44,
+                iconSize: 22,
+                color: AppTheme.emeraldGlow,
                 tooltip: 'Agregar 1 unidad',
                 onPressed: onMas,
               ),

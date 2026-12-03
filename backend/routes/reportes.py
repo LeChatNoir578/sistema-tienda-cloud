@@ -169,6 +169,19 @@ def _cuenta_reciente(documento: dict[str, Any]) -> CuentaRecienteOut:
                 sum(item.cantidad for item in items),
             )
         ),
+        subtotal=_redondear(
+            documento.get(
+                "subtotal",
+                sum(item.subtotal for item in items),
+            )
+        ),
+        deductions=[
+            {
+                "motivo": str(deduccion.get("motivo", "Descuento")),
+                "monto": _redondear(deduccion.get("monto", 0)),
+            }
+            for deduccion in documento.get("deductions", []) or []
+        ],
         total=_redondear(documento.get("total", 0)),
         monto_recibido=_redondear(
             documento.get("monto_recibido", documento.get("total", 0))

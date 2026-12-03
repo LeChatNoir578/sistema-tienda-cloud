@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Dict, Optional, Union
+from typing import Dict, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -67,8 +67,8 @@ class UsuarioOut(BaseModel):
 class ProductoCreate(BaseModel):
     nombre: str = Field(min_length=1, max_length=160)
     codigo_barras: Optional[str] = Field(default=None, max_length=80)
-    cantidad: int = Field(default=0, ge=0, le=10_000_000)
-    precio_venta: float = Field(ge=0, le=100_000_000)
+    cantidad: int = Field(default=1, ge=0, le=10_000_000)
+    precio_venta: float = Field(default=0.0, ge=0, le=100_000_000)
     categoria: str = Field(default="General", max_length=80)
     especificaciones: Optional[Especificaciones] = None
 
@@ -122,7 +122,103 @@ class ProductoOut(BaseModel):
     precio_venta: float
     categoria: str
     especificaciones: Optional[Especificaciones] = None
+    needs_completion: bool = False
     actualizado_en: Optional[datetime] = None
+
+
+class ProductoExpressRequest(BaseModel):
+    """Alta rápida: solo código de barras y nombre.
+
+    Acepta ``{"barcode": ..., "name": ...}`` y también los nombres en español.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    codigo_barras: str = Field(alias="barcode", min_length=1, max_length=80)
+    nombre: str = Field(alias="name", min_length=1, max_length=160)
+
+    @field_validator("codigo_barras")
+    @classmethod
+    def _codigo_limpio(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("El código de barras no puede estar vacío")
+        return value
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("El nombre no puede estar vacío")
+        return value
+
+
+class ProductoExpressOut(ProductoOut):
+    """Producto devuelto por el alta rápida, con la acción aplicada."""
+
+    action: Literal["created", "incremented"]
+
+
+class ProductoUpdate(BaseModel):
+    """Edición completa de un producto (todos los campos son opcionales).
+
+    Acepta ``name``, ``barcode``, ``price``, ``quantity`` y ``specifications``
+    además de los nombres en español.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    nombre: Optional[str] = Field(
+        default=None, alias="name", min_length=1, max_length=160
+    )
+    codigo_barras: Optional[str] = Field(
+        default=None, alias="barcode", max_length=80
+    )
+    precio_venta: Optional[float] = Field(
+        default=None, alias="price", ge=0, le=100_000_000
+    )
+    cantidad: Optional[int] = Field(
+        default=None, alias="quantity", ge=0, le=10_000_000
+    )
+    especificaciones: Optional[Especificaciones] = Field(
+        default=None, alias="specifications"
+    )
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("El nombre no puede estar vacío")
+        return value
+
+    @field_validator("codigo_barras")
+    @classmethod
+    def _codigo_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @field_validator("especificaciones", mode="before")
+    @classmethod
+    def _normalizar_especificaciones(cls, value):
+        if value is None:
+            return None
+        if isinstance(value, dict):
+            limpio = {
+                str(k).strip(): str(v).strip()
+                for k, v in value.items()
+                if str(k).strip() and v is not None and str(v).strip()
+            }
+            return limpio or None
+        if isinstance(value, (list, tuple)):
+            partes = [str(item).strip() for item in value if str(item).strip()]
+            return " · ".join(partes) or None
+        texto = str(value).strip()
+        return texto or None
 
 
 class AjusteStock(BaseModel):
@@ -145,6 +241,23 @@ class MensajeOut(BaseModel):
 # ---------------------------------------------------------------------------
 # Facturas (fase 2, endpoints base funcionales)
 # ---------------------------------------------------------------------------
+class Deduccion(BaseModel):
+    """Resta aplicada a la cuenta (envase, descuento, devolución, etc.).
+
+    Acepta ``{"reason": ..., "amount": ...}`` y también ``motivo``/``monto``.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    motivo: str = Field(default="Descuento", alias="reason", max_length=120)
+    monto: float = Field(alias="amount", gt=0, le=100_000_000)
+
+    @field_validator("motivo")
+    @classmethod
+    def _motivo_limpio(cls, value: str) -> str:
+        return " ".join(value.split()) or "Descuento"
+
+
 class FacturaItem(BaseModel):
     producto_id: Optional[str] = Field(default=None, max_length=60)
     nombre: str = Field(min_length=1, max_length=160)
@@ -162,12 +275,15 @@ class FacturaItem(BaseModel):
 
 class FacturaCreate(BaseModel):
     items: list[FacturaItem] = Field(min_length=1, max_length=200)
+    deductions: list[Deduccion] = Field(default_factory=list, max_length=50)
 
 
 class FacturaOut(BaseModel):
     id: str
     folio: str
     items: list[FacturaItem]
+    subtotal: float = 0
+    deductions: list[Deduccion] = Field(default_factory=list)
     total: float
     fecha: Optional[datetime] = None
     usuario_id: Optional[str] = None
@@ -177,9 +293,10 @@ class FacturaOut(BaseModel):
 # Ventas y cortes
 # ---------------------------------------------------------------------------
 class VentaCobroRequest(BaseModel):
-    """Datos del cobro: artículos y efectivo recibido (opcional)."""
+    """Datos del cobro: artículos, restas aplicadas y efectivo recibido."""
 
     items: list[FacturaItem] = Field(min_length=1, max_length=200)
+    deductions: list[Deduccion] = Field(default_factory=list, max_length=50)
     monto_recibido: Optional[float] = Field(
         default=None, ge=0, le=100_000_000
     )
@@ -193,6 +310,8 @@ class VentaOut(BaseModel):
     id: str
     folio: str
     items: list[VentaItemOut]
+    subtotal: float = 0
+    deductions: list[Deduccion] = Field(default_factory=list)
     total: float
     monto_recibido: float
     cambio: float
@@ -227,6 +346,8 @@ class CuentaRecienteOut(BaseModel):
     hora: str
     dia_str: str
     unidades: int
+    subtotal: float = 0
+    deductions: list[Deduccion] = Field(default_factory=list)
     total: float
     monto_recibido: float
     cambio: float

@@ -1,15 +1,80 @@
 import 'package:flutter/material.dart';
 
-/// Paleta y tema oscuro del Sistema de Tienda Cloud.
+/// Paleta Emerald Green & Velvet Black del Sistema de Tienda Cloud.
+///
+/// Los nombres históricos (`accent`, `danger`, `warning`, `success`) se
+/// conservan para no romper los widgets existentes, pero ahora apuntan a la
+/// paleta esmeralda/terracota de alto contraste.
 class AppTheme {
   AppTheme._();
 
-  static const Color accent = Color(0xFF5FE3C0);
-  static const Color accentBlue = Color(0xFF58A6FF);
-  static const Color danger = Color(0xFFFF7A7A);
-  static const Color warning = Color(0xFFFFC46B);
-  static const Color success = Color(0xFF6BE89B);
-  static const Color deepSurface = Color(0xFF0A1A24);
+  // Fondo atmosférico.
+  static const Color velvetBlack = Color(0xFF070A08);
+  static const Color velvetSurface = Color(0xFF0D110F);
+  static const Color deepEmerald = Color(0xFF0A2E1D);
+  static const Color deepEmeraldBright = Color(0xFF0F4C2E);
+
+  // Superficies Crystal Glass.
+  static const Color glassSurface = Color(0xFF111915);
+  static const double glassOpacity = 0.65;
+  static const Color glassBorder = Color(0x382BB673); // #2BB673 al 22%
+
+  // Acentos y jerarquía.
+  static const Color emerald = Color(0xFF107C41);
+  static const Color emeraldGlow = Color(0xFF2BB673);
+  static const Color ivory = Color(0xFFF4F1EA);
+  static const Color mint = Color(0xFF8FD6B3);
+  static const Color amber = Color(0xFFD4A359);
+  static const Color terracotta = Color(0xFFB84A39);
+  static const Color terracottaLight = Color(0xFFE38A78);
+
+  // Nombres usados por el resto de la app.
+  static const Color accent = emeraldGlow;
+  static const Color accentBlue = mint;
+  static const Color danger = terracottaLight;
+  static const Color warning = amber;
+  static const Color success = emeraldGlow;
+  static const Color deepSurface = glassSurface;
+
+  /// Degradado diagonal principal: Velvet Black → Deep Emerald.
+  static const LinearGradient atmosphereGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [velvetBlack, velvetSurface, deepEmerald, deepEmeraldBright],
+    stops: [0.0, 0.36, 0.78, 1.0],
+  );
+
+  /// Resplandor radial esmeralda arriba a la izquierda.
+  static final RadialGradient glowTopLeft = RadialGradient(
+    center: const Alignment(-0.9, -0.95),
+    radius: 1.2,
+    colors: [
+      deepEmeraldBright.withValues(alpha: 0.90),
+      deepEmerald.withValues(alpha: 0.40),
+      Colors.transparent,
+    ],
+    stops: const [0.0, 0.45, 1.0],
+  );
+
+  /// Resplandor radial esmeralda abajo a la derecha.
+  static final RadialGradient glowBottomRight = RadialGradient(
+    center: const Alignment(0.95, 1.0),
+    radius: 1.25,
+    colors: [
+      emerald.withValues(alpha: 0.46),
+      deepEmerald.withValues(alpha: 0.22),
+      Colors.transparent,
+    ],
+    stops: const [0.0, 0.5, 1.0],
+  );
+
+  /// Viñeta oscura para descansar la vista y dar profundidad.
+  static const LinearGradient vignette = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x00000000), Color(0x33000000), Color(0x8C000000)],
+    stops: [0.0, 0.6, 1.0],
+  );
 
   /// Color semántico según existencias.
   static Color stockColor(int cantidad) {
@@ -25,15 +90,16 @@ class AppTheme {
   static ThemeData dark() {
     final scheme =
         ColorScheme.fromSeed(
-          seedColor: accent,
+          seedColor: emerald,
           brightness: Brightness.dark,
         ).copyWith(
-          primary: accent,
-          secondary: accentBlue,
-          surface: deepSurface,
+          primary: emerald,
+          secondary: emeraldGlow,
+          surface: glassSurface,
           error: danger,
-          onPrimary: const Color(0xFF04231C),
-          onSurface: Colors.white,
+          onPrimary: Colors.white,
+          onSecondary: velvetBlack,
+          onSurface: ivory,
         );
 
     final base = ThemeData(
@@ -44,29 +110,31 @@ class AppTheme {
     );
 
     return base.copyWith(
-      textTheme: base.textTheme.apply(
-        bodyColor: Colors.white,
-        displayColor: Colors.white,
+      textTheme: base.textTheme.apply(bodyColor: ivory, displayColor: ivory),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: emeraldGlow,
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(color: accent),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: accent,
-        selectionColor: accent.withValues(alpha: 0.30),
-        selectionHandleColor: accent,
+        cursorColor: emeraldGlow,
+        selectionColor: emeraldGlow.withValues(alpha: 0.32),
+        selectionHandleColor: emeraldGlow,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: const Color(0xF20C2029),
-        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
+        backgroundColor: const Color(0xF2111915),
+        contentTextStyle: const TextStyle(color: ivory, fontSize: 14.5),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: glassBorder),
+        ),
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: const Color(0xF20C2029),
+          color: const Color(0xF2111915),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+          border: Border.all(color: glassBorder),
         ),
-        textStyle: const TextStyle(color: Colors.white, fontSize: 12),
+        textStyle: const TextStyle(color: ivory, fontSize: 12.5),
       ),
     );
   }

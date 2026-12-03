@@ -1,29 +1,30 @@
 import 'package:flutter/material.dart';
 
 import '../config/screen_theme.dart';
+import '../theme/app_theme.dart';
 
-/// Fondo de pantalla con imagen, scrim de contraste y fallback degradado.
+/// Fondo atmosférico Emerald Green & Velvet Black.
 ///
-/// La ruta de la imagen, el color del scrim y el degradado de respaldo provienen
-/// del [ScreenTheme] cargado desde `assets/config/*.json`.
+/// Combina un degradado diagonal profundo (Velvet Black → Deep Emerald) con
+/// dos resplandores radiales esmeralda y una viñeta oscura. El scrim y el
+/// degradado de respaldo provienen del [ScreenTheme] de cada pantalla.
 class LandscapeBackground extends StatelessWidget {
   const LandscapeBackground({
     super.key,
     required this.child,
-    required this.assetPath,
-    this.scrimOverlay = const Color(0x520A1624),
+    this.assetPath = '',
+    this.scrimOverlay = const Color(0x1F070A08),
     this.fallbackGradient,
     this.safeArea = false,
   });
 
   final Widget child;
+
+  /// Se conserva por compatibilidad con los temas; el ambiente ya no usa foto.
   final String assetPath;
   final Color scrimOverlay;
   final Gradient? fallbackGradient;
   final bool safeArea;
-
-  Gradient get _gradient =>
-      fallbackGradient ?? ScreenTheme.dashboardFallback.fallbackGradient;
 
   @override
   Widget build(BuildContext context) {
@@ -32,30 +33,17 @@ class LandscapeBackground extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        DecoratedBox(decoration: BoxDecoration(gradient: _gradient)),
-        Image.asset(
-          assetPath,
-          key: ValueKey(assetPath),
-          fit: BoxFit.cover,
-          alignment: Alignment.center,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (context, error, stackTrace) =>
-              DecoratedBox(decoration: BoxDecoration(gradient: _gradient)),
-        ),
-        // Viñeta suave para dar profundidad al fondo.
         DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.black.withValues(alpha: 0.08),
-                Colors.black.withValues(alpha: 0.18),
-                Colors.black.withValues(alpha: 0.42),
-              ],
-              stops: const [0.0, 0.55, 1.0],
-            ),
+            gradient: fallbackGradient ?? AppTheme.atmosphereGradient,
           ),
+        ),
+        DecoratedBox(decoration: BoxDecoration(gradient: AppTheme.glowTopLeft)),
+        DecoratedBox(
+          decoration: BoxDecoration(gradient: AppTheme.glowBottomRight),
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(gradient: AppTheme.vignette),
         ),
         // Capa oscura configurada por pantalla (background_scrim_overlay).
         ColoredBox(color: scrimOverlay),
@@ -72,8 +60,9 @@ class GlassChip extends StatelessWidget {
     required this.label,
     this.icon,
     this.color,
-    this.textColor = Colors.white,
+    this.textColor = AppTheme.ivory,
     this.fontSize = 11.5,
+    this.filled = false,
   });
 
   final String label;
@@ -82,15 +71,24 @@ class GlassChip extends StatelessWidget {
   final Color textColor;
   final double fontSize;
 
+  /// Fondo sólido del color indicado (para etiquetas de alerta).
+  final bool filled;
+
   @override
   Widget build(BuildContext context) {
-    final tint = color ?? Colors.white;
+    final tint = color ?? AppTheme.mint;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.10),
+        color: filled
+            ? tint.withValues(alpha: 0.92)
+            : tint.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tint.withValues(alpha: 0.26)),
+        border: Border.all(
+          color: filled
+              ? tint.withValues(alpha: 0.95)
+              : tint.withValues(alpha: 0.30),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -104,7 +102,7 @@ class GlassChip extends StatelessWidget {
             style: TextStyle(
               color: textColor,
               fontSize: fontSize,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
             ),
           ),

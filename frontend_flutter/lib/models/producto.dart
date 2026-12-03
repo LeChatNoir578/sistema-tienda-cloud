@@ -8,6 +8,7 @@ class Producto {
     required this.categoria,
     this.codigoBarras,
     this.especificaciones,
+    this.needsCompletion = false,
     this.actualizadoEn,
   });
 
@@ -18,6 +19,9 @@ class Producto {
   final double precioVenta;
   final String categoria;
   final dynamic especificaciones;
+
+  /// `true` cuando el producto se dio de alta en modo express y falta precio.
+  final bool needsCompletion;
   final DateTime? actualizadoEn;
 
   factory Producto.fromJson(Map<String, dynamic> json) {
@@ -29,21 +33,27 @@ class Producto {
       precioVenta: (json['precio_venta'] as num?)?.toDouble() ?? 0,
       categoria: (json['categoria'] ?? 'General').toString(),
       especificaciones: json['especificaciones'],
+      needsCompletion: json['needs_completion'] as bool? ?? false,
       actualizadoEn: DateTime.tryParse(
         (json['actualizado_en'] ?? '').toString(),
       )?.toLocal(),
     );
   }
 
-  Producto copyWith({int? cantidad}) {
+  Producto copyWith({
+    int? cantidad,
+    double? precioVenta,
+    bool? needsCompletion,
+  }) {
     return Producto(
       id: id,
       nombre: nombre,
       codigoBarras: codigoBarras,
       cantidad: cantidad ?? this.cantidad,
-      precioVenta: precioVenta,
+      precioVenta: precioVenta ?? this.precioVenta,
       categoria: categoria,
       especificaciones: especificaciones,
+      needsCompletion: needsCompletion ?? this.needsCompletion,
       actualizadoEn: actualizadoEn,
     );
   }
@@ -63,8 +73,26 @@ class Producto {
     return value.toString();
   }
 
+  /// Texto editable para el modal de edición (una línea por clave).
+  String get especificacionesEditables {
+    final value = especificaciones;
+    if (value == null) {
+      return '';
+    }
+    if (value is Map) {
+      return value.entries
+          .where((entry) => entry.value != null)
+          .map((entry) => '${entry.key}: ${entry.value}')
+          .join('\n');
+    }
+    return value.toString();
+  }
+
   bool get sinStock => cantidad <= 0;
   bool get stockBajo => cantidad > 0 && cantidad <= 5;
+
+  /// Producto dado de alta en modo express que aún no tiene precio.
+  bool get faltaPrecio => precioVenta <= 0 || needsCompletion;
 }
 
 /// Datos para crear un producto.
@@ -95,6 +123,40 @@ class ProductoInput {
       'especificaciones': especificaciones,
     };
   }
+}
+
+/// Resultado del alta rápida (escáner + nombre).
+class AltaExpressResult {
+  const AltaExpressResult({required this.producto, required this.action});
+
+  final Producto producto;
+
+  /// `"created"` o `"incremented"`.
+  final String action;
+
+  bool get creado => action == 'created';
+  bool get incrementado => action == 'incremented';
+}
+
+/// Resta aplicada a la cuenta (envase, descuento, devolución, etc.).
+class Deduccion {
+  const Deduccion({required this.motivo, required this.monto});
+
+  final String motivo;
+  final double monto;
+
+  factory Deduccion.fromJson(Map<String, dynamic> json) {
+    final rawMotivo = json['reason'] ?? json['motivo'];
+    final rawMonto = json['amount'] ?? json['monto'];
+    return Deduccion(
+      motivo: (rawMotivo ?? 'Descuento').toString(),
+      monto: rawMonto is num
+          ? rawMonto.toDouble()
+          : double.tryParse((rawMonto ?? '0').toString()) ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'reason': motivo, 'amount': monto};
 }
 
 /// Artículo dentro de una factura.
@@ -137,6 +199,8 @@ class Factura {
     required this.folio,
     required this.items,
     required this.total,
+    this.subtotal = 0,
+    this.deducciones = const <Deduccion>[],
     this.montoRecibido = 0,
     this.cambio = 0,
     this.fecha,
@@ -147,6 +211,10 @@ class Factura {
   final String id;
   final String folio;
   final List<FacturaItem> items;
+  final double subtotal;
+  final List<Deduccion> deducciones;
+
+  /// Total final: subtotal menos restas, nunca negativo.
   final double total;
   final double montoRecibido;
   final double cambio;
@@ -156,16 +224,22 @@ class Factura {
 
   factory Factura.fromJson(Map<String, dynamic> json) {
     final total = (json['total'] as num?)?.toDouble() ?? 0;
+    final items = ((json['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((item) => FacturaItem.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+    final deducciones = ((json['deductions'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((item) => Deduccion.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
     return Factura(
       id: (json['id'] ?? '').toString(),
       folio: (json['folio'] ?? '').toString(),
-      items: ((json['items'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((item) => FacturaItem.fromJson(Map<String, dynamic>.from(item)))
-          .toList(),
+      items: items,
+      subtotal: (json['subtotal'] as num?)?.toDouble() ?? total,
+      deducciones: deducciones,
       total: total,
-      montoRecibido:
-          (json['monto_recibido'] as num?)?.toDouble() ?? total,
+      montoRecibido: (json['monto_recibido'] as num?)?.toDouble() ?? total,
       cambio: (json['cambio'] as num?)?.toDouble() ?? 0,
       fecha: DateTime.tryParse((json['fecha'] ?? '').toString())?.toLocal(),
       diaStr: json['dia_str'] as String?,

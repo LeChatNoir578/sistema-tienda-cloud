@@ -6,6 +6,8 @@ import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/add_product_dialog.dart';
 import '../dialogs/checkout_dialog.dart';
+import '../dialogs/edit_product_dialog.dart';
+import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
 import '../models/cuenta.dart';
@@ -47,6 +49,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _cargando = true;
   bool _buscando = false;
   bool _saliendo = false;
+  bool _soloPendientes = false;
   String? _error;
   late String _tienda;
   ScreenTheme _theme = ScreenTheme.dashboardFallback;
@@ -98,7 +101,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     try {
-      final productos = await _api.getProductos(q: termino);
+      final productos = await _api.getProductos(
+        q: termino,
+        soloPendientes: _soloPendientes,
+      );
       if (!mounted || requestId != _requestId) {
         return;
       }
@@ -231,6 +237,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _snack(mensaje);
     await _cargar(q: _searchController.text);
     await _sincronizarCuenta();
+  }
+
+  /// Alta Rápida: escáner continuo + nombre del producto.
+  Future<void> _abrirAltaRapida() async {
+    final resultado = await ExpressScanDialog.show(
+      context,
+      api: _api,
+      theme: _theme,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (resultado?.inventarioCambiado ?? false) {
+      await _cargar(q: _searchController.text);
+      await _sincronizarCuenta();
+    }
+  }
+
+  /// Edición completa de un producto desde el inventario.
+  Future<void> _editar(Producto producto) async {
+    final actualizado = await EditProductDialog.show(
+      context,
+      api: _api,
+      producto: producto,
+      theme: _theme,
+    );
+    if (!mounted || actualizado == null) {
+      return;
+    }
+    setState(() {
+      final index = _productos.indexWhere((item) => item.id == actualizado.id);
+      if (index >= 0) {
+        _productos[index] = actualizado;
+      }
+      _cuenta.sincronizar(actualizado);
+    });
+    _snack('${actualizado.nombre} actualizado.');
+    if (_soloPendientes && !actualizado.faltaPrecio) {
+      await _cargar(q: _searchController.text);
+    }
+  }
+
+  /// Activa o desactiva el filtro de productos pendientes de precio.
+  void _alternarPendientes() {
+    setState(() => _soloPendientes = !_soloPendientes);
+    _cargar(q: _searchController.text);
   }
 
   /// Consulta rápida de precio con el escáner del buscador.
@@ -479,6 +531,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.4,
+                        color: AppTheme.ivory,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -486,9 +539,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       'Panel de inventario · ${_productos.length} productos',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.white.withValues(alpha: 0.62),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.mint,
                       ),
                     ),
                   ],
@@ -557,7 +610,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildCuentaChip({bool compact = false}) {
     final vacia = _cuenta.vacia;
-    final color = vacia ? Colors.white : AppTheme.accent;
+    final color = vacia ? AppTheme.mint : AppTheme.emeraldGlow;
     return GlassContainer(
       onTap: _abrirCobrar,
       padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 13, vertical: 8),
@@ -579,7 +632,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             icon: Icons.shopping_cart_outlined,
             size: compact ? 34 : 38,
             iconSize: compact ? 17 : 18,
-            color: vacia ? Colors.white70 : color,
+            color: color,
           ),
           SizedBox(width: compact ? 7 : 10),
           Column(
@@ -591,7 +644,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style: TextStyle(
                   fontSize: compact ? 9.5 : 10,
                   fontWeight: FontWeight.w600,
-                  color: Colors.white.withValues(alpha: 0.70),
+                  color: AppTheme.mint.withValues(alpha: 0.80),
                 ),
               ),
               const SizedBox(height: 1),
@@ -600,7 +653,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style: TextStyle(
                   fontSize: compact ? 13 : 15,
                   fontWeight: FontWeight.w800,
-                  color: vacia ? Colors.white70 : color,
+                  color: vacia ? AppTheme.mint : AppTheme.ivory,
                   letterSpacing: -0.2,
                 ),
               ),
@@ -612,11 +665,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildActionPanel({bool horizontal = false, bool dense = false}) {
+    final altaRapida = _ActionTile(
+      icon: Icons.bolt_rounded,
+      title: 'Alta Rápida (Escáner)',
+      subtitle: 'Código + nombre, sin precio',
+      accent: AppTheme.emeraldGlow,
+      onTap: _abrirAltaRapida,
+      vertical: horizontal,
+      dense: dense,
+    );
     final agregar = _ActionTile(
       icon: Icons.add_rounded,
       title: 'Agregar producto',
       subtitle: 'Entrada de inventario',
-      accent: AppTheme.accent,
+      accent: AppTheme.mint,
       onTap: _abrirAgregar,
       vertical: horizontal,
       dense: dense,
@@ -625,7 +687,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       icon: Icons.remove_rounded,
       title: 'Quitar producto',
       subtitle: 'Ajustar stock o eliminar',
-      accent: AppTheme.warning,
+      accent: AppTheme.amber,
       onTap: _abrirQuitar,
       vertical: horizontal,
       dense: dense,
@@ -636,7 +698,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       subtitle: _cuenta.vacia
           ? 'Cuenta y escáner continuo'
           : '${_cuenta.renglones} art. · ${formatMoney(_cuenta.total)}',
-      accent: AppTheme.success,
+      accent: AppTheme.emeraldGlow,
       onTap: _abrirCobrar,
       vertical: horizontal,
       dense: dense,
@@ -656,7 +718,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   icon: Icons.touch_app_outlined,
                   size: 38,
                   iconSize: 18,
-                  color: AppTheme.accentBlue,
+                  color: AppTheme.emeraldGlow,
                 ),
                 const SizedBox(width: 10),
                 const Expanded(
@@ -666,14 +728,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       Text(
                         'Acciones rápidas',
                         style: TextStyle(
-                          fontSize: 14.5,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
+                          color: AppTheme.ivory,
                         ),
                       ),
                       SizedBox(height: 1),
                       Text(
                         'Todo se guarda en Atlas',
-                        style: TextStyle(fontSize: 10.5, color: Colors.white60),
+                        style: TextStyle(fontSize: 11, color: AppTheme.mint),
                       ),
                     ],
                   ),
@@ -683,19 +746,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: 14),
           ],
           if (horizontal)
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: agregar),
-                  const SizedBox(width: 10),
-                  Expanded(child: quitar),
-                  const SizedBox(width: 10),
-                  Expanded(child: cobrar),
-                ],
-              ),
+            Column(
+              children: [
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: altaRapida),
+                      const SizedBox(width: 10),
+                      Expanded(child: agregar),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: quitar),
+                      const SizedBox(width: 10),
+                      Expanded(child: cobrar),
+                    ],
+                  ),
+                ),
+              ],
             )
           else ...[
+            altaRapida,
+            const SizedBox(height: 12),
             agregar,
             const SizedBox(height: 12),
             quitar,
@@ -727,15 +805,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Text(
                             '$_totalUnidades unidades',
                             style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w800,
+                              color: AppTheme.ivory,
                             ),
                           ),
                           Text(
                             'en ${_productos.length} productos',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: Colors.white.withValues(alpha: 0.58),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.mint,
                             ),
                           ),
                         ],
@@ -765,7 +844,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   icon: Icons.grid_view_rounded,
                   size: 38,
                   iconSize: 18,
-                  color: AppTheme.accentBlue,
+                  color: AppTheme.emeraldGlow,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -775,15 +854,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       const Text(
                         'Inventario',
                         style: TextStyle(
-                          fontSize: 15.5,
+                          fontSize: 16,
                           fontWeight: FontWeight.w800,
+                          color: AppTheme.ivory,
                         ),
                       ),
                       Text(
                         '$_totalUnidades unidades en existencia',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: Colors.white.withValues(alpha: 0.58),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.mint,
                         ),
                       ),
                     ],
@@ -792,8 +872,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 GlassChip(
                   label: '${_productos.length}',
                   icon: Icons.inventory_2_outlined,
-                  color: AppTheme.accentBlue,
-                  fontSize: 10.5,
+                  color: AppTheme.mint,
+                  fontSize: 11,
                 ),
                 const SizedBox(width: 8),
                 GlassIconButton(
@@ -807,6 +887,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 10),
           ],
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _FiltroChip(
+                label: 'Pendientes de precio',
+                icon: Icons.warning_amber_rounded,
+                selected: _soloPendientes,
+                color: AppTheme.amber,
+                onTap: _alternarPendientes,
+              ),
+              if (_soloPendientes)
+                Text(
+                  'Mostrando solo productos sin precio',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.amber.withValues(alpha: 0.9),
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(height: dense ? 6 : 10),
           LayoutBuilder(
             builder: (context, constraints) {
               final compact = constraints.maxWidth < 460;
@@ -914,7 +1017,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         padding: const EdgeInsets.only(top: 2, bottom: 4, right: 2),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 340,
-          mainAxisExtent: 288,
+          mainAxisExtent: 304,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
         ),
@@ -930,8 +1033,65 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ? null
                 : () => _ajustar(producto, -1),
             onMas: ajustando ? null : () => _ajustar(producto, 1),
+            onEditar: () => _editar(producto),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Chip de filtro con estado seleccionado (ej. "Pendientes de precio").
+class _FiltroChip extends StatelessWidget {
+  const _FiltroChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected
+                ? color.withValues(alpha: 0.24)
+                : AppTheme.velvetSurface.withValues(alpha: 0.70),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: color.withValues(alpha: selected ? 0.95 : 0.34),
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: color),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? color : AppTheme.ivory,
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

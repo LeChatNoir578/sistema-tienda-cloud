@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'producto.dart';
 
 /// Un producto con la cantidad que se va a cobrar en la cuenta actual.
@@ -13,21 +15,33 @@ class CuentaItem {
   double get subtotal => producto.precioVenta * cantidad;
 }
 
-/// Cuenta de cobro (carrito): renglones listos para convertirse en factura.
+/// Cuenta de cobro (carrito): renglones y restas listos para la factura.
 class Cuenta {
   final List<CuentaItem> _items = <CuentaItem>[];
+  final List<Deduccion> _deducciones = <Deduccion>[];
 
   List<CuentaItem> get items => List<CuentaItem>.unmodifiable(_items);
 
+  List<Deduccion> get deducciones => List<Deduccion>.unmodifiable(_deducciones);
+
   bool get vacia => _items.isEmpty;
+
+  bool get sinRestas => _deducciones.isEmpty;
 
   int get renglones => _items.length;
 
   int get unidades =>
       _items.fold<int>(0, (total, item) => total + item.cantidad);
 
-  double get total =>
+  /// Suma de los productos agregados, antes de las restas.
+  double get subtotal =>
       _items.fold<double>(0, (total, item) => total + item.subtotal);
+
+  double get totalDeducciones =>
+      _deducciones.fold<double>(0, (total, resta) => total + resta.monto);
+
+  /// Total final a pagar: nunca queda en negativo.
+  double get total => math.max(subtotal - totalDeducciones, 0);
 
   CuentaItem? itemDe(String productoId) {
     for (final item in _items) {
@@ -82,7 +96,16 @@ class Cuenta {
 
   void quitar(CuentaItem item) => _items.remove(item);
 
-  void limpiar() => _items.clear();
+  /// Registra una resta al total de la cuenta.
+  void agregarDeduccion(Deduccion deduccion) => _deducciones.add(deduccion);
+
+  /// Quita una resta aplicada (por identidad o por posición).
+  void quitarDeduccion(Deduccion deduccion) => _deducciones.remove(deduccion);
+
+  void limpiar() {
+    _items.clear();
+    _deducciones.clear();
+  }
 
   /// Actualiza precio y existencias con la versión más reciente del producto.
   void sincronizar(Producto actualizado) {

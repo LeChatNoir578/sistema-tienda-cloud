@@ -12,7 +12,7 @@ from pymongo import ReturnDocument
 
 from .database import get_db
 from .dependencies import object_id_or_400
-from .models import FacturaItem
+from .models import Deduccion, FacturaItem
 from .tz import etiquetas_fecha
 
 logger = logging.getLogger("sistema_tienda.ventas")
@@ -56,15 +56,26 @@ async def registrar_cobro(
     usuario_id: str,
     tienda_id: str,
     monto_recibido: Optional[float] = None,
+    deductions: Optional[list[Deduccion]] = None,
 ) -> dict[str, Any]:
     """Descuenta stock y guarda la cuenta completa en ``ventas_cuentas``.
 
+    El ``total`` guardado ya incluye las restas aplicadas y nunca queda en
+    negativo, de modo que los cortes y reportes usan la cifra real cobrada.
     Si algo falla después de descontar inventario, se revierten los descuentos
     ya aplicados para no dejar existencias inconsistentes.
     """
     db = get_db()
     items_guardar = _items_para_guardar(items)
-    total = _redondear(sum(item["subtotal"] for item in items_guardar))
+    subtotal = _redondear(sum(item["subtotal"] for item in items_guardar))
+    deducciones = [
+        {"motivo": deduccion.motivo, "monto": _redondear(deduccion.monto)}
+        for deduccion in (deductions or [])
+    ]
+    total_deducciones = _redondear(
+        sum(deduccion["monto"] for deduccion in deducciones)
+    )
+    total = _redondear(max(subtotal - total_deducciones, 0.0))
     recibido = _redondear(total if monto_recibido is None else monto_recibido)
 
     if recibido + 0.005 < total:
@@ -131,6 +142,8 @@ async def registrar_cobro(
             "tienda_id": tienda_id,
             "folio": folio,
             "items": items_guardar,
+            "subtotal": subtotal,
+            "deductions": deducciones,
             "total": total,
             "monto_recibido": recibido,
             "cambio": cambio,

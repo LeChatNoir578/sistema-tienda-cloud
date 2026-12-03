@@ -246,12 +246,19 @@ class ApiService {
     );
   }
 
-  Future<List<Producto>> getProductos({String q = ''}) async {
+  Future<List<Producto>> getProductos({
+    String q = '',
+    bool soloPendientes = false,
+  }) async {
     final term = q.trim();
+    final query = <String, String>{
+      if (term.isNotEmpty) 'q': term,
+      if (soloPendientes) 'pending_only': 'true',
+    };
     final data = await _request(
       'GET',
       '/productos',
-      query: term.isEmpty ? null : {'q': term},
+      query: query.isEmpty ? null : query,
     );
     if (data is! List) {
       throw ApiException(
@@ -263,6 +270,54 @@ class ApiService {
         .whereType<Map>()
         .map((item) => Producto.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+  }
+
+  /// Alta rápida con escáner: solo código de barras y nombre.
+  ///
+  /// Si el código ya existe el backend suma `+1` a las existencias y devuelve
+  /// `action: "incremented"`; si es nuevo lo crea sin precio (`"created"`).
+  Future<AltaExpressResult> altaExpress({
+    required String codigoBarras,
+    required String nombre,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/productos/express',
+      body: {'barcode': codigoBarras.trim(), 'name': nombre.trim()},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida en el alta rápida.');
+    }
+    final json = Map<String, dynamic>.from(data);
+    return AltaExpressResult(
+      producto: Producto.fromJson(json),
+      action: (json['action'] ?? 'created').toString(),
+    );
+  }
+
+  /// Edición completa de un producto (nombre, código, precio, stock, specs).
+  Future<Producto> actualizarProducto(
+    String id, {
+    String? nombre,
+    String? codigoBarras,
+    double? precioVenta,
+    int? cantidad,
+    dynamic especificaciones,
+    bool limpiarEspecificaciones = false,
+  }) async {
+    final body = <String, dynamic>{
+      'nombre': ?nombre,
+      'codigo_barras': ?codigoBarras,
+      'precio_venta': ?precioVenta,
+      'cantidad': ?cantidad,
+      if (especificaciones != null || limpiarEspecificaciones)
+        'especificaciones': especificaciones,
+    };
+    final data = await _request('PUT', '/productos/$id', body: body);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar el producto.');
+    }
+    return Producto.fromJson(Map<String, dynamic>.from(data));
   }
 
   /// Busca un producto por su código de barras exacto.
@@ -348,9 +403,12 @@ class ApiService {
   Future<Factura> cobrarVenta(
     List<FacturaItem> items, {
     double? montoRecibido,
+    List<Deduccion> deducciones = const <Deduccion>[],
   }) async {
     final body = <String, dynamic>{
       'items': items.map((item) => item.toJson()).toList(),
+      if (deducciones.isNotEmpty)
+        'deductions': deducciones.map((resta) => resta.toJson()).toList(),
     };
     if (montoRecibido != null) {
       body['monto_recibido'] = montoRecibido;

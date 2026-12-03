@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/app_theme.dart';
+
 /// Tema visual por pantalla, cargado desde `assets/config/*.json`.
 class ScreenTheme {
   const ScreenTheme({
@@ -40,72 +42,72 @@ class ScreenTheme {
   final List<Color> fallbackColors;
 
   static const ScreenTheme loginFallback = ScreenTheme(
-    id: 'bg_arco_mediterraneo',
+    id: 'emerald_velvet_login',
     assetPath: 'assets/images/fondo_login.jpg',
-    scrimOverlay: Color(0x5C0C1826), // rgba(12,24,38,0.36)
-    glassTintColor: Color(0xFF0F233A),
-    glassOpacityStart: 0.24,
-    glassOpacityEnd: 0.10,
-    blurSigmaX: 18.0,
-    blurSigmaY: 18.0,
-    borderColor: Color(0x59FFFFFF), // rgba(255,255,255,0.35)
+    scrimOverlay: Color(0x26070A08),
+    glassTintColor: AppTheme.glassSurface,
+    glassOpacityStart: 0.70,
+    glassOpacityEnd: 0.60,
+    blurSigmaX: 16.0,
+    blurSigmaY: 16.0,
+    borderColor: AppTheme.glassBorder,
     borderWidth: 1.2,
-    textPrimary: Color(0xFFFFFFFF),
-    textSecondary: Color(0xFFE2EEF8),
-    accentButton: Color(0xFF1E6BB8),
-    accentHighlight: Color(0xFFE36B88),
+    textPrimary: AppTheme.ivory,
+    textSecondary: AppTheme.mint,
+    accentButton: AppTheme.emerald,
+    accentHighlight: AppTheme.emeraldGlow,
     fallbackColors: [
-      Color(0xFF1B2A38),
-      Color(0xFF195396),
-      Color(0xFF85C7EB),
-      Color(0xFFD4A36A),
+      AppTheme.velvetBlack,
+      AppTheme.velvetSurface,
+      AppTheme.deepEmerald,
+      AppTheme.deepEmeraldBright,
     ],
   );
 
   static const ScreenTheme dashboardFallback = ScreenTheme(
-    id: 'bg_ventana_bahia',
+    id: 'emerald_velvet_dashboard',
     assetPath: 'assets/images/fondo_paisaje.jpg',
-    scrimOverlay: Color(0x520A1624), // rgba(10,22,36,0.32)
-    glassTintColor: Color(0xFF0B2540),
-    glassOpacityStart: 0.22,
-    glassOpacityEnd: 0.08,
+    scrimOverlay: Color(0x1F070A08),
+    glassTintColor: AppTheme.glassSurface,
+    glassOpacityStart: 0.68,
+    glassOpacityEnd: 0.62,
     blurSigmaX: 16.0,
     blurSigmaY: 16.0,
-    borderColor: Color(0x52FFFFFF), // rgba(255,255,255,0.32)
+    borderColor: AppTheme.glassBorder,
     borderWidth: 1.2,
-    textPrimary: Color(0xFFFFFFFF),
-    textSecondary: Color(0xFFDDF0FF),
-    accentButton: Color(0xFF1572C9),
-    accentHighlight: Color(0xFF3FA9F5),
+    textPrimary: AppTheme.ivory,
+    textSecondary: AppTheme.mint,
+    accentButton: AppTheme.emerald,
+    accentHighlight: AppTheme.emeraldGlow,
     fallbackColors: [
-      Color(0xFF0D5BA8),
-      Color(0xFF2487D6),
-      Color(0xFF6BB8EB),
-      Color(0xFFAEB7C0),
+      AppTheme.velvetBlack,
+      AppTheme.velvetSurface,
+      AppTheme.deepEmerald,
+      AppTheme.deepEmeraldBright,
     ],
   );
 
   /// Calibración más oscura y contrastada para leer cifras grandes.
   static const ScreenTheme reportsFallback = ScreenTheme(
-    id: 'bg_reporte_bahia',
+    id: 'emerald_velvet_reportes',
     assetPath: 'assets/images/fondo_paisaje.jpg',
-    scrimOverlay: Color(0x6B0A1624), // rgba(10,22,36,0.42)
-    glassTintColor: Color(0xFF081E33),
-    glassOpacityStart: 0.34,
-    glassOpacityEnd: 0.16,
-    blurSigmaX: 18.0,
-    blurSigmaY: 18.0,
-    borderColor: Color(0x59FFFFFF), // rgba(255,255,255,0.35)
+    scrimOverlay: Color(0x40070A08),
+    glassTintColor: AppTheme.glassSurface,
+    glassOpacityStart: 0.74,
+    glassOpacityEnd: 0.64,
+    blurSigmaX: 16.0,
+    blurSigmaY: 16.0,
+    borderColor: AppTheme.glassBorder,
     borderWidth: 1.2,
-    textPrimary: Color(0xFFFFFFFF),
-    textSecondary: Color(0xFFE4F2FF),
-    accentButton: Color(0xFF1572C9),
-    accentHighlight: Color(0xFF3FA9F5),
+    textPrimary: AppTheme.ivory,
+    textSecondary: AppTheme.mint,
+    accentButton: AppTheme.emerald,
+    accentHighlight: AppTheme.emeraldGlow,
     fallbackColors: [
-      Color(0xFF0D5BA8),
-      Color(0xFF2487D6),
-      Color(0xFF6BB8EB),
-      Color(0xFFAEB7C0),
+      AppTheme.velvetBlack,
+      AppTheme.velvetSurface,
+      AppTheme.deepEmerald,
+      AppTheme.deepEmeraldBright,
     ],
   );
 

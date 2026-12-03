@@ -24,5 +24,6 @@ async def cobrar_venta(
         usuario_id=str(usuario["_id"]),
         tienda_id=tienda_id,
         monto_recibido=payload.monto_recibido,
+        deductions=payload.deductions,
     )
     return VentaOut(**doc_to_api(documento))

@@ -67,5 +67,6 @@ async def crear_factura(
         payload.items,
         usuario_id=str(usuario["_id"]),
         tienda_id=tienda_id,
+        deductions=payload.deductions,
     )
     return FacturaOut(**doc_to_api(documento))

@@ -18,14 +18,18 @@ from ..models import (
     AjusteStock,
     MensajeOut,
     ProductoCreate,
+    ProductoExpressOut,
+    ProductoExpressRequest,
     ProductoOut,
+    ProductoUpdate,
 )
 from ..serializers import doc_to_api
 
 logger = logging.getLogger("sistema_tienda.productos")
 
-router = APIRouter(
-    prefix="/productos",
+# Rutas sin prefijo: se montan dos veces para ofrecer /productos (canónico)
+# y /products (alias en inglés) sin duplicar la lógica.
+_rutas = APIRouter(
     tags=["Productos"],
     dependencies=[Depends(get_current_user)],
 )
@@ -35,19 +39,40 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _texto_busqueda(payload: ProductoCreate) -> str:
+def _texto_busqueda(
+    nombre: str,
+    codigo_barras: Optional[str],
+    categoria: str,
+    especificaciones: Any = None,
+) -> str:
     """Campo desnormalizado para buscar también dentro de las especificaciones."""
-    partes: list[str] = [
-        payload.nombre,
-        payload.codigo_barras or "",
-        payload.categoria,
-    ]
-    if isinstance(payload.especificaciones, dict):
-        for clave, valor in payload.especificaciones.items():
+    partes: list[str] = [nombre, codigo_barras or "", categoria]
+    if isinstance(especificaciones, dict):
+        for clave, valor in especificaciones.items():
             partes.extend([str(clave), str(valor)])
-    elif payload.especificaciones:
-        partes.append(str(payload.especificaciones))
+    elif especificaciones:
+        partes.append(str(especificaciones))
     return " ".join(parte for parte in partes if parte).strip().lower()
+
+
+async def _buscar_por_codigo(
+    codigo: str, tienda_id: str
+) -> Optional[dict[str, Any]]:
+    """Busca un producto por código exacto y, si no aparece, sin distinguir mayúsculas."""
+    productos = get_db().productos
+    documento = await productos.find_one(
+        {"tienda_id": tienda_id, "codigo_barras": codigo}
+    )
+    if documento is None:
+        # Tolerancia a lectores que cambian mayúsculas/minúsculas (Code 39/128).
+        patron = "^" + re.escape(codigo) + "$"
+        documento = await productos.find_one(
+            {
+                "tienda_id": tienda_id,
+                "codigo_barras": {"$regex": patron, "$options": "i"},
+            }
+        )
+    return documento
 
 
 async def _registrar_movimiento(
@@ -73,32 +98,61 @@ async def _registrar_movimiento(
         logger.exception("No se pudo registrar el movimiento de inventario")
 
 
-@router.get("", response_model=list[ProductoOut])
+async def _incrementar_existente(
+    productos: Any,
+    existente: dict[str, Any],
+    tienda_id: str,
+    ahora: datetime,
+    nombre_alternativo: str,
+) -> Optional[dict[str, Any]]:
+    """Suma ``+1`` a las existencias de un producto ya registrado."""
+    actualizado = await productos.find_one_and_update(
+        {"_id": existente["_id"], "tienda_id": tienda_id},
+        {"$inc": {"cantidad": 1}, "$set": {"actualizado_en": ahora}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if actualizado is not None:
+        await _registrar_movimiento(
+            producto_id=str(actualizado["_id"]),
+            nombre_producto=actualizado.get("nombre", nombre_alternativo),
+            tipo="entrada",
+            cantidad=1,
+            tienda_id=tienda_id,
+        )
+    return actualizado
+
+
+@_rutas.get("", response_model=list[ProductoOut])
 async def listar_productos(
     q: Optional[str] = Query(
         default=None,
         max_length=120,
         description="Búsqueda en nombre, código de barras y especificaciones",
     ),
+    pending_only: bool = Query(
+        default=False,
+        description="Solo productos sin precio o marcados como pendientes",
+    ),
     tienda_id: str = Depends(get_current_tienda),
 ) -> list[ProductoOut]:
-    """Lista los productos del negocio o filtra por texto."""
+    """Lista los productos del negocio, con búsqueda y filtro de pendientes."""
     productos = get_db().productos
     termino = (q or "").strip()
-    filtro_tienda = {"tienda_id": tienda_id}
+    condiciones: list[dict[str, Any]] = [{"tienda_id": tienda_id}]
 
-    if not termino:
-        documentos = (
-            await productos.find(filtro_tienda)
-            .sort("actualizado_en", -1)
-            .to_list(None)
+    if pending_only:
+        condiciones.append(
+            {
+                "$or": [
+                    {"precio_venta": {"$lte": 0}},
+                    {"needs_completion": True},
+                ]
+            }
         )
-        return [ProductoOut(**doc_to_api(doc)) for doc in documentos]
 
-    patron = re.escape(termino)
-    filtro = {
-        "$and": [
-            filtro_tienda,
+    if termino:
+        patron = re.escape(termino)
+        condiciones.append(
             {
                 "$or": [
                     {"nombre": {"$regex": patron, "$options": "i"}},
@@ -106,16 +160,95 @@ async def listar_productos(
                     {"busqueda": {"$regex": patron, "$options": "i"}},
                     {"especificaciones": {"$regex": patron, "$options": "i"}},
                 ]
-            },
-        ]
-    }
+            }
+        )
+
+    filtro: dict[str, Any] = (
+        condiciones[0] if len(condiciones) == 1 else {"$and": condiciones}
+    )
     documentos = (
         await productos.find(filtro).sort("actualizado_en", -1).to_list(None)
     )
     return [ProductoOut(**doc_to_api(doc)) for doc in documentos]
 
 
-@router.get("/codigo/{codigo:path}", response_model=ProductoOut)
+@_rutas.post(
+    "/express",
+    response_model=ProductoExpressOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def alta_express(
+    payload: ProductoExpressRequest,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ProductoExpressOut:
+    """Alta rápida con escáner: solo código de barras y nombre.
+
+    Si el código ya existe suma ``+1`` a las existencias y devuelve
+    ``action: "incremented"``. Si es nuevo lo crea sin precio y devuelve
+    ``action: "created"`` para completarlo después desde Inventario.
+    """
+    productos = get_db().productos
+    ahora = _now()
+
+    existente = await _buscar_por_codigo(payload.codigo_barras, tienda_id)
+    if existente is not None:
+        actualizado = await _incrementar_existente(
+            productos, existente, tienda_id, ahora, payload.nombre
+        )
+        if actualizado is not None:
+            return ProductoExpressOut(
+                **doc_to_api(actualizado), action="incremented"
+            )
+
+    documento = {
+        "tienda_id": tienda_id,
+        "nombre": payload.nombre,
+        "codigo_barras": payload.codigo_barras,
+        "cantidad": 1,
+        "precio_venta": 0.0,
+        "categoria": "General",
+        "especificaciones": "",
+        "needs_completion": True,
+        "busqueda": _texto_busqueda(
+            payload.nombre, payload.codigo_barras, "General", ""
+        ),
+        "actualizado_en": ahora,
+    }
+
+    try:
+        resultado = await productos.insert_one(documento)
+    except DuplicateKeyError:
+        # Otra lectura ganó la carrera: se comporta como código existente.
+        existente = await _buscar_por_codigo(payload.codigo_barras, tienda_id)
+        if existente is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ya existe un producto con ese código de barras",
+            ) from None
+        actualizado = await _incrementar_existente(
+            productos, existente, tienda_id, ahora, payload.nombre
+        )
+        if actualizado is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ya existe un producto con ese código de barras",
+            )
+        return ProductoExpressOut(
+            **doc_to_api(actualizado), action="incremented"
+        )
+
+    documento["_id"] = resultado.inserted_id
+    await _registrar_movimiento(
+        producto_id=str(resultado.inserted_id),
+        nombre_producto=payload.nombre,
+        tipo="entrada",
+        cantidad=1,
+        tienda_id=tienda_id,
+    )
+    return ProductoExpressOut(**doc_to_api(documento), action="created")
+
+
+@_rutas.get("/codigo/{codigo:path}", response_model=ProductoOut)
 async def obtener_producto_por_codigo(
     codigo: str,
     tienda_id: str = Depends(get_current_tienda),
@@ -133,20 +266,7 @@ async def obtener_producto_por_codigo(
             detail="El código de barras no puede estar vacío",
         )
 
-    productos = get_db().productos
-    documento = await productos.find_one(
-        {"tienda_id": tienda_id, "codigo_barras": limpio}
-    )
-    if documento is None:
-        # Tolerancia a lectores que cambian mayúsculas/minúsculas (Code 39/128).
-        patron = "^" + re.escape(limpio) + "$"
-        documento = await productos.find_one(
-            {
-                "tienda_id": tienda_id,
-                "codigo_barras": {"$regex": patron, "$options": "i"},
-            }
-        )
-
+    documento = await _buscar_por_codigo(limpio, tienda_id)
     if documento is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -155,7 +275,7 @@ async def obtener_producto_por_codigo(
     return ProductoOut(**doc_to_api(documento))
 
 
-@router.get("/{producto_id}", response_model=ProductoOut)
+@_rutas.get("/{producto_id}", response_model=ProductoOut)
 async def obtener_producto(
     producto_id: str,
     tienda_id: str = Depends(get_current_tienda),
@@ -173,22 +293,29 @@ async def obtener_producto(
     return ProductoOut(**doc_to_api(documento))
 
 
-@router.post("", response_model=ProductoOut, status_code=status.HTTP_201_CREATED)
+@_rutas.post("", response_model=ProductoOut, status_code=status.HTTP_201_CREATED)
 async def crear_producto(
     payload: ProductoCreate,
     tienda_id: str = Depends(get_current_tienda),
 ) -> ProductoOut:
     """Crea un producto y registra la entrada inicial de inventario."""
     ahora = _now()
+    precio = round(float(payload.precio_venta), 2)
     documento = {
         "tienda_id": tienda_id,
         "nombre": payload.nombre,
         "codigo_barras": payload.codigo_barras,
         "cantidad": payload.cantidad,
-        "precio_venta": round(float(payload.precio_venta), 2),
+        "precio_venta": precio,
         "categoria": payload.categoria,
         "especificaciones": payload.especificaciones,
-        "busqueda": _texto_busqueda(payload),
+        "needs_completion": precio <= 0,
+        "busqueda": _texto_busqueda(
+            payload.nombre,
+            payload.codigo_barras,
+            payload.categoria,
+            payload.especificaciones,
+        ),
         "actualizado_en": ahora,
     }
 
@@ -213,7 +340,103 @@ async def crear_producto(
     return ProductoOut(**doc_to_api(documento))
 
 
-@router.patch("/{producto_id}/ajustar", response_model=ProductoOut)
+@_rutas.put("/{producto_id}", response_model=ProductoOut)
+async def actualizar_producto(
+    producto_id: str,
+    payload: ProductoUpdate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ProductoOut:
+    """Edición completa: nombre, código, precio, existencias y especificaciones.
+
+    ``needs_completion`` se apaga sola cuando el precio queda en ``> 0`` y se
+    vuelve a encender si el precio se deja en ``0``.
+    """
+    oid = object_id_or_400(producto_id)
+    productos = get_db().productos
+    actual = await productos.find_one({"_id": oid, "tienda_id": tienda_id})
+    if actual is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Producto no encontrado",
+        )
+
+    campos = payload.model_fields_set
+    cambios: dict[str, Any] = {}
+
+    if "nombre" in campos and payload.nombre is not None:
+        cambios["nombre"] = payload.nombre
+    if "codigo_barras" in campos:
+        nuevo_codigo = payload.codigo_barras
+        if nuevo_codigo and nuevo_codigo != actual.get("codigo_barras"):
+            duplicado = await productos.find_one(
+                {
+                    "tienda_id": tienda_id,
+                    "codigo_barras": nuevo_codigo,
+                    "_id": {"$ne": oid},
+                },
+                {"_id": 1},
+            )
+            if duplicado is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Ya existe otro producto con ese código de barras",
+                )
+        cambios["codigo_barras"] = nuevo_codigo
+    if "precio_venta" in campos and payload.precio_venta is not None:
+        cambios["precio_venta"] = round(float(payload.precio_venta), 2)
+        cambios["needs_completion"] = cambios["precio_venta"] <= 0
+    if "cantidad" in campos and payload.cantidad is not None:
+        cambios["cantidad"] = int(payload.cantidad)
+    if "especificaciones" in campos:
+        cambios["especificaciones"] = payload.especificaciones
+
+    if not cambios:
+        return ProductoOut(**doc_to_api(actual))
+
+    nombre = cambios.get("nombre", actual.get("nombre", ""))
+    codigo = cambios.get("codigo_barras", actual.get("codigo_barras"))
+    categoria = actual.get("categoria", "General")
+    especificaciones = cambios.get(
+        "especificaciones", actual.get("especificaciones")
+    )
+    cambios["busqueda"] = _texto_busqueda(
+        nombre, codigo, categoria, especificaciones
+    )
+    cambios["actualizado_en"] = _now()
+
+    try:
+        actualizado = await productos.find_one_and_update(
+            {"_id": oid, "tienda_id": tienda_id},
+            {"$set": cambios},
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe otro producto con ese código de barras",
+        ) from exc
+
+    if actualizado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Producto no encontrado",
+        )
+
+    cantidad_anterior = int(actual.get("cantidad", 0))
+    cantidad_nueva = int(actualizado.get("cantidad", 0))
+    if cantidad_nueva != cantidad_anterior:
+        await _registrar_movimiento(
+            producto_id=str(oid),
+            nombre_producto=actualizado.get("nombre", nombre),
+            tipo="entrada" if cantidad_nueva > cantidad_anterior else "salida",
+            cantidad=abs(cantidad_nueva - cantidad_anterior),
+            tienda_id=tienda_id,
+        )
+
+    return ProductoOut(**doc_to_api(actualizado))
+
+
+@_rutas.patch("/{producto_id}/ajustar", response_model=ProductoOut)
 async def ajustar_stock(
     producto_id: str,
     payload: AjusteStock,
@@ -262,7 +485,7 @@ async def ajustar_stock(
     return ProductoOut(**doc_to_api(actualizado))
 
 
-@router.delete("/{producto_id}", response_model=MensajeOut)
+@_rutas.delete("/{producto_id}", response_model=MensajeOut)
 async def eliminar_producto(
     producto_id: str,
     tienda_id: str = Depends(get_current_tienda),
@@ -284,3 +507,8 @@ async def eliminar_producto(
         mensaje=f"Producto '{eliminado.get('nombre', '')}' eliminado correctamente",
         id=str(oid),
     )
+
+
+# Rutas sin prefijo: main.py las monta en /productos (canónico) y en
+# /products (alias en inglés) para no duplicar la lógica.
+router = _rutas
