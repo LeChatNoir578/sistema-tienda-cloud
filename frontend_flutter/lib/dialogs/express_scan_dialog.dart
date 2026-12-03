@@ -8,11 +8,14 @@ import '../config/screen_theme.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/barcode.dart';
 import '../utils/formatters.dart';
+import '../utils/scan_feedback.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import '../widgets/scanner_view.dart';
 import 'edit_product_dialog.dart';
 
 /// Resultado de la ventana de alta rápida.
@@ -58,18 +61,6 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     with WidgetsBindingObserver {
   static const Duration _cooldown = Duration(milliseconds: 1500);
   static const int _maxRecientes = 10;
-  static const List<BarcodeFormat> _formatos = <BarcodeFormat>[
-    BarcodeFormat.ean13,
-    BarcodeFormat.ean8,
-    BarcodeFormat.upcA,
-    BarcodeFormat.upcE,
-    BarcodeFormat.code128,
-    BarcodeFormat.code39,
-    BarcodeFormat.code93,
-    BarcodeFormat.itf14,
-    BarcodeFormat.qrCode,
-    BarcodeFormat.dataMatrix,
-  ];
 
   late final MobileScannerController _controller;
   final TextEditingController _codigoManual = TextEditingController();
@@ -85,7 +76,14 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   bool _guardando = false;
   bool _cerrando = false;
   bool _inventarioCambiado = false;
+  bool _flash = false;
   int _sesion = 0;
+
+  // Anti-falsos-positivos.
+  String? _pendienteCodigo;
+  DateTime? _pendienteAt;
+  int _pendienteCount = 0;
+  Timer? _flashTimer;
 
   String? _codigoNuevo;
   String? _banner;
@@ -97,18 +95,14 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = MobileScannerController(
-      autoStart: true,
-      facing: CameraFacing.back,
-      detectionSpeed: DetectionSpeed.normal,
-      formats: _formatos,
-    );
+    _controller = createStoreScannerController();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _bannerTimer?.cancel();
+    _flashTimer?.cancel();
     _codigoManual.dispose();
     _nombre.dispose();
     _focoCodigo.dispose();
@@ -138,22 +132,8 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     }
   }
 
-  String _mensajeCamara(MobileScannerException error) {
-    switch (error.errorCode) {
-      case MobileScannerErrorCode.permissionDenied:
-        return 'Permiso de cámara denegado. Actívalo en los ajustes del '
-            'navegador o escribe el código en el campo de abajo.';
-      case MobileScannerErrorCode.unsupported:
-        return 'Este navegador no permite usar la cámara. Escribe el código '
-            'con el lector o el teclado.';
-      default:
-        return 'No se pudo abrir la cámara. Revisa permisos y que la página '
-            'use HTTPS.';
-    }
-  }
-
   void _onDetect(BarcodeCapture capture) {
-    if (_procesando || _guardando || _cerrando || _pidiendoNombre) {
+    if (_guardando || _cerrando || _pidiendoNombre) {
       return;
     }
     String? raw;
@@ -167,13 +147,70 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     if (raw == null) {
       return;
     }
+    final codigo = cleanBarcode(raw);
+    if (codigo.isEmpty) {
+      return;
+    }
+
+    // Anti-falsos-positivos: checksum válido o 2 lecturas consecutivas <600ms.
+    if (!_aceptarLectura(codigo)) {
+      return;
+    }
+    if (_procesando) {
+      return;
+    }
     final ahora = DateTime.now();
     final anterior = _ultimaLectura;
     if (anterior != null && ahora.difference(anterior) < _cooldown) {
       return;
     }
     _ultimaLectura = ahora;
-    unawaited(_procesarCodigo(raw.trim()));
+
+    _confirmarLectura();
+    unawaited(_procesarCodigo(codigo));
+  }
+
+  bool _aceptarLectura(String codigo) {
+    if (hasValidChecksum(codigo)) {
+      _resetPendiente();
+      return true;
+    }
+    final ahora = DateTime.now();
+    if (_pendienteCodigo == codigo &&
+        _pendienteAt != null &&
+        ahora.difference(_pendienteAt!) <= const Duration(milliseconds: 600)) {
+      _pendienteCount += 1;
+    } else {
+      _pendienteCodigo = codigo;
+      _pendienteAt = ahora;
+      _pendienteCount = 1;
+      return false;
+    }
+    if (_pendienteCount >= 2) {
+      _resetPendiente();
+      return true;
+    }
+    return false;
+  }
+
+  void _resetPendiente() {
+    _pendienteCodigo = null;
+    _pendienteAt = null;
+    _pendienteCount = 0;
+  }
+
+  /// Destello verde + vibración + bip corto al leer un código válido.
+  void _confirmarLectura() {
+    _flashTimer?.cancel();
+    if (mounted) {
+      setState(() => _flash = true);
+    }
+    _flashTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) {
+        setState(() => _flash = false);
+      }
+    });
+    scanFeedback();
   }
 
   void _mostrarBanner(String mensaje) {
@@ -195,7 +232,8 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   }
 
   Future<void> _procesarCodigo(String codigo) async {
-    if (codigo.isEmpty || _procesando) {
+    final limpio = cleanBarcode(codigo);
+    if (limpio.isEmpty || _procesando) {
       return;
     }
     setState(() {
@@ -204,7 +242,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     });
 
     try {
-      final existente = await widget.api.buscarPorCodigo(codigo);
+      final existente = await widget.api.buscarPorCodigo(limpio);
       if (!mounted) {
         return;
       }
@@ -212,7 +250,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       if (existente != null) {
         // Código ya registrado: +1 y seguir escaneando.
         final resultado = await widget.api.altaExpress(
-          codigoBarras: codigo,
+          codigoBarras: limpio,
           nombre: existente.nombre,
         );
         if (!mounted) {
@@ -230,7 +268,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
 
       // Código nuevo: pedir únicamente el nombre.
       setState(() {
-        _codigoNuevo = codigo;
+        _codigoNuevo = limpio;
         _banner = null;
       });
       unawaited(HapticFeedback.mediumImpact());
@@ -504,100 +542,12 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   }
 
   Widget _buildCamara() {
-    return SizedBox(
-      height: 210,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const ColoredBox(color: AppTheme.velvetBlack),
-            MobileScanner(
-              key: ValueKey('express-scanner-$_sesion'),
-              controller: _controller,
-              fit: BoxFit.cover,
-              onDetect: _onDetect,
-              errorBuilder: (context, error) => _buildCamaraError(error),
-              placeholderBuilder: (context) => const Center(
-                child: CircularProgressIndicator(strokeWidth: 2.4),
-              ),
-            ),
-            IgnorePointer(
-              child: Center(
-                child: FractionallySizedBox(
-                  widthFactor: 0.86,
-                  heightFactor: 0.44,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: AppTheme.emeraldGlow,
-                        width: 2.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppTheme.emeraldGlow.withValues(alpha: 0.34),
-                          blurRadius: 16,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (_procesando)
-              const Align(
-                alignment: Alignment.topRight,
-                child: Padding(
-                  padding: EdgeInsets.all(10),
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2.2),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCamaraError(MobileScannerException error) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.no_photography_outlined,
-              color: AppTheme.terracottaLight,
-              size: 32,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Cámara no disponible',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.ivory,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              _mensajeCamara(error),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                color: AppTheme.mint,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return ScannerView(
+      controller: _controller,
+      height: 220,
+      scannerKey: ValueKey('express-scanner-$_sesion'),
+      flash: _flash,
+      onDetect: _onDetect,
     );
   }
 
@@ -611,7 +561,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       textInputAction: TextInputAction.done,
       enabled: !_procesando,
       onSubmitted: (value) {
-        final codigo = value.trim();
+        final codigo = cleanBarcode(value);
         _codigoManual.clear();
         if (codigo.isEmpty) {
           return;

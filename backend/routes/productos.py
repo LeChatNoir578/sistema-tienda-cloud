@@ -55,24 +55,54 @@ def _texto_busqueda(
     return " ".join(parte for parte in partes if parte).strip().lower()
 
 
+def _variantes_codigo(codigo: str) -> list[str]:
+    """Normaliza espacios y ceros iniciales; equivalencia UPC-A/EAN-13."""
+    s = re.sub(r"\s+", "", (codigo or "").strip())
+    if not s:
+        return []
+    variantes: list[str] = [s]
+
+    def _add(valor: str) -> None:
+        if valor and valor not in variantes:
+            variantes.append(valor)
+
+    if s.isdigit():
+        sin_ceros = s.lstrip("0")
+        base = sin_ceros or "0"
+        _add(base)
+        if len(s) == 12:
+            _add("0" + s)  # UPC-A -> EAN-13
+        if len(s) == 13 and s.startswith("0"):
+            _add(s[1:])  # EAN-13 -> UPC-A
+        if len(base) == 12:
+            _add("0" + base)
+        if len(base) == 13 and base.startswith("0"):
+            _add(base[1:])
+    return variantes
+
+
 async def _buscar_por_codigo(
     codigo: str, tienda_id: str
 ) -> Optional[dict[str, Any]]:
-    """Busca un producto por código exacto y, si no aparece, sin distinguir mayúsculas."""
+    """Busca un producto por código; tolera espacios, ceros y mayúsculas."""
     productos = get_db().productos
-    documento = await productos.find_one(
-        {"tienda_id": tienda_id, "codigo_barras": codigo}
-    )
-    if documento is None:
+    for variante in _variantes_codigo(codigo):
+        documento = await productos.find_one(
+            {"tienda_id": tienda_id, "codigo_barras": variante}
+        )
+        if documento is not None:
+            return documento
         # Tolerancia a lectores que cambian mayúsculas/minúsculas (Code 39/128).
-        patron = "^" + re.escape(codigo) + "$"
+        patron = "^" + re.escape(variante) + "$"
         documento = await productos.find_one(
             {
                 "tienda_id": tienda_id,
                 "codigo_barras": {"$regex": patron, "$options": "i"},
             }
         )
-    return documento
+        if documento is not None:
+            return documento
+    return None
 
 
 async def _registrar_movimiento(

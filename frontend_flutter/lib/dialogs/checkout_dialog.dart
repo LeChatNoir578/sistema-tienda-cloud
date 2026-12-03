@@ -9,11 +9,14 @@ import '../models/cuenta.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/barcode.dart';
 import '../utils/formatters.dart';
+import '../utils/scan_feedback.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import '../widgets/scanner_view.dart';
 import 'add_product_dialog.dart';
 import 'deduction_dialog.dart';
 import 'free_item_dialog.dart';
@@ -71,18 +74,6 @@ class CheckoutDialog extends StatefulWidget {
 class _CheckoutDialogState extends State<CheckoutDialog>
     with WidgetsBindingObserver {
   late final MobileScannerController _controller;
-  static const List<BarcodeFormat> _formatos = <BarcodeFormat>[
-    BarcodeFormat.ean13,
-    BarcodeFormat.ean8,
-    BarcodeFormat.upcA,
-    BarcodeFormat.upcE,
-    BarcodeFormat.code128,
-    BarcodeFormat.code39,
-    BarcodeFormat.code93,
-    BarcodeFormat.itf14,
-    BarcodeFormat.qrCode,
-    BarcodeFormat.dataMatrix,
-  ];
 
   final Map<String, DateTime> _ultimaLectura = <String, DateTime>{};
   final TextEditingController _montoController = TextEditingController();
@@ -92,6 +83,15 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   bool _ocupadoAlta = false;
   bool _cerrando = false;
   bool _inventarioCambiado = false;
+  bool _flash = false;
+
+  // Anti-falsos-positivos: 2 lecturas consecutivas en <600 ms (o checksum OK).
+  String? _pendienteCodigo;
+  DateTime? _pendienteAt;
+  int _pendienteCount = 0;
+  Timer? _flashTimer;
+
+  final TextEditingController _codigoManual = TextEditingController();
 
   Factura? _factura;
   String? _aviso;
@@ -139,12 +139,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = MobileScannerController(
-      autoStart: true,
-      facing: CameraFacing.back,
-      detectionSpeed: DetectionSpeed.normal,
-      formats: _formatos,
-    );
+    _controller = createStoreScannerController();
     _cargarLibresGuardados();
   }
 
@@ -164,6 +159,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _montoController.dispose();
+    _codigoManual.dispose();
+    _flashTimer?.cancel();
     unawaited(_controller.dispose());
     super.dispose();
   }
@@ -190,26 +187,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     }
   }
 
-  String _mensajeCamara(MobileScannerException error) {
-    switch (error.errorCode) {
-      case MobileScannerErrorCode.permissionDenied:
-        return 'Permiso de cámara denegado. Actívalo en los ajustes del '
-            'navegador y vuelve a intentar.';
-      case MobileScannerErrorCode.unsupported:
-        return 'Este navegador no permite escanear con la cámara. Usa el '
-            'buscador del inventario o un teléfono con Chrome/Safari.';
-      default:
-        return 'No se pudo abrir la cámara. Revisa los permisos y que la '
-            'página use HTTPS.';
-    }
-  }
-
   void _onDetect(BarcodeCapture capture) {
-    if (_factura != null ||
-        _cobrando ||
-        _procesando ||
-        _ocupadoAlta ||
-        _cerrando) {
+    if (_factura != null || _cobrando || _ocupadoAlta || _cerrando) {
       return;
     }
     String? raw;
@@ -223,7 +202,18 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     if (raw == null) {
       return;
     }
-    final codigo = raw.trim();
+    final codigo = cleanBarcode(raw);
+    if (codigo.isEmpty) {
+      return;
+    }
+
+    // Anti-falsos-positivos: checksum válido o 2 lecturas consecutivas <600ms.
+    if (!_aceptarLectura(codigo)) {
+      return;
+    }
+    if (_procesando) {
+      return;
+    }
     final ahora = DateTime.now();
     final anterior = _ultimaLectura[codigo];
     if (anterior != null &&
@@ -231,28 +221,86 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       return;
     }
     _ultimaLectura[codigo] = ahora;
+
+    _confirmarLectura();
+    unawaited(_agregarPorCodigo(codigo));
+  }
+
+  bool _aceptarLectura(String codigo) {
+    if (hasValidChecksum(codigo)) {
+      _resetPendiente();
+      return true;
+    }
+    final ahora = DateTime.now();
+    if (_pendienteCodigo == codigo &&
+        _pendienteAt != null &&
+        ahora.difference(_pendienteAt!) <= const Duration(milliseconds: 600)) {
+      _pendienteCount += 1;
+    } else {
+      _pendienteCodigo = codigo;
+      _pendienteAt = ahora;
+      _pendienteCount = 1;
+      return false;
+    }
+    if (_pendienteCount >= 2) {
+      _resetPendiente();
+      return true;
+    }
+    return false;
+  }
+
+  void _resetPendiente() {
+    _pendienteCodigo = null;
+    _pendienteAt = null;
+    _pendienteCount = 0;
+  }
+
+  /// Destello verde + vibración + bip corto al leer un código válido.
+  void _confirmarLectura() {
+    _flashTimer?.cancel();
+    if (mounted) {
+      setState(() => _flash = true);
+    }
+    _flashTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) {
+        setState(() => _flash = false);
+      }
+    });
+    scanFeedback();
+  }
+
+  /// Respaldo manual: teclear el código completo o los últimos dígitos.
+  void _procesarManual(String valor) {
+    final codigo = cleanBarcode(valor);
+    _codigoManual.clear();
+    if (codigo.isEmpty || _procesando) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    _confirmarLectura();
     unawaited(_agregarPorCodigo(codigo));
   }
 
   Future<void> _agregarPorCodigo(String codigo) async {
+    final limpio = cleanBarcode(codigo);
     setState(() {
       _procesando = true;
       _error = null;
       _codigoNuevo = null;
-      _aviso = 'Buscando $codigo...';
+      _aviso = 'Buscando $limpio...';
       _tono = _Tono.info;
     });
 
     try {
-      final producto = await widget.api.buscarPorCodigo(codigo);
+      final producto = await widget.api.buscarPorCodigo(limpio);
       if (!mounted) {
         return;
       }
       if (producto == null) {
         setState(() {
-          _aviso = 'Producto no registrado: $codigo';
+          _aviso = 'Producto no registrado: $limpio';
           _tono = _Tono.aviso;
-          _codigoNuevo = codigo;
+          _codigoNuevo = limpio;
         });
         unawaited(HapticFeedback.mediumImpact());
         return;
@@ -571,13 +619,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     });
   }
 
-  void _reintentarCamara() {
-    setState(() {
-      _error = null;
-      _sesion += 1;
-    });
-  }
-
   Future<void> _cerrar() async {
     if (_cerrando) {
       return;
@@ -799,96 +840,42 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                   ],
                 ),
               ),
-              ValueListenableBuilder<MobileScannerState>(
-                valueListenable: _controller,
-                builder: (context, state, _) {
-                  final encendida = state.torchState == TorchState.on;
-                  return GlassIconButton(
-                    icon: encendida
-                        ? Icons.flashlight_on_rounded
-                        : Icons.flashlight_off_rounded,
-                    size: 34,
-                    iconSize: 16,
-                    color: encendida ? AppTheme.warning : Colors.white,
-                    tooltip: encendida
-                        ? 'Apagar linterna'
-                        : 'Encender linterna',
-                    onPressed:
-                        state.hasCameraPermission && !_cobrando && !_ocupadoAlta
-                        ? () async {
-                            try {
-                              await _controller.toggleTorch();
-                            } catch (_) {
-                              // Algunos navegadores no exponen la linterna.
-                            }
-                          }
-                        : null,
-                  );
-                },
-              ),
             ],
           ),
           const SizedBox(height: 9),
-          SizedBox(
+          ScannerView(
+            controller: _controller,
             height: alto,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  const ColoredBox(color: Color(0xFF03121B)),
-                  MobileScanner(
-                    key: ValueKey('checkout-scanner-$_sesion'),
-                    controller: _controller,
-                    fit: BoxFit.cover,
-                    onDetect: _onDetect,
-                    errorBuilder: (context, error) => _buildCamaraError(error),
-                    placeholderBuilder: (context) => const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2.4),
-                    ),
-                  ),
-                  IgnorePointer(
-                    child: Center(
-                      child: FractionallySizedBox(
-                        widthFactor: 0.88,
-                        heightFactor: 0.42,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: AppTheme.accent,
-                              width: 2.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.accent.withValues(alpha: 0.32),
-                                blurRadius: 16,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_procesando)
-                    const Align(
-                      alignment: Alignment.topRight,
-                      child: Padding(
-                        padding: EdgeInsets.all(10),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.2),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            scannerKey: ValueKey('checkout-scanner-$_sesion'),
+            flash: _flash,
+            onDetect: _onDetect,
           ),
+          const SizedBox(height: 9),
+          _buildCodigoManual(),
           const SizedBox(height: 9),
           _buildAviso(),
         ],
+      ),
+    );
+  }
+
+  /// Respaldo manual: teclear el código completo o los últimos dígitos.
+  Widget _buildCodigoManual() {
+    return GlassTextField(
+      controller: _codigoManual,
+      hint: 'Sin detectar: teclea el código o los últimos dígitos',
+      icon: Icons.keyboard_rounded,
+      keyboardType: TextInputType.number,
+      textInputAction: TextInputAction.done,
+      enabled: !_cobrando,
+      onSubmitted: _procesarManual,
+      suffix: GlassIconButton(
+        icon: Icons.arrow_forward_rounded,
+        size: 36,
+        iconSize: 18,
+        color: AppTheme.emeraldGlow,
+        tooltip: 'Procesar código',
+        onPressed: _cobrando ? null : () => _procesarManual(_codigoManual.text),
       ),
     );
   }
@@ -943,45 +930,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               onPressed: _ocupadoAlta ? null : _darDeAlta,
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCamaraError(MobileScannerException error) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(
-            Icons.no_photography_outlined,
-            color: AppTheme.danger,
-            size: 34,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'No se pudo abrir la cámara',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            _mensajeCamara(error),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11.8,
-              height: 1.35,
-              color: Colors.white.withValues(alpha: 0.80),
-            ),
-          ),
-          const SizedBox(height: 12),
-          GlassButton(
-            label: 'Reintentar',
-            icon: Icons.refresh_rounded,
-            primary: true,
-            onPressed: _reintentarCamara,
-          ),
         ],
       ),
     );

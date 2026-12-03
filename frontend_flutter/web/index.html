@@ -37,10 +37,33 @@
       margin: 0;
       padding: 0;
       height: 100%;
-      background: linear-gradient(135deg, #06121b 0%, #0a2530 55%, #0e3740 100%);
+      background: linear-gradient(135deg, #070A08 0%, #0D110F 38%, #0A2E1D 78%, #0F4C2E 100%);
     }
     body { overflow: hidden; }
   </style>
+  <script>
+    // Bip corto de caja registradora sin depender de archivos externos.
+    window.__scanBeep = function () {
+      try {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) { return; }
+        var ctx = new Ctx();
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.05, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.09);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.09);
+        setTimeout(function () { try { ctx.close(); } catch (e) {} }, 200);
+      } catch (e) {}
+    };
+    // Actualizar también el color de fondo atmosférico de Emerald/Velvet.
+    try { document.documentElement.style.background = '#070A08'; } catch (e) {}
+  </script>
 </head>
 <body>
   <!--
