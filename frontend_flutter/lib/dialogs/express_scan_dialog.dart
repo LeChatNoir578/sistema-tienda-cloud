@@ -77,12 +77,14 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   bool _cerrando = false;
   bool _inventarioCambiado = false;
   bool _flash = false;
+  bool _scannerError = false;
   int _sesion = 0;
 
-  // Anti-falsos-positivos.
-  String? _pendienteCodigo;
-  DateTime? _pendienteAt;
-  int _pendienteCount = 0;
+  /// Último código leído por la cámara (badge de estado).
+  String? _ultimoCodigo;
+
+  /// Timer de seguridad: nunca bloquear el escáner más de 1.5 s.
+  Timer? _safetyTimer;
   Timer? _flashTimer;
 
   String? _codigoNuevo;
@@ -103,6 +105,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     WidgetsBinding.instance.removeObserver(this);
     _bannerTimer?.cancel();
     _flashTimer?.cancel();
+    _safetyTimer?.cancel();
     _codigoManual.dispose();
     _nombre.dispose();
     _focoCodigo.dispose();
@@ -136,15 +139,9 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     if (_guardando || _cerrando || _pidiendoNombre) {
       return;
     }
-    String? raw;
-    for (final barcode in capture.barcodes) {
-      final value = (barcode.rawValue ?? '').trim();
-      if (value.isNotEmpty) {
-        raw = value;
-        break;
-      }
-    }
-    if (raw == null) {
+    // Extracción sin bloquear el estado: `firstOrNull?.rawValue?.trim()`.
+    final raw = capture.barcodes.firstOrNull?.rawValue?.trim();
+    if (raw == null || raw.isEmpty) {
       return;
     }
     final codigo = cleanBarcode(raw);
@@ -152,10 +149,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       return;
     }
 
-    // Anti-falsos-positivos: checksum válido o 2 lecturas consecutivas <600ms.
-    if (!_aceptarLectura(codigo)) {
-      return;
-    }
+    _ultimoCodigo = codigo;
     if (_procesando) {
       return;
     }
@@ -168,35 +162,6 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
 
     _confirmarLectura();
     unawaited(_procesarCodigo(codigo));
-  }
-
-  bool _aceptarLectura(String codigo) {
-    if (hasValidChecksum(codigo)) {
-      _resetPendiente();
-      return true;
-    }
-    final ahora = DateTime.now();
-    if (_pendienteCodigo == codigo &&
-        _pendienteAt != null &&
-        ahora.difference(_pendienteAt!) <= const Duration(milliseconds: 600)) {
-      _pendienteCount += 1;
-    } else {
-      _pendienteCodigo = codigo;
-      _pendienteAt = ahora;
-      _pendienteCount = 1;
-      return false;
-    }
-    if (_pendienteCount >= 2) {
-      _resetPendiente();
-      return true;
-    }
-    return false;
-  }
-
-  void _resetPendiente() {
-    _pendienteCodigo = null;
-    _pendienteAt = null;
-    _pendienteCount = 0;
   }
 
   /// Destello verde + vibración + bip corto al leer un código válido.
@@ -236,9 +201,18 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     if (limpio.isEmpty || _procesando) {
       return;
     }
+    _procesando = true;
+    _safetyTimer?.cancel();
+    _safetyTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) {
+        setState(() => _procesando = false);
+      } else {
+        _procesando = false;
+      }
+    });
     setState(() {
-      _procesando = true;
       _error = null;
+      _scannerError = false;
     });
 
     try {
@@ -285,8 +259,10 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       if (!mounted) {
         return;
       }
+      final noAutorizado = error.esNoAutorizado;
       setState(() {
-        _error = error.esNoAutorizado
+        _scannerError = !noAutorizado;
+        _error = noAutorizado
             ? 'Tu sesión expiró. Cierra esta ventana e inicia sesión de nuevo.'
             : error.message;
       });
@@ -294,10 +270,16 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       if (!mounted) {
         return;
       }
-      setState(() => _error = 'No se pudo consultar el código.');
+      setState(() {
+        _scannerError = true;
+        _error = 'No se pudo consultar el código.';
+      });
     } finally {
+      // Siempre restablecer el bloqueo (también tras 404 o error de red).
+      _safetyTimer?.cancel();
+      _procesando = false;
       if (mounted) {
-        setState(() => _procesando = false);
+        setState(() {});
       }
     }
   }
@@ -366,15 +348,22 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       if (!mounted) {
         return;
       }
-      setState(() => _error = error.message);
+      setState(() {
+        _scannerError = true;
+        _error = error.message;
+      });
     } catch (_) {
       if (!mounted) {
         return;
       }
-      setState(() => _error = 'No se pudo crear el producto.');
+      setState(() {
+        _scannerError = true;
+        _error = 'No se pudo crear el producto.';
+      });
     } finally {
+      _guardando = false;
       if (mounted) {
-        setState(() => _guardando = false);
+        setState(() {});
       }
     }
   }
@@ -547,6 +536,9 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       height: 220,
       scannerKey: ValueKey('express-scanner-$_sesion'),
       flash: _flash,
+      active: !_pidiendoNombre && !_guardando && !_procesando,
+      connectionError: _scannerError,
+      lastCode: _ultimoCodigo,
       onDetect: _onDetect,
     );
   }

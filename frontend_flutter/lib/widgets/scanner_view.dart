@@ -11,6 +11,7 @@ const List<BarcodeFormat> kStoreBarcodeFormats = <BarcodeFormat>[
   BarcodeFormat.upcE,
   BarcodeFormat.code128,
   BarcodeFormat.code39,
+  BarcodeFormat.qrCode,
 ];
 
 /// Crea un controlador de alta precisión para códigos de barra de tienda.
@@ -28,6 +29,7 @@ MobileScannerController createStoreScannerController({bool autoStart = true}) {
     detectionSpeed: DetectionSpeed.normal,
     detectionTimeoutMs: 400,
     formats: kStoreBarcodeFormats,
+    returnImage: false,
   );
 }
 
@@ -41,6 +43,9 @@ class ScannerView extends StatefulWidget {
     this.scannerKey,
     this.flash = false,
     this.borderRadius = 14.0,
+    this.lastCode,
+    this.connectionError = false,
+    this.active = true,
   });
 
   final MobileScannerController controller;
@@ -53,6 +58,15 @@ class ScannerView extends StatefulWidget {
   /// `true` para mostrar un destello verde de confirmación.
   final bool flash;
   final double borderRadius;
+
+  /// Último código leído por la cámara (se muestra en el badge de estado).
+  final String? lastCode;
+
+  /// `true` si hubo error de conexión con la API (badge "Error de conexión").
+  final bool connectionError;
+
+  /// `true` si la cámara está activa (badge "Escáner activo").
+  final bool active;
 
   @override
   State<ScannerView> createState() => _ScannerViewState();
@@ -140,8 +154,8 @@ class _ScannerViewState extends State<ScannerView> {
                     key: widget.scannerKey,
                     controller: widget.controller,
                     fit: BoxFit.cover,
-                    scanWindow: scanWindow,
-                    scanWindowUpdateThreshold: 0.2,
+                    // `scanWindow` NO funciona en Flutter Web; se analiza todo
+                    // el fotograma y el recuadro es solo decorativo.
                     onDetect: widget.onDetect,
                     errorBuilder: (context, error) => _buildCamaraError(error),
                     placeholderBuilder: (context) => const Center(
@@ -151,6 +165,17 @@ class _ScannerViewState extends State<ScannerView> {
                 ),
                 // Ventana de escaneo iluminada + línea guía central.
                 _ScanOverlay(rect: scanWindow, active: widget.flash),
+                // Badge de estado arriba del visor.
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  right: 56,
+                  child: _StatusBadge(
+                    active: widget.active,
+                    connectionError: widget.connectionError,
+                    lastCode: widget.lastCode,
+                  ),
+                ),
                 // Controles táctiles.
                 Positioned(
                   top: 8,
@@ -374,6 +399,68 @@ class _ZoomControls extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({
+    required this.active,
+    required this.connectionError,
+    this.lastCode,
+  });
+
+  final bool active;
+  final bool connectionError;
+  final String? lastCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final String label;
+    final Color color;
+    if (connectionError) {
+      label = 'Error de conexión';
+      color = AppTheme.terracottaLight;
+    } else if ((lastCode ?? '').isNotEmpty) {
+      label = 'Último código leído: ${lastCode!}';
+      color = AppTheme.emeraldGlow;
+    } else if (active) {
+      label = 'Escáner activo';
+      color = AppTheme.emeraldGlow;
+    } else {
+      label = 'Escáner inactivo';
+      color = AppTheme.mint;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: AppTheme.ivory,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

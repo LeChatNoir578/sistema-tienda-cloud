@@ -286,6 +286,7 @@ async def alta_express(
 
 
 @_rutas.get("/codigo/{codigo:path}", response_model=ProductoOut)
+@_rutas.get("/barcode/{codigo:path}", response_model=ProductoOut)
 async def obtener_producto_por_codigo(
     codigo: str,
     tienda_id: str = Depends(get_current_tienda),
