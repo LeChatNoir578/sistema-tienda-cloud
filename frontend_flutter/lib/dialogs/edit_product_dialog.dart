@@ -5,6 +5,7 @@ import '../config/screen_theme.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/categorias.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
@@ -57,6 +58,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   late final TextEditingController _precio;
   late final TextEditingController _especificaciones;
   late int _cantidad;
+  late String _categoria;
 
   bool _guardando = false;
   String? _error;
@@ -77,6 +79,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
       text: widget.producto.especificacionesEditables,
     );
     _cantidad = widget.producto.cantidad;
+    final categoriaActual = widget.producto.categoria.trim();
+    _categoria = categoriaActual.isEmpty ? kCategoriaGeneral : categoriaActual;
   }
 
   @override
@@ -119,6 +123,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
         codigoBarras: codigo.isEmpty ? null : codigo,
         precioVenta: precio,
         cantidad: _cantidad,
+        categoria: _categoria,
         especificaciones: specs,
         limpiarEspecificaciones: specs == null,
       );
@@ -143,6 +148,41 @@ class _EditProductDialogState extends State<EditProductDialog> {
         setState(() => _guardando = false);
       }
     }
+  }
+
+  /// Selector de categoría de un toque (catálogo oficial + valor actual).
+  Widget _buildCategoria() {
+    final opciones = <String>[
+      ...kCategoriasTienda,
+      if (!kCategoriasTienda.contains(_categoria)) _categoria,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'CATEGORÍA',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.1,
+            color: AppTheme.mint.withValues(alpha: 0.85),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final categoria in opciones)
+              _CategoriaChip(
+                label: categoria,
+                selected: _categoria == categoria,
+                onTap: () => setState(() => _categoria = categoria),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   @override
@@ -309,12 +349,15 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   const SizedBox(height: 14),
                   GlassTextField(
                     controller: _especificaciones,
-                    hint: 'Especificaciones: una por línea con "Clave: Valor"',
+                    hint:
+                        'Especificaciones (opcional): ej. 600 ml no retornable',
                     icon: Icons.notes_rounded,
                     maxLines: 4,
                     minLines: 3,
                     keyboardType: TextInputType.multiline,
                   ),
+                  const SizedBox(height: 16),
+                  _buildCategoria(),
                   const SizedBox(height: 20),
                   Row(
                     children: [
@@ -340,6 +383,52 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoriaChip extends StatelessWidget {
+  const _CategoriaChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppTheme.emerald.withValues(alpha: 0.85)
+                : AppTheme.glassSurface.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected
+                  ? AppTheme.emeraldGlow.withValues(alpha: 0.95)
+                  : AppTheme.glassBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : AppTheme.ivory,
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
             ),
           ),
         ),

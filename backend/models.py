@@ -10,6 +10,24 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 Especificaciones = Union[str, Dict[str, str]]
 
 
+CATEGORIA_GENERAL = "General / Otros"
+
+CATEGORIAS_TIENDA = [
+    "Chicles en general",
+    "Pastillas",
+    "Focos",
+    "Bimbo",
+    "Sabritas",
+    "Sabritas Leo",
+    "Barcel",
+    "Galletas Gamesa",
+    "Tortillas en general",
+    "Coca-Cola",
+    "Pepsi",
+    "General / Otros",
+]
+
+
 # ---------------------------------------------------------------------------
 # Autenticación
 # ---------------------------------------------------------------------------
@@ -69,7 +87,7 @@ class ProductoCreate(BaseModel):
     codigo_barras: Optional[str] = Field(default=None, max_length=80)
     cantidad: int = Field(default=1, ge=0, le=10_000_000)
     precio_venta: float = Field(default=0.0, ge=0, le=100_000_000)
-    categoria: str = Field(default="General", max_length=80)
+    categoria: str = Field(default=CATEGORIA_GENERAL, max_length=80)
     especificaciones: Optional[Especificaciones] = None
     is_free_item: bool = False
 
@@ -92,7 +110,7 @@ class ProductoCreate(BaseModel):
     @field_validator("categoria")
     @classmethod
     def _categoria_limpia(cls, value: str) -> str:
-        return value.strip() or "General"
+        return value.strip() or CATEGORIA_GENERAL
 
     @field_validator("especificaciones", mode="before")
     @classmethod
@@ -138,6 +156,10 @@ class ProductoExpressRequest(BaseModel):
 
     codigo_barras: str = Field(alias="barcode", min_length=1, max_length=80)
     nombre: str = Field(alias="name", min_length=1, max_length=160)
+    especificaciones: str = Field(default="", alias="specifications", max_length=500)
+    categoria: Optional[str] = Field(
+        default=None, alias="category", max_length=80
+    )
 
     @field_validator("codigo_barras")
     @classmethod
@@ -185,6 +207,9 @@ class ProductoUpdate(BaseModel):
     )
     especificaciones: Optional[Especificaciones] = Field(
         default=None, alias="specifications"
+    )
+    categoria: Optional[str] = Field(
+        default=None, alias="category", max_length=80
     )
     is_free_item: Optional[bool] = Field(default=None, alias="isFreeItem")
 

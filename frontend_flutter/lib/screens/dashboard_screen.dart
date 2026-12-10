@@ -14,6 +14,7 @@ import '../models/cuenta.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/categorias.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
@@ -50,6 +51,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _buscando = false;
   bool _saliendo = false;
   bool _soloPendientes = false;
+  String? _categoriaFiltro;
   String? _error;
   late String _tienda;
   ScreenTheme _theme = ScreenTheme.dashboardFallback;
@@ -104,6 +106,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final productos = await _api.getProductos(
         q: termino,
         soloPendientes: _soloPendientes,
+        category: _categoriaFiltro,
       );
       if (!mounted || requestId != _requestId) {
         return;
@@ -282,6 +285,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// Activa o desactiva el filtro de productos pendientes de precio.
   void _alternarPendientes() {
     setState(() => _soloPendientes = !_soloPendientes);
+    _cargar(q: _searchController.text);
+  }
+
+  /// Filtra por categoría; vuelve a `Todas` si se toca la activa.
+  void _alternarCategoria(String categoria) {
+    setState(() {
+      _categoriaFiltro = _categoriaFiltro == categoria ? null : categoria;
+    });
     _cargar(q: _searchController.text);
   }
 
@@ -897,19 +908,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _FiltroChip(
+                label: 'Todas',
+                icon: Icons.apps_rounded,
+                selected: _categoriaFiltro == null && !_soloPendientes,
+                color: AppTheme.emeraldGlow,
+                onTap: () {
+                  setState(() {
+                    _categoriaFiltro = null;
+                    _soloPendientes = false;
+                  });
+                  _cargar(q: _searchController.text);
+                },
+              ),
+              _FiltroChip(
                 label: 'Pendientes de precio',
                 icon: Icons.warning_amber_rounded,
                 selected: _soloPendientes,
                 color: AppTheme.amber,
                 onTap: _alternarPendientes,
               ),
-              if (_soloPendientes)
-                Text(
-                  'Mostrando solo productos sin precio',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.amber.withValues(alpha: 0.9),
-                  ),
+              for (final categoria in kCategoriasTienda)
+                _FiltroChip(
+                  label: categoria,
+                  icon: Icons.label_outline_rounded,
+                  selected: _categoriaFiltro == categoria,
+                  color: AppTheme.mint,
+                  onTap: () => _alternarCategoria(categoria),
                 ),
             ],
           ),

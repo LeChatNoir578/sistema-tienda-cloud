@@ -16,6 +16,7 @@ from ..database import get_db
 from ..dependencies import get_current_tienda, get_current_user, object_id_or_400
 from ..models import (
     AjusteStock,
+    CATEGORIA_GENERAL,
     MensajeOut,
     ProductoCreate,
     ProductoExpressOut,
@@ -167,6 +168,9 @@ async def listar_productos(
         default=False,
         description="Solo productos libres / a granel (sin código de barras)",
     ),
+    category: Optional[str] = Query(
+        default=None, max_length=80, description="Filtrar por categoría"
+    ),
     tienda_id: str = Depends(get_current_tienda),
 ) -> list[ProductoOut]:
     """Lista los productos del negocio, con búsqueda y filtros."""
@@ -186,6 +190,16 @@ async def listar_productos(
 
     if libres:
         condiciones.append({"is_free_item": True})
+
+    if category and category.strip():
+        condiciones.append(
+            {
+                "categoria": {
+                    "$regex": "^" + re.escape(category.strip()) + "$",
+                    "$options": "i",
+                }
+            }
+        )
 
     if termino:
         patron = re.escape(termino)
@@ -237,17 +251,19 @@ async def alta_express(
                 **doc_to_api(actualizado), action="incremented"
             )
 
+    categoria = (payload.categoria or "").strip() or CATEGORIA_GENERAL
+    especificaciones = (payload.especificaciones or "").strip()
     documento = {
         "tienda_id": tienda_id,
         "nombre": payload.nombre,
         "codigo_barras": payload.codigo_barras,
         "cantidad": 1,
         "precio_venta": 0.0,
-        "categoria": "General",
-        "especificaciones": "",
+        "categoria": categoria,
+        "especificaciones": especificaciones,
         "needs_completion": True,
         "busqueda": _texto_busqueda(
-            payload.nombre, payload.codigo_barras, "General", ""
+            payload.nombre, payload.codigo_barras, categoria, especificaciones
         ),
         "actualizado_en": ahora,
     }
@@ -434,6 +450,8 @@ async def actualizar_producto(
         cambios["cantidad"] = int(payload.cantidad)
     if "especificaciones" in campos:
         cambios["especificaciones"] = payload.especificaciones
+    if "categoria" in campos and payload.categoria is not None:
+        cambios["categoria"] = payload.categoria.strip() or CATEGORIA_GENERAL
     if "is_free_item" in campos and payload.is_free_item is not None:
         cambios["is_free_item"] = payload.is_free_item
 
@@ -442,7 +460,7 @@ async def actualizar_producto(
 
     nombre = cambios.get("nombre", actual.get("nombre", ""))
     codigo = cambios.get("codigo_barras", actual.get("codigo_barras"))
-    categoria = actual.get("categoria", "General")
+    categoria = cambios.get("categoria", actual.get("categoria", CATEGORIA_GENERAL))
     especificaciones = cambios.get(
         "especificaciones", actual.get("especificaciones")
     )

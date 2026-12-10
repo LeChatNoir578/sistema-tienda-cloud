@@ -259,12 +259,15 @@ class ApiService {
     String q = '',
     bool soloPendientes = false,
     bool libres = false,
+    String? category,
   }) async {
     final term = q.trim();
     final query = <String, String>{
       if (term.isNotEmpty) 'q': term,
       if (soloPendientes) 'pending_only': 'true',
       if (libres) 'libres': 'true',
+      if (category != null && category.trim().isNotEmpty)
+        'category': category.trim(),
     };
     final data = await _request(
       'GET',
@@ -290,11 +293,20 @@ class ApiService {
   Future<AltaExpressResult> altaExpress({
     required String codigoBarras,
     required String nombre,
+    String especificaciones = '',
+    String? categoria,
   }) async {
     final data = await _request(
       'POST',
       '/productos/express',
-      body: {'barcode': codigoBarras.trim(), 'name': nombre.trim()},
+      body: {
+        'barcode': codigoBarras.trim(),
+        'name': nombre.trim(),
+        if (especificaciones.trim().isNotEmpty)
+          'specifications': especificaciones.trim(),
+        if (categoria != null && categoria.trim().isNotEmpty)
+          'category': categoria.trim(),
+      },
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida en el alta rápida.');
@@ -313,6 +325,7 @@ class ApiService {
     String? codigoBarras,
     double? precioVenta,
     int? cantidad,
+    String? categoria,
     dynamic especificaciones,
     bool limpiarEspecificaciones = false,
   }) async {
@@ -321,6 +334,7 @@ class ApiService {
       'codigo_barras': ?codigoBarras,
       'precio_venta': ?precioVenta,
       'cantidad': ?cantidad,
+      'categoria': ?categoria,
       if (especificaciones != null || limpiarEspecificaciones)
         'especificaciones': especificaciones,
     };

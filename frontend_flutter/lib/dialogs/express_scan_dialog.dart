@@ -9,6 +9,7 @@ import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/barcode.dart';
+import '../utils/categorias.dart';
 import '../utils/formatters.dart';
 import '../utils/scan_feedback.dart';
 import '../widgets/glass_button.dart';
@@ -65,6 +66,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   late final MobileScannerController _controller;
   final TextEditingController _codigoManual = TextEditingController();
   final TextEditingController _nombre = TextEditingController();
+  final TextEditingController _especificaciones = TextEditingController();
   final FocusNode _focoCodigo = FocusNode();
   final FocusNode _focoNombre = FocusNode();
 
@@ -79,6 +81,12 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   bool _flash = false;
   bool _scannerError = false;
   int _sesion = 0;
+
+  /// Categoría seleccionada para el producto nuevo (un toque).
+  String _categoria = kCategoriaGeneral;
+
+  /// `true` si el usuario eligió categoría manualmente (no auto-sugerir).
+  bool _categoriaTocada = false;
 
   /// Último código leído por la cámara (badge de estado).
   String? _ultimoCodigo;
@@ -108,6 +116,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     _safetyTimer?.cancel();
     _codigoManual.dispose();
     _nombre.dispose();
+    _especificaciones.dispose();
     _focoCodigo.dispose();
     _focoNombre.dispose();
     unawaited(_controller.dispose());
@@ -240,10 +249,12 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
         return;
       }
 
-      // Código nuevo: pedir únicamente el nombre.
+      // Código nuevo: pedir nombre + especificaciones + categoría.
       setState(() {
         _codigoNuevo = limpio;
         _banner = null;
+        _categoria = kCategoriaGeneral;
+        _categoriaTocada = false;
       });
       unawaited(HapticFeedback.mediumImpact());
       await _detenerCamara();
@@ -319,16 +330,21 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       final resultado = await widget.api.altaExpress(
         codigoBarras: codigo,
         nombre: nombre,
+        especificaciones: _especificaciones.text.trim(),
+        categoria: _categoria,
       );
       if (!mounted) {
         return;
       }
       _inventarioCambiado = true;
       _nombre.clear();
+      _especificaciones.clear();
       setState(() {
         _registrarReciente(resultado.producto);
         _codigoNuevo = null;
         _sesion += 1;
+        _categoria = kCategoriaGeneral;
+        _categoriaTocada = false;
       });
       _mostrarBanner(
         resultado.creado
@@ -370,10 +386,13 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
 
   Future<void> _cancelarNombre() async {
     _nombre.clear();
+    _especificaciones.clear();
     setState(() {
       _codigoNuevo = null;
       _error = null;
       _sesion += 1;
+      _categoria = kCategoriaGeneral;
+      _categoriaTocada = false;
     });
     await _iniciarCamara();
     if (mounted) {
@@ -633,7 +652,8 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
             focusNode: _focoNombre,
             autofocus: true,
             textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.done,
+            textInputAction: TextInputAction.next,
+            onChanged: _onNombreChanged,
             onFieldSubmitted: (_) => _guardarNombre(),
             style: const TextStyle(
               color: AppTheme.ivory,
@@ -671,9 +691,19 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          GlassTextField(
+            controller: _especificaciones,
+            hint: 'Especificaciones (opcional): ej. 600 ml no retornable',
+            icon: Icons.notes_rounded,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _guardarNombre(),
+          ),
+          const SizedBox(height: 16),
+          _buildCategoriaChips(),
+          const SizedBox(height: 18),
           GlassButton(
-            label: 'Guardar y seguir',
+            label: 'Guardar y Seguir Escaneando',
             icon: Icons.rocket_launch_rounded,
             primary: true,
             fontSize: 16,
@@ -721,6 +751,48 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
           ),
         ],
       ),
+    );
+  }
+
+  /// Auto-sugiere categoría según el nombre si el usuario no eligió ninguna.
+  void _onNombreChanged(String valor) {
+    if (_categoriaTocada) {
+      return;
+    }
+    setState(() => _categoria = sugerirCategoria(valor));
+  }
+
+  /// Selector de categoría de un toque con el catálogo oficial.
+  Widget _buildCategoriaChips() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'CATEGORÍA',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.1,
+            color: AppTheme.mint.withValues(alpha: 0.85),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final categoria in kCategoriasTienda)
+              _CategoriaChip(
+                label: categoria,
+                selected: _categoria == categoria,
+                onTap: () => setState(() {
+                  _categoria = categoria;
+                  _categoriaTocada = true;
+                }),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -793,6 +865,16 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            // Badge de categoría.
+                            GlassChip(
+                              label: producto.categoria.isEmpty
+                                  ? kCategoriaGeneral
+                                  : producto.categoria,
+                              icon: Icons.label_outline_rounded,
+                              color: AppTheme.emeraldGlow,
+                              textColor: AppTheme.emeraldGlow,
+                              fontSize: 10.5,
+                            ),
                             Text(
                               producto.codigoBarras ?? 'Sin código',
                               style: const TextStyle(
@@ -826,6 +908,18 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
                               ),
                           ],
                         ),
+                        if (producto.especificacionesTexto.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            producto.especificacionesTexto,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.mint,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -847,6 +941,52 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
           },
         ),
       ],
+    );
+  }
+}
+
+class _CategoriaChip extends StatelessWidget {
+  const _CategoriaChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppTheme.emerald.withValues(alpha: 0.85)
+                : AppTheme.glassSurface.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected
+                  ? AppTheme.emeraldGlow.withValues(alpha: 0.95)
+                  : AppTheme.glassBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : AppTheme.ivory,
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
