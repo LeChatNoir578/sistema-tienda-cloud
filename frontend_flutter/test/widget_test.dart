@@ -50,8 +50,8 @@ void main() {
       fallback: ScreenTheme.dashboardFallback,
     );
     expect(theme.assetPath, 'assets/images/fondo_paisaje.jpg');
-    expect(theme.blurSigmaX, 16.0);
-    expect(theme.glassTintColor, const Color(0xFF0B2540));
+    expect(theme.blurSigmaX, 14.0); // Lunar Stillness: blur 14x14
+    expect(theme.glassTintColor, const Color(0xFF262C3E)); // pizarra
   });
 
   testWidgets('La app muestra la pantalla de login', (tester) async {

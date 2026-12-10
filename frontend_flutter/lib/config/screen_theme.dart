@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../theme/app_theme.dart';
-
 /// Tema visual por pantalla, cargado desde `assets/config/*.json`.
 class ScreenTheme {
   const ScreenTheme({
@@ -42,73 +40,58 @@ class ScreenTheme {
   final List<Color> fallbackColors;
 
   static const ScreenTheme loginFallback = ScreenTheme(
-    id: 'emerald_velvet_login',
+    id: 'lunar_stillness_login',
     assetPath: 'assets/images/fondo_login.jpg',
-    scrimOverlay: Color(0x26070A08),
-    glassTintColor: AppTheme.glassSurface,
-    glassOpacityStart: 0.70,
-    glassOpacityEnd: 0.60,
-    blurSigmaX: 16.0,
-    blurSigmaY: 16.0,
-    borderColor: AppTheme.glassBorder,
+    scrimOverlay: Color(0x260D0E15),
+    glassTintColor: Color(0xFF262C3E), // #262C3E
+    glassOpacityStart: 0.65,
+    glassOpacityEnd: 0.55,
+    blurSigmaX: 14.0,
+    blurSigmaY: 14.0,
+    borderColor: Color(0x595B5A66), // #5B5A66 al 35%
     borderWidth: 1.2,
-    textPrimary: AppTheme.ivory,
-    textSecondary: AppTheme.mint,
-    accentButton: AppTheme.emerald,
-    accentHighlight: AppTheme.emeraldGlow,
-    fallbackColors: [
-      AppTheme.velvetBlack,
-      AppTheme.velvetSurface,
-      AppTheme.deepEmerald,
-      AppTheme.deepEmeraldBright,
-    ],
+    textPrimary: Color(0xFFD8BCA8), // arena lunar
+    textSecondary: Color(0xFFAE968D),
+    accentButton: Color(0xFFD8BCA8),
+    accentHighlight: Color(0xFF404457),
+    fallbackColors: [Color(0xFF0D0E15), Color(0xFF262C3E)],
   );
 
   static const ScreenTheme dashboardFallback = ScreenTheme(
-    id: 'emerald_velvet_dashboard',
+    id: 'lunar_stillness_dashboard',
     assetPath: 'assets/images/fondo_paisaje.jpg',
-    scrimOverlay: Color(0x1F070A08),
-    glassTintColor: AppTheme.glassSurface,
-    glassOpacityStart: 0.68,
-    glassOpacityEnd: 0.62,
-    blurSigmaX: 16.0,
-    blurSigmaY: 16.0,
-    borderColor: AppTheme.glassBorder,
+    scrimOverlay: Color(0x1F0D0E15),
+    glassTintColor: Color(0xFF262C3E),
+    glassOpacityStart: 0.65,
+    glassOpacityEnd: 0.55,
+    blurSigmaX: 14.0,
+    blurSigmaY: 14.0,
+    borderColor: Color(0x595B5A66),
     borderWidth: 1.2,
-    textPrimary: AppTheme.ivory,
-    textSecondary: AppTheme.mint,
-    accentButton: AppTheme.emerald,
-    accentHighlight: AppTheme.emeraldGlow,
-    fallbackColors: [
-      AppTheme.velvetBlack,
-      AppTheme.velvetSurface,
-      AppTheme.deepEmerald,
-      AppTheme.deepEmeraldBright,
-    ],
+    textPrimary: Color(0xFFD8BCA8),
+    textSecondary: Color(0xFFAE968D),
+    accentButton: Color(0xFFD8BCA8),
+    accentHighlight: Color(0xFF404457),
+    fallbackColors: [Color(0xFF0D0E15), Color(0xFF262C3E)],
   );
 
   /// Calibración más oscura y contrastada para leer cifras grandes.
   static const ScreenTheme reportsFallback = ScreenTheme(
-    id: 'emerald_velvet_reportes',
+    id: 'lunar_stillness_reportes',
     assetPath: 'assets/images/fondo_paisaje.jpg',
-    scrimOverlay: Color(0x40070A08),
-    glassTintColor: AppTheme.glassSurface,
-    glassOpacityStart: 0.74,
-    glassOpacityEnd: 0.64,
-    blurSigmaX: 16.0,
-    blurSigmaY: 16.0,
-    borderColor: AppTheme.glassBorder,
+    scrimOverlay: Color(0x400D0E15),
+    glassTintColor: Color(0xFF262C3E),
+    glassOpacityStart: 0.70,
+    glassOpacityEnd: 0.60,
+    blurSigmaX: 14.0,
+    blurSigmaY: 14.0,
+    borderColor: Color(0x595B5A66),
     borderWidth: 1.2,
-    textPrimary: AppTheme.ivory,
-    textSecondary: AppTheme.mint,
-    accentButton: AppTheme.emerald,
-    accentHighlight: AppTheme.emeraldGlow,
-    fallbackColors: [
-      AppTheme.velvetBlack,
-      AppTheme.velvetSurface,
-      AppTheme.deepEmerald,
-      AppTheme.deepEmeraldBright,
-    ],
+    textPrimary: Color(0xFFF2ECE4),
+    textSecondary: Color(0xFFAE968D),
+    accentButton: Color(0xFFD8BCA8),
+    accentHighlight: Color(0xFF404457),
+    fallbackColors: [Color(0xFF0D0E15), Color(0xFF262C3E)],
   );
 
   LinearGradient get fallbackGradient => LinearGradient(

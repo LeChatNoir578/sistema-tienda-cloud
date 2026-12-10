@@ -1,27 +1,28 @@
 {
-  "id": "emerald_velvet_login",
+  "id": "lunar_stillness_login",
   "target_screen": "login_screen",
-  "art_style": "atmospheric_gradient",
-  "scene_description": "Acceso Emerald Green & Velvet Black: fondo oscuro con resplandor esmeralda y tarjeta crystal glass de alta legibilidad.",
+  "art_style": "clean_crystal_glass_atmosphere",
+  "scene_description": "Lunar Stillness: negro azulado profundo a azul pizarra con acentos arena lunar, paneles cristal limpios.",
   "color_palette": {
-    "velvet_black": "#070A08",
-    "velvet_surface": "#0D110F",
-    "deep_emerald": "#0A2E1D",
-    "deep_emerald_bright": "#0F4C2E"
+    "velvet_black": "#0D0E15",
+    "slate": "#262C3E",
+    "sand": "#D8BCA8",
+    "silver": "#AE968D"
   },
   "glassmorphism_calibration": {
     "luminance": "low",
-    "background_scrim_overlay": "rgba(7, 10, 8, 0.15)",
-    "glass_tint_color": "#111915",
-    "glass_opacity_start": 0.7,
-    "glass_opacity_end": 0.6,
-    "blur_sigma_x": 16.0,
-    "blur_sigma_y": 16.0,
-    "border_color": "rgba(43, 182, 115, 0.22)",
+    "background_scrim_overlay": "rgba(13, 14, 21, 0.15)",
+    "glass_tint_color": "#262C3E",
+    "glass_opacity_start": 0.65,
+    "glass_opacity_end": 0.55,
+    "blur_sigma_x": 14.0,
+    "blur_sigma_y": 14.0,
+    "border_color": "rgba(91, 90, 102, 0.35)",
     "border_width": 1.2,
-    "text_primary": "#F4F1EA",
-    "text_secondary": "#8FD6B3",
-    "accent_button": "#107C41",
-    "accent_highlight": "#2BB673"
-  }
+    "text_primary": "#D8BCA8",
+    "text_secondary": "#AE968D",
+    "accent_button": "#D8BCA8",
+    "accent_highlight": "#404457"
+  },
+  "asset_path": "assets/images/fondo_login.jpg"
 }

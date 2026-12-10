@@ -5,10 +5,9 @@ import 'glass_container.dart';
 
 /// Botón principal/secundario con estética Crystal Glass.
 ///
-/// - `primary`: verde esmeralda vibrante con texto blanco (confirmar/guardar).
-/// - `tint` + `filled`: botón sólido del color indicado (ej. terracota para
-///   restar o eliminar).
-/// - sin nada: botón de cristal neutro con borde esmeralda sutil.
+/// - `primary`: arena lunar `#D8BCA8` con texto `#0D0E15` (confirmar/guardar).
+/// - `tint` + `filled`: botón sólido del color indicado (restar/eliminar).
+/// - sin nada: secundario `#404457` con texto arena y borde `#7D7477`.
 class GlassButton extends StatelessWidget {
   const GlassButton({
     super.key,
@@ -38,9 +37,11 @@ class GlassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final solid = filled && tint != null;
-    final base =
-        tint ?? (primary ? AppTheme.emeraldGlow : AppTheme.glassBorder);
-    final textColor = primary || solid ? Colors.white : AppTheme.ivory;
+    final base = tint ?? (primary ? AppTheme.sand : AppTheme.borderMuted);
+    // Principal: arena `#D8BCA8` + texto `#0D0E15`. Secundario `#404457` +
+    // arena. Restar/Eliminar (tint): `#92827F`/`#7D7477` + arena sutil.
+    const textColor = AppTheme.sand;
+    final Color textColorResolved = primary ? AppTheme.velvetBlack : textColor;
     final disabled = onPressed == null || loading;
 
     final Gradient gradient;
@@ -54,7 +55,7 @@ class GlassButton extends StatelessWidget {
       gradient = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [AppTheme.emerald, AppTheme.emeraldGlow],
+        colors: [AppTheme.sand, AppTheme.sand],
       );
     } else if (tint != null) {
       gradient = LinearGradient(
@@ -67,8 +68,8 @@ class GlassButton extends StatelessWidget {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          AppTheme.glassSurface.withValues(alpha: 0.85),
-          AppTheme.glassSurface.withValues(alpha: 0.60),
+          AppTheme.slateSecondary.withValues(alpha: 0.92),
+          AppTheme.slateSecondary.withValues(alpha: 0.78),
         ],
       );
     }
@@ -94,11 +95,11 @@ class GlassButton extends StatelessWidget {
                 height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: textColor,
+                  color: textColorResolved,
                 ),
               )
             else if (icon != null)
-              Icon(icon, size: fontSize + 5, color: textColor),
+              Icon(icon, size: fontSize + 5, color: textColorResolved),
             if (loading || icon != null) const SizedBox(width: 10),
             Flexible(
               child: Text(
@@ -106,7 +107,7 @@ class GlassButton extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: textColor,
+                  color: textColorResolved,
                   fontSize: fontSize,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.2,

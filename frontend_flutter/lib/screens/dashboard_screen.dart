@@ -17,6 +17,7 @@ import '../theme/app_theme.dart';
 import '../utils/categorias.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
+import '../widgets/category_dropdown.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
@@ -52,6 +53,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _saliendo = false;
   bool _soloPendientes = false;
   String? _categoriaFiltro;
+  int _pendientesCount = 0;
   String? _error;
   late String _tienda;
   ScreenTheme _theme = ScreenTheme.dashboardFallback;
@@ -111,8 +113,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted || requestId != _requestId) {
         return;
       }
+      // Conteo discreto de productos pendientes de precio.
+      var pendientes = 0;
+      if (_soloPendientes || _categoriaFiltro != null || termino.isNotEmpty) {
+        try {
+          pendientes = (await _api.getProductos(soloPendientes: true)).length;
+        } catch (_) {
+          pendientes = 0;
+        }
+      } else {
+        pendientes = productos.where((item) => item.faltaPrecio).length;
+      }
+      if (!mounted || requestId != _requestId) {
+        return;
+      }
       setState(() {
         _productos = productos;
+        _pendientesCount = pendientes;
         _cargando = false;
         _buscando = false;
         _error = null;
@@ -280,20 +297,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (_soloPendientes && !actualizado.faltaPrecio) {
       await _cargar(q: _searchController.text);
     }
-  }
-
-  /// Activa o desactiva el filtro de productos pendientes de precio.
-  void _alternarPendientes() {
-    setState(() => _soloPendientes = !_soloPendientes);
-    _cargar(q: _searchController.text);
-  }
-
-  /// Filtra por categoría; vuelve a `Todas` si se toca la activa.
-  void _alternarCategoria(String categoria) {
-    setState(() {
-      _categoriaFiltro = _categoriaFiltro == categoria ? null : categoria;
-    });
-    _cargar(q: _searchController.text);
   }
 
   /// Consulta rápida de precio con el escáner del buscador.
@@ -464,47 +467,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
           fallbackGradient: _theme.fallbackGradient,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final desktop = constraints.maxWidth >= 1000;
+              final desktop = constraints.maxWidth >= 900;
               final short = constraints.maxHeight < 560;
-              return Padding(
+              final horizontalPadding = desktop ? 24.0 : 14.0;
+
+              // ---------------- Desktop: paneles fijos con scroll interno ----
+              if (desktop) {
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    14,
+                    horizontalPadding,
+                    20,
+                  ),
+                  child: Column(
+                    children: [
+                      _buildTopBar(),
+                      const SizedBox(height: 18),
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              width: 302,
+                              child: _buildActionPanel(dense: short),
+                            ),
+                            const SizedBox(width: 18),
+                            Expanded(child: _buildProductsPanel(dense: short)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              // ---------------- Móvil: scroll unificado de toda la página ----
+              return SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
-                  desktop ? 24 : 14,
+                  horizontalPadding,
                   14,
-                  desktop ? 24 : 14,
-                  desktop ? 20 : 14,
+                  horizontalPadding,
+                  32, // padding inferior para no recortar nada
                 ),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildTopBar(),
-                    SizedBox(height: desktop ? 18 : 12),
-                    Expanded(
-                      child: desktop
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(
-                                  width: 302,
-                                  child: _buildActionPanel(dense: short),
-                                ),
-                                const SizedBox(width: 18),
-                                Expanded(
-                                  child: _buildProductsPanel(dense: short),
-                                ),
-                              ],
-                            )
-                          : Column(
-                              children: [
-                                _buildActionPanel(
-                                  horizontal: true,
-                                  dense: short,
-                                ),
-                                const SizedBox(height: 12),
-                                Expanded(
-                                  child: _buildProductsPanel(dense: short),
-                                ),
-                              ],
-                            ),
-                    ),
+                    const SizedBox(height: 12),
+                    _buildActionPanel(horizontal: true, dense: short),
+                    const SizedBox(height: 12),
+                    _buildProductsPanel(dense: short, scrollWithPage: true),
                   ],
                 ),
               );
@@ -845,7 +859,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildProductsPanel({bool dense = false}) {
+  Widget _buildProductsPanel({
+    bool dense = false,
+    bool scrollWithPage = false,
+  }) {
     return GlassContainer(
       padding: EdgeInsets.all(dense ? 12 : 16),
       borderRadius: 20,
@@ -902,41 +919,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 10),
           ],
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _FiltroChip(
-                label: 'Todas',
-                icon: Icons.apps_rounded,
-                selected: _categoriaFiltro == null && !_soloPendientes,
-                color: AppTheme.emeraldGlow,
-                onTap: () {
-                  setState(() {
-                    _categoriaFiltro = null;
-                    _soloPendientes = false;
-                  });
-                  _cargar(q: _searchController.text);
-                },
+          CategoryDropdown(
+            value: _soloPendientes
+                ? '__pendientes__'
+                : (_categoriaFiltro ?? '__todas__'),
+            hint: 'Todas las categorías',
+            icon: Icons.filter_list_rounded,
+            options: [
+              const CategoryOption(
+                value: '__todas__',
+                label: 'Todas las categorías',
               ),
-              _FiltroChip(
+              CategoryOption(
+                value: '__pendientes__',
                 label: 'Pendientes de precio',
-                icon: Icons.warning_amber_rounded,
-                selected: _soloPendientes,
-                color: AppTheme.amber,
-                onTap: _alternarPendientes,
+                badge: _pendientesCount > 0,
               ),
               for (final categoria in kCategoriasTienda)
-                _FiltroChip(
-                  label: categoria,
-                  icon: Icons.label_outline_rounded,
-                  selected: _categoriaFiltro == categoria,
-                  color: AppTheme.mint,
-                  onTap: () => _alternarCategoria(categoria),
-                ),
+                CategoryOption(value: categoria, label: categoria),
             ],
+            onChanged: (v) {
+              setState(() {
+                if (v == '__todas__') {
+                  _categoriaFiltro = null;
+                  _soloPendientes = false;
+                } else if (v == '__pendientes__') {
+                  _categoriaFiltro = null;
+                  _soloPendientes = true;
+                } else {
+                  _categoriaFiltro = v;
+                  _soloPendientes = false;
+                }
+              });
+              _cargar(q: _searchController.text);
+            },
           ),
+          SizedBox(height: dense ? 6 : 10),
           SizedBox(height: dense ? 6 : 10),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -979,19 +997,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           SizedBox(height: dense ? 6 : 8),
-          Expanded(child: _buildProductos()),
+          if (scrollWithPage)
+            _buildProductos(scrollWithPage: true)
+          else
+            Expanded(child: _buildProductos()),
         ],
       ),
     );
   }
 
-  Widget _buildProductos() {
+  Widget _buildProductos({bool scrollWithPage = false}) {
     if (_cargando && _productos.isEmpty) {
-      return const GlassLoading(message: 'Cargando inventario...');
+      return scrollWithPage
+          ? const SizedBox(
+              height: 240,
+              child: GlassLoading(message: 'Cargando inventario...'),
+            )
+          : const GlassLoading(message: 'Cargando inventario...');
     }
 
     if (_error != null && _productos.isEmpty) {
-      return GlassEmptyState(
+      final estado = GlassEmptyState(
         icon: Icons.cloud_off_rounded,
         title: 'No se pudo conectar',
         message: _error!,
@@ -1004,11 +1030,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ),
       );
+      return scrollWithPage ? SizedBox(height: 300, child: estado) : estado;
     }
 
     if (_productos.isEmpty) {
       final buscando = _searchController.text.trim().isNotEmpty;
-      return GlassEmptyState(
+      final estado = GlassEmptyState(
         icon: buscando ? Icons.search_off_rounded : Icons.inventory_2_outlined,
         title: buscando ? 'Sin resultados' : 'Inventario vacío',
         message: buscando
@@ -1034,93 +1061,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
       );
+      return scrollWithPage ? SizedBox(height: 300, child: estado) : estado;
     }
 
+    final grilla = GridView.builder(
+      shrinkWrap: scrollWithPage,
+      physics: scrollWithPage
+          ? const NeverScrollableScrollPhysics()
+          : const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(top: 2, bottom: 4, right: 2),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 340,
+        mainAxisExtent: 304,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+      ),
+      itemCount: _productos.length,
+      itemBuilder: (context, index) {
+        final producto = _productos[index];
+        final ajustando = _ajustando.contains(producto.id);
+        return ProductCard(
+          key: ValueKey(producto.id),
+          producto: producto,
+          ajustando: ajustando,
+          onMenos: ajustando || producto.sinStock
+              ? null
+              : () => _ajustar(producto, -1),
+          onMas: ajustando ? null : () => _ajustar(producto, 1),
+          onEditar: () => _editar(producto),
+        );
+      },
+    );
+
+    if (scrollWithPage) {
+      return grilla;
+    }
     return RefreshIndicator(
       onRefresh: _refrescar,
       color: AppTheme.accent,
       backgroundColor: AppTheme.deepSurface,
-      child: GridView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 2, bottom: 4, right: 2),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 340,
-          mainAxisExtent: 304,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-        ),
-        itemCount: _productos.length,
-        itemBuilder: (context, index) {
-          final producto = _productos[index];
-          final ajustando = _ajustando.contains(producto.id);
-          return ProductCard(
-            key: ValueKey(producto.id),
-            producto: producto,
-            ajustando: ajustando,
-            onMenos: ajustando || producto.sinStock
-                ? null
-                : () => _ajustar(producto, -1),
-            onMas: ajustando ? null : () => _ajustar(producto, 1),
-            onEditar: () => _editar(producto),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Chip de filtro con estado seleccionado (ej. "Pendientes de precio").
-class _FiltroChip extends StatelessWidget {
-  const _FiltroChip({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.color,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected
-                ? color.withValues(alpha: 0.24)
-                : AppTheme.velvetSurface.withValues(alpha: 0.70),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: color.withValues(alpha: selected ? 0.95 : 0.34),
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 17, color: color),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? color : AppTheme.ivory,
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: grilla,
     );
   }
 }
