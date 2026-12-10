@@ -541,10 +541,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const GlassIcon(
-                icon: Icons.storefront_rounded,
+                icon: Icons.nightlight_round, // luna creciente
                 size: 46,
                 iconSize: 22,
-                color: AppTheme.accent,
+                color: AppTheme.sand, // arena lunar #D8BCA8
               ),
               const SizedBox(width: 12),
               Flexible(

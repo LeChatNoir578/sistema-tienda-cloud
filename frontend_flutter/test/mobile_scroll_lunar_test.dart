@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
+import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
@@ -136,5 +137,21 @@ void main() {
     expect(AppTheme.silverMuted, const Color(0xFF92827F));
     expect(AppTheme.roseMuted, const Color(0xFFAE968D));
     expect(AppTheme.borderMuted, const Color(0xFF7D7477));
+  });
+
+  testWidgets('Moon icon replaces storefront in dashboard + login headers',
+      (tester) async {
+    await _pump(tester, const DashboardScreen());
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byIcon(Icons.nightlight_round), findsWidgets);
+    expect(find.byIcon(Icons.storefront_rounded), findsNothing);
+  });
+
+  testWidgets('Moon icon replaces Flutter/storefront logo in login header',
+      (tester) async {
+    await _pump(tester, const LoginScreen());
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byIcon(Icons.nightlight_round), findsWidgets);
+    expect(find.byIcon(Icons.storefront_rounded), findsNothing);
   });
 }

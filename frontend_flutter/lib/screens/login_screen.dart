@@ -226,10 +226,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             children: [
                               Center(
                                 child: GlassIcon(
-                                  icon: Icons.storefront_rounded,
+                                  icon: Icons.nightlight_round, // luna
                                   size: 68,
                                   iconSize: 31,
-                                  color: _theme.accentButton,
+                                  color: AppTheme.sand, // #D8BCA8
                                 ),
                               ),
                               const SizedBox(height: 16),
@@ -421,7 +421,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Sistema de Tienda Cloud · v1.4.1',
+                        'Sistema de Tienda Cloud · v1.4.2',
                         style: TextStyle(
                           fontSize: 10.5,
                           letterSpacing: 0.4,
