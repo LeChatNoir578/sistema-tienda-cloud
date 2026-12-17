@@ -38,6 +38,16 @@ class Cuenta {
   final List<CuentaItem> _items = <CuentaItem>[];
   final List<Deduccion> _deducciones = <Deduccion>[];
 
+  /// Cómo se capturaron los renglones: search, scanner o mixed.
+  final Set<String> _metodos = <String>{};
+
+  /// 'search' | 'scanner' | 'mixed' | null si la cuenta está vacía.
+  String? get entryMethod {
+    if (_metodos.isEmpty) return null;
+    if (_metodos.length == 1) return _metodos.first;
+    return 'mixed';
+  }
+
   List<CuentaItem> get items => List<CuentaItem>.unmodifiable(_items);
 
   List<Deduccion> get deducciones => List<Deduccion>.unmodifiable(_deducciones);
@@ -76,7 +86,11 @@ class Cuenta {
   ///
   /// Devuelve `false` si el producto no tiene stock suficiente para sumar la
   /// cantidad solicitada.
-  bool agregar(Producto producto, {int cantidad = 1}) {
+  bool agregar(
+    Producto producto, {
+    int cantidad = 1,
+    String metodo = 'scanner',
+  }) {
     if (cantidad <= 0) {
       return false;
     }
@@ -85,6 +99,7 @@ class Cuenta {
     if (actual + cantidad > producto.cantidad) {
       return false;
     }
+    _metodos.add(metodo);
     if (item == null) {
       _items.add(CuentaItem(producto: producto, cantidad: cantidad));
     } else {
@@ -104,6 +119,7 @@ class Cuenta {
     required double monto,
     double? pesoKg,
   }) {
+    _metodos.add('search');
     final limpio = monto < 0 ? 0.0 : monto;
     final synthetic = Producto(
       id: 'libre-${_items.length}-${nombre.hashCode}',
@@ -155,6 +171,7 @@ class Cuenta {
   void limpiar() {
     _items.clear();
     _deducciones.clear();
+    _metodos.clear();
   }
 
   /// Actualiza precio y existencias con la versión más reciente del producto.

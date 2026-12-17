@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Dict, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 Especificaciones = Union[str, Dict[str, str]]
 
@@ -292,6 +292,10 @@ class FacturaItem(BaseModel):
     cantidad: int = Field(ge=1, le=10_000_000)
     precio_unitario: float = Field(ge=0, le=100_000_000)
 
+    codigo_barras: Optional[str] = Field(
+        default=None, alias="barcode", max_length=80
+    )
+
     # Producto libre / a granel: no se descuenta inventario ni se exige código.
     is_free_item: bool = Field(
         default=False,
@@ -344,6 +348,11 @@ class VentaCobroRequest(BaseModel):
     monto_recibido: Optional[float] = Field(
         default=None, ge=0, le=100_000_000
     )
+    # Cómo se capturó la venta: búsqueda, escáner o combinación.
+    entry_method: Literal["search", "scanner", "mixed"] = Field(
+        default="scanner",
+        validation_alias=AliasChoices("entry_method", "entryMethod"),
+    )
 
 
 class VentaItemOut(FacturaItem):
@@ -365,6 +374,7 @@ class VentaOut(BaseModel):
     mes_str: str
     unidades: int
     usuario_id: Optional[str] = None
+    entry_method: str = "scanner"
 
 
 class ResumenPeriodoOut(BaseModel):

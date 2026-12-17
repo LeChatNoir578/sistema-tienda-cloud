@@ -20,6 +20,7 @@ import '../widgets/scanner_view.dart';
 import 'add_product_dialog.dart';
 import 'deduction_dialog.dart';
 import 'free_item_dialog.dart';
+import 'search_add_panel.dart';
 
 /// Resultado de la ventana de cobro.
 class CheckoutResult {
@@ -85,6 +86,9 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   bool _inventarioCambiado = false;
   bool _flash = false;
   bool _scannerError = false;
+
+  /// Método de captura activo: 'search' o 'scanner'.
+  String _metodo = 'scanner';
 
   /// Último código leído por la cámara (para el badge de estado).
   String? _ultimoCodigo;
@@ -538,6 +542,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 )
               : FacturaItem(
                   productoId: item.producto.id,
+                  codigoBarras: item.producto.codigoBarras,
                   nombre: item.producto.nombre,
                   cantidad: item.cantidad,
                   precioUnitario: item.producto.precioVenta,
@@ -550,6 +555,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         items,
         montoRecibido: recibido,
         deducciones: _cuenta.deducciones,
+        entryMethod: _cuenta.entryMethod,
       );
       if (!mounted) {
         return;
@@ -752,15 +758,33 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     return LayoutBuilder(
       builder: (context, constraints) {
         final ancho = constraints.maxWidth >= 720;
-        final altoScanner = ancho ? 320.0 : 200.0;
+        final altoScanner = ancho ? 300.0 : 200.0;
 
-        final escaner = _buildEscaner(alto: altoScanner);
+        final metodo = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MethodSelector(
+              selected: _metodo,
+              onChanged: (m) => setState(() => _metodo = m),
+            ),
+            const SizedBox(height: 10),
+            if (_metodo == 'search')
+              SearchAddPanel(
+                api: widget.api,
+                cuenta: _cuenta,
+                onCuentaCambiada: () => setState(() {}),
+              )
+            else
+              _buildEscaner(alto: altoScanner),
+          ],
+        );
 
         if (ancho) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 320, child: escaner),
+              SizedBox(width: 360, child: SingleChildScrollView(child: metodo)),
               const SizedBox(width: 14),
               Expanded(child: _buildCuenta()),
             ],
@@ -773,7 +797,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              escaner,
+              metodo,
               const SizedBox(height: 10),
               _buildCuenta(compact: true),
             ],
@@ -1075,8 +1099,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           const SizedBox(height: 12),
           GlassButton(
             label: _cuenta.vacia
-                ? 'Cobrar'
-                : 'Cobrar ${formatMoney(_cuenta.total)}',
+                ? 'Finalizar / Cobrar Venta'
+                : 'Finalizar / Cobrar ${formatMoney(_cuenta.total)}',
             icon: Icons.payments_rounded,
             primary: true,
             loading: _cobrando,

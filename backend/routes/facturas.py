@@ -68,5 +68,6 @@ async def crear_factura(
         usuario_id=str(usuario["_id"]),
         tienda_id=tienda_id,
         deductions=payload.deductions,
+        entry_method="scanner",
     )
     return FacturaOut(**doc_to_api(documento))

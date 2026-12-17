@@ -176,11 +176,13 @@ class FacturaItem {
     required this.cantidad,
     required this.precioUnitario,
     this.productoId,
+    this.codigoBarras,
     this.isFreeItem = false,
     this.pesoKg,
   });
 
   final String? productoId;
+  final String? codigoBarras;
   final String nombre;
   final int cantidad;
   final double precioUnitario;
@@ -209,6 +211,8 @@ class FacturaItem {
       'nombre': nombre,
       'cantidad': cantidad,
       'precio_unitario': precioUnitario,
+      if (codigoBarras != null && codigoBarras!.isNotEmpty)
+        'barcode': codigoBarras,
       'is_free_item': isFreeItem,
       if (pesoKg != null) 'peso_kg': pesoKg,
     };

@@ -275,6 +275,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Agrega un producto del inventario a la cuenta de cobro actual.
+  void _agregarACuenta(Producto producto) {
+    if (producto.faltaPrecio) {
+      _snack('${producto.nombre} no tiene precio. Edítalo primero.');
+      return;
+    }
+    final ok = _cuenta.agregar(producto, metodo: 'search');
+    if (!ok) {
+      _snack(
+        'Sin más existencias de ${producto.nombre} '
+        '(stock ${producto.cantidad}).',
+      );
+      return;
+    }
+    setState(() {});
+    _snack(
+      '${producto.nombre} agregado a la cuenta · '
+      '${formatMoney(_cuenta.total)} en total.',
+      actionLabel: 'Cobrar',
+      onAction: _abrirCobrar,
+    );
+  }
+
   /// Edición completa de un producto desde el inventario.
   Future<void> _editar(Producto producto) async {
     final actualizado = await EditProductDialog.show(
@@ -1089,6 +1112,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               : () => _ajustar(producto, -1),
           onMas: ajustando ? null : () => _ajustar(producto, 1),
           onEditar: () => _editar(producto),
+          onAgregar: () => _agregarACuenta(producto),
         );
       },
     );

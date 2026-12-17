@@ -457,11 +457,14 @@ class ApiService {
     List<FacturaItem> items, {
     double? montoRecibido,
     List<Deduccion> deducciones = const <Deduccion>[],
+    String? entryMethod,
   }) async {
     final body = <String, dynamic>{
       'items': items.map((item) => item.toJson()).toList(),
       if (deducciones.isNotEmpty)
         'deductions': deducciones.map((resta) => resta.toJson()).toList(),
+      if (entryMethod != null && entryMethod.isNotEmpty)
+        'entry_method': entryMethod,
     };
     if (montoRecibido != null) {
       body['monto_recibido'] = montoRecibido;

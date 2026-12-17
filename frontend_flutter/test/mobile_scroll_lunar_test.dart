@@ -1,9 +1,18 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
+import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
+import 'package:sistema_tienda_cloud/models/cuenta.dart';
+import 'package:sistema_tienda_cloud/services/api_service.dart';
+import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
@@ -139,19 +148,110 @@ void main() {
     expect(AppTheme.borderMuted, const Color(0xFF7D7477));
   });
 
-  testWidgets('Moon icon replaces storefront in dashboard + login headers',
-      (tester) async {
+  testWidgets('Moon icon replaces storefront in dashboard + login headers', (
+    tester,
+  ) async {
     await _pump(tester, const DashboardScreen());
     await tester.pump(const Duration(seconds: 1));
     expect(find.byIcon(Icons.nightlight_round), findsWidgets);
     expect(find.byIcon(Icons.storefront_rounded), findsNothing);
   });
 
-  testWidgets('Moon icon replaces Flutter/storefront logo in login header',
-      (tester) async {
+  testWidgets('Moon icon replaces Flutter/storefront logo in login header', (
+    tester,
+  ) async {
     await _pump(tester, const LoginScreen());
     await tester.pump(const Duration(seconds: 1));
     expect(find.byIcon(Icons.nightlight_round), findsWidgets);
     expect(find.byIcon(Icons.storefront_rounded), findsNothing);
+  });
+
+  testWidgets('SearchAddPanel adds searched product to the shared cart', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/productos')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': '64b00000000000000000001',
+              'nombre': 'Refresco Lunar',
+              'codigo_barras': '7501055300011',
+              'cantidad': 9,
+              'precio_venta': 18.5,
+              'categoria': 'Coca-Cola',
+              'especificaciones': '600 ml',
+              'needs_completion': false,
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    final api = ApiService(client: client);
+    final cuenta = Cuenta();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: SearchAddPanel(
+                api: api,
+                cuenta: cuenta,
+                onCuentaCambiada: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Pumps acotados: el indicador de carga anima indefinidamente y
+    // `pumpAndSettle` nunca terminaría.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Refresco Lunar'), findsOneWidget);
+    expect(find.text('Coca-Cola'), findsOneWidget);
+    expect(find.text('Stock 9'), findsOneWidget);
+
+    await tester.tap(find.text('+ Agregar al carrito'));
+    await tester.pump();
+
+    expect(cuenta.renglones, 1);
+    expect(cuenta.unidades, 1);
+    expect(cuenta.total, 18.5);
+    expect(cuenta.entryMethod, 'search');
+  });
+
+  testWidgets('MethodSelector toggles between search and scanner', (
+    tester,
+  ) async {
+    var selected = 'scanner';
+    await _pump(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) => MethodSelector(
+          selected: selected,
+          onChanged: (v) => setState(() => selected = v),
+        ),
+      ),
+    );
+    expect(selected, 'scanner');
+    await tester.tap(find.text('Buscar y agregar'));
+    await tester.pump();
+    expect(selected, 'search');
+    await tester.tap(find.text('Escanear código'));
+    await tester.pump();
+    expect(selected, 'scanner');
   });
 }

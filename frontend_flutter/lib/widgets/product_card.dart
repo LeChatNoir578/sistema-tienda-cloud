@@ -15,6 +15,7 @@ class ProductCard extends StatelessWidget {
     required this.onMenos,
     required this.onMas,
     this.onEditar,
+    this.onAgregar,
   });
 
   final Producto producto;
@@ -22,6 +23,9 @@ class ProductCard extends StatelessWidget {
   final VoidCallback? onMenos;
   final VoidCallback? onMas;
   final VoidCallback? onEditar;
+
+  /// Agrega el producto a la cuenta de cobro actual.
+  final VoidCallback? onAgregar;
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +56,17 @@ class ProductCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              if (onAgregar != null) ...[
+                GlassIconButton(
+                  icon: Icons.add_shopping_cart_rounded,
+                  size: 36,
+                  iconSize: 17,
+                  color: AppTheme.sand,
+                  tooltip: 'Agregar a la cuenta',
+                  onPressed: ajustando ? null : onAgregar,
+                ),
+                const SizedBox(width: 6),
+              ],
               if (onEditar != null) ...[
                 GlassIconButton(
                   icon: Icons.edit_rounded,

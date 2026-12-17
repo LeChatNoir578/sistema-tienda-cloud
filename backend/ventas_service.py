@@ -42,6 +42,7 @@ def _items_para_guardar(items: list[FacturaItem]) -> list[dict[str, Any]]:
         resultado.append(
             {
                 "producto_id": item.producto_id,
+                "codigo_barras": item.codigo_barras,
                 "nombre": item.nombre,
                 "cantidad": item.cantidad,
                 "precio_unitario": precio,
@@ -61,6 +62,7 @@ async def registrar_cobro(
     tienda_id: str,
     monto_recibido: Optional[float] = None,
     deductions: Optional[list[Deduccion]] = None,
+    entry_method: str = "scanner",
 ) -> dict[str, Any]:
     """Descuenta stock y guarda la cuenta completa en ``ventas_cuentas``.
 
@@ -158,6 +160,7 @@ async def registrar_cobro(
             "mes_str": etiquetas["mes_str"],
             "unidades": sum(item["cantidad"] for item in items_guardar),
             "usuario_id": usuario_id,
+            "entry_method": entry_method,
         }
         resultado = await db.ventas_cuentas.insert_one(documento)
         documento["_id"] = resultado.inserted_id
