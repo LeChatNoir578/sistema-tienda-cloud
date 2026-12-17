@@ -11,6 +11,7 @@ import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import 'cantidad_dialog.dart';
 import '../widgets/landscape_background.dart';
 
 /// Búsqueda rápida dentro del Cobro: escribe el nombre, código o
@@ -133,15 +134,46 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
     setState(() => _cantidad[producto.id] = nuevo);
   }
 
-  void _escribirCantidad(Producto producto, String valor) {
-    final parsed = int.tryParse(valor.trim());
-    if (parsed == null) {
+  /// Abre el diálogo numérico y agrega de inmediato esa cantidad.
+  Future<void> _abrirCantidad(Producto producto) async {
+    if (producto.sinStock || producto.faltaPrecio) {
+      _snack(
+        producto.sinStock
+            ? '${producto.nombre} no tiene existencias.'
+            : '${producto.nombre} no tiene precio. Edítalo en el inventario.',
+      );
       return;
     }
-    final nuevo = producto.cantidad > 0
-        ? parsed.clamp(1, producto.cantidad)
-        : parsed.clamp(1, 9999);
-    setState(() => _cantidad[producto.id] = nuevo);
+    final cantidad = await CantidadDialog.show(
+      context,
+      nombre: producto.nombre,
+      precio: producto.precioVenta,
+      inicial: _cantidadDe(producto),
+      max: producto.cantidad,
+      mensajeMax: 'Solo hay ${producto.cantidad} disponibles.',
+    );
+    if (!mounted || cantidad == null) {
+      return;
+    }
+    final ok = widget.cuenta.agregar(
+      producto,
+      cantidad: cantidad,
+      metodo: 'search',
+    );
+    if (!ok) {
+      _snack(
+        'Sin más existencias de ${producto.nombre} '
+        '(stock ${producto.cantidad}).',
+      );
+      return;
+    }
+    setState(() => _cantidad[producto.id] = 1);
+    widget.onCuentaCambiada();
+    unawaited(HapticFeedback.selectionClick());
+    _snack(
+      'Se agregaron $cantidad × ${producto.nombre} '
+      '(${formatMoney(cantidad * producto.precioVenta)})',
+    );
   }
 
   void _agregar(Producto producto) {
@@ -287,7 +319,7 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
                   cantidad: _cantidadDe(_resultados[index]),
                   onMenos: () => _ajustarCantidad(_resultados[index], -1),
                   onMas: () => _ajustarCantidad(_resultados[index], 1),
-                  onCantidad: (v) => _escribirCantidad(_resultados[index], v),
+                  onCantidad: () => _abrirCantidad(_resultados[index]),
                   onAgregar: () => _agregar(_resultados[index]),
                 ),
               ),
@@ -312,7 +344,7 @@ class _ResultadoCard extends StatelessWidget {
   final int cantidad;
   final VoidCallback onMenos;
   final VoidCallback onMas;
-  final ValueChanged<String> onCantidad;
+  final VoidCallback onCantidad;
   final VoidCallback onAgregar;
 
   @override
@@ -403,31 +435,39 @@ class _ResultadoCard extends StatelessWidget {
                 onPressed: cantidad <= 1 ? null : onMenos,
               ),
               const SizedBox(width: 6),
-              Container(
-                width: 58,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppTheme.velvetSurface.withValues(alpha: 0.72),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.glassBorder),
-                ),
-                child: TextFormField(
-                  initialValue: '$cantidad',
-                  key: ValueKey('${producto.id}-$cantidad'),
-                  textAlign: TextAlign.center,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onFieldSubmitted: onCantidad,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.ivory,
-                  ),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
+                  onTap: onCantidad,
+                  child: Container(
+                    width: 62,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC262C3E),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF5B5A66)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          '$cantidad',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ivory,
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        const Icon(
+                          Icons.edit_rounded,
+                          size: 12,
+                          color: AppTheme.sand,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -159,6 +159,21 @@ class Cuenta {
     return true;
   }
 
+  /// Fija la cantidad de un renglón (respeta existencias); 0 lo elimina.
+  void fijarCantidad(CuentaItem item, int cantidad) {
+    if (item.isFreeItem) {
+      return;
+    }
+    if (cantidad <= 0) {
+      _items.remove(item);
+      _touch();
+      return;
+    }
+    final max = item.disponible;
+    item.cantidad = max > 0 ? cantidad.clamp(1, max) : 1;
+    _touch();
+  }
+
   /// Resta una unidad; elimina el renglón cuando llega a cero o si es libre.
   void restar(CuentaItem item) {
     if (item.isFreeItem) {

@@ -429,11 +429,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     if (agregado) {
       final previas = _cuenta.cantidadDe(producto.id);
-      final ok = _cuenta.agregar(producto);
+      final cantidad = result.cantidad < 1 ? 1 : result.cantidad;
+      final ok = _cuenta.agregar(producto, cantidad: cantidad);
       setState(() {});
       if (ok) {
         _snack(
-          '${producto.nombre} agregado a la cuenta · '
+          '$cantidad × ${producto.nombre} agregado a la cuenta · '
           '${formatMoney(_cuenta.total)} en total.',
           actionLabel: 'Cobrar',
           onAction: _abrirCobrar,

@@ -18,6 +18,7 @@ import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/scanner_view.dart';
 import 'add_product_dialog.dart';
+import 'cantidad_dialog.dart';
 import 'deduction_dialog.dart';
 import 'free_item_dialog.dart';
 import 'search_add_panel.dart';
@@ -415,6 +416,31 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         _aviso = '$nombre: ${item.cantidad} en la cuenta.';
       }
       _tono = _Tono.info;
+    });
+  }
+
+  /// Abre el diálogo numérico para fijar la cantidad de un renglón.
+  Future<void> _abrirCantidadRenglon(CuentaItem item) async {
+    if (item.isFreeItem || _cobrando) {
+      return;
+    }
+    final cantidad = await CantidadDialog.show(
+      context,
+      nombre: item.producto.nombre,
+      precio: item.producto.precioVenta,
+      inicial: item.cantidad,
+      max: item.disponible,
+      mensajeMax: 'Solo hay ${item.disponible} en stock.',
+      theme: widget.theme,
+    );
+    if (!mounted || cantidad == null) {
+      return;
+    }
+    setState(() {
+      _error = null;
+      _cuenta.fijarCantidad(item, cantidad);
+      _aviso = '${item.producto.nombre}: ${item.cantidad} en la cuenta.';
+      _tono = _Tono.ok;
     });
   }
 
@@ -1361,15 +1387,31 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 tooltip: 'Quitar una unidad',
                 onPressed: _cobrando ? null : () => _restar(item),
               ),
-              SizedBox(
-                width: 34,
-                child: Text(
-                  '${item.cantidad}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.ivory,
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: item.isFreeItem
+                      ? null
+                      : () => _abrirCantidadRenglon(item),
+                  child: Container(
+                    width: 44,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC262C3E),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF5B5A66)),
+                    ),
+                    child: Text(
+                      '${item.cantidad}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
                   ),
                 ),
               ),

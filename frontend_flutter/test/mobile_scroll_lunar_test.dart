@@ -10,6 +10,7 @@ import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
+import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
@@ -564,5 +565,136 @@ void main() {
     expect(find.text('Movido a Dulces'), findsOneWidget);
     // Ya no pertenece a la vista filtrada por General / Otros.
     expect(find.text('Paleta'), findsNothing);
+  });
+
+  testWidgets('CantidadDialog: atajos, subtotal en vivo y aplicar', (
+    tester,
+  ) async {
+    int? aplicada;
+    await _pump(
+      tester,
+      Builder(
+        builder: (context) => Center(
+          child: ElevatedButton(
+            onPressed: () async {
+              aplicada = await CantidadDialog.show(
+                context,
+                nombre: 'Chicles',
+                precio: 2,
+                inicial: 1,
+                max: 100,
+              );
+            },
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Valor inicial ya seleccionado y subtotal en vivo.
+    expect(find.text('1'), findsWidgets);
+    expect(find.text('= \$2.00'), findsOneWidget);
+
+    await tester.tap(find.text('+24'));
+    await tester.pump();
+    expect(find.text('24'), findsWidgets);
+    expect(find.text('= \$48.00'), findsOneWidget);
+    expect(find.text('24 × \$2.00'), findsOneWidget);
+
+    await tester.tap(find.text('Aplicar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(aplicada, 24);
+  });
+
+  testWidgets('SearchAddPanel: cantidad manual agrega varias unidades', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/productos')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': '64b00000000000000000001',
+              'nombre': 'Chicles',
+              'codigo_barras': '7501000000001',
+              'cantidad': 60,
+              'precio_venta': 2,
+              'categoria': 'Chicles en general',
+              'especificaciones': 'Caja',
+              'needs_completion': false,
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+    final cuenta = Cuenta();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: SearchAddPanel(
+                api: api,
+                cuenta: cuenta,
+                onCuentaCambiada: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // Toca el número de cantidad (con ícono de lápiz) y fija 24.
+    await tester.tap(find.byIcon(Icons.edit_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('+24'));
+    await tester.pump();
+    await tester.tap(find.text('Aplicar'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(cuenta.unidades, 24);
+    expect(cuenta.total, 48);
+    expect(find.textContaining('Se agregaron 24 × Chicles'), findsOneWidget);
+  });
+
+  test('Cuenta.fijarCantidad respeta stock y elimina en cero', () {
+    final cuenta = Cuenta();
+    final producto = Producto.fromJson({
+      'id': 'p1',
+      'nombre': 'Pastillas',
+      'cantidad': 10,
+      'precio_venta': 3,
+    });
+    cuenta.agregar(producto);
+    final item = cuenta.items.first;
+
+    cuenta.fijarCantidad(item, 24);
+    expect(item.cantidad, 10); // tope por stock
+    cuenta.fijarCantidad(item, 4);
+    expect(item.cantidad, 4);
+    expect(cuenta.total, 12);
+    cuenta.fijarCantidad(item, 0);
+    expect(cuenta.vacia, isTrue);
   });
 }

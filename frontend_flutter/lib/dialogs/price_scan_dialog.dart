@@ -13,6 +13,7 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'add_product_dialog.dart';
+import 'cantidad_dialog.dart';
 
 /// Qué hacer con el producto encontrado al cerrar el visor.
 enum PriceScanAction {
@@ -29,10 +30,14 @@ class PriceScanResult {
     required this.accion,
     this.producto,
     this.productoCreado = false,
+    this.cantidad = 1,
   });
 
   final PriceScanAction accion;
   final Producto? producto;
+
+  /// Unidades a agregar a la cuenta.
+  final int cantidad;
 
   /// `true` si durante el visor se dio de alta un producto nuevo.
   final bool productoCreado;
@@ -99,6 +104,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
   String? _error;
   String? _ultimoCodigo;
   bool _productoCreado = false;
+  int _cantidad = 1;
   bool _ocupado = false;
   bool _cerrando = false;
   int _scannerSession = 0;
@@ -186,6 +192,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
       _codigo = codigo;
       _producto = null;
       _error = null;
+      _cantidad = 1;
     });
     try {
       await _controller.stop();
@@ -234,6 +241,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
       _codigo = null;
       _error = null;
       _ultimoCodigo = null;
+      _cantidad = 1;
       _scannerSession += 1;
     });
   }
@@ -278,6 +286,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
           accion: PriceScanAction.agregarCuenta,
           producto: producto,
           productoCreado: _productoCreado,
+          cantidad: _cantidad,
         ),
       ),
     );
@@ -696,13 +705,16 @@ class _PriceScanDialogState extends State<PriceScanDialog>
             icon: Icons.remove_shopping_cart_outlined,
             onPressed: null,
           )
-        else
+        else ...[
+          _buildSelectorCantidad(producto),
+          const SizedBox(height: 10),
           GlassButton(
-            label: 'Agregar a la cuenta',
+            label: 'Agregar $_cantidad a la cuenta',
             icon: Icons.add_shopping_cart_rounded,
             primary: true,
             onPressed: _agregar,
           ),
+        ],
         const SizedBox(height: 10),
         Row(
           children: [
@@ -722,6 +734,86 @@ class _PriceScanDialogState extends State<PriceScanDialog>
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  /// Selector - [N editable] + para la vista del producto escaneado.
+  Widget _buildSelectorCantidad(Producto producto) {
+    return Row(
+      children: [
+        GlassIconButton(
+          icon: Icons.remove_rounded,
+          size: 46,
+          iconSize: 24,
+          color: AppTheme.silverMuted,
+          tooltip: 'Quitar una unidad',
+          onPressed: _cantidad <= 1
+              ? null
+              : () => setState(() => _cantidad -= 1),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () async {
+                final cantidad = await CantidadDialog.show(
+                  context,
+                  nombre: producto.nombre,
+                  precio: producto.precioVenta,
+                  inicial: _cantidad,
+                  max: producto.cantidad,
+                  mensajeMax: 'Solo hay ${producto.cantidad} disponibles.',
+                  theme: widget.theme,
+                );
+                if (cantidad != null && mounted) {
+                  setState(() => _cantidad = cantidad);
+                }
+              },
+              child: Container(
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xCC262C3E),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF5B5A66)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '$_cantidad',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.edit_rounded,
+                      size: 14,
+                      color: AppTheme.sand,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        GlassIconButton(
+          icon: Icons.add_rounded,
+          size: 46,
+          iconSize: 24,
+          color: AppTheme.sand,
+          tooltip: 'Agregar una unidad',
+          onPressed: _cantidad >= producto.cantidad
+              ? null
+              : () => setState(() => _cantidad += 1),
         ),
       ],
     );
