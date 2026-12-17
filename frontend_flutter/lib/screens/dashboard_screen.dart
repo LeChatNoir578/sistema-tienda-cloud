@@ -48,6 +48,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final Set<String> _ajustando = <String>{};
   final Cuenta _cuenta = Cuenta();
 
+  /// Conserva la posición del inventario entre rebuilds y navegación.
+  final ScrollController _inventoryScroll = ScrollController();
+
   List<Producto> _productos = [];
   Timer? _debounce;
   int _requestId = 0;
@@ -89,6 +92,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void dispose() {
     _debounce?.cancel();
     _searchController.dispose();
+    _inventoryScroll.dispose();
     _api.dispose();
     super.dispose();
   }
@@ -379,6 +383,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await _cambiarCategoria(producto, creada);
   }
 
+  /// Evalúa en memoria si un producto sigue visible con los filtros activos.
+  bool _coincideFiltros(Producto producto) {
+    if (_soloPendientes && !producto.faltaPrecio) {
+      return false;
+    }
+    final categoria = _categoriaFiltro?.trim().toLowerCase();
+    if (categoria != null &&
+        producto.categoria.trim().toLowerCase() != categoria) {
+      return false;
+    }
+    final termino = _searchController.text.trim().toLowerCase();
+    if (termino.isNotEmpty) {
+      final texto =
+          '${producto.nombre} ${producto.codigoBarras ?? ''} '
+          '${producto.categoria} ${producto.especificacionesTexto}'
+              .toLowerCase();
+      if (!texto.contains(termino)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// Edición completa de un producto desde el inventario.
   Future<void> _editar(Producto producto) async {
     final actualizado = await EditProductDialog.show(
@@ -390,19 +417,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!mounted || actualizado == null) {
       return;
     }
+    // Sólo se reemplaza el elemento en memoria: recargar la lista (o mostrar
+    // un loader) colapsa el contenido y regresa el scroll al inicio.
     setState(() {
       final index = _productos.indexWhere((item) => item.id == actualizado.id);
       if (index >= 0) {
-        _productos[index] = actualizado;
+        if (_coincideFiltros(actualizado)) {
+          _productos[index] = actualizado;
+        } else {
+          _productos.removeAt(index);
+        }
       }
       _cuenta.sincronizar(actualizado);
     });
     _snack('${actualizado.nombre} actualizado.');
-    // Con un filtro activo se recarga para que el producto aparezca o
-    // desaparezca de inmediato según su nueva categoría/precio.
-    if (_soloPendientes || _categoriaFiltro != null) {
-      await _cargar(q: _searchController.text);
-    }
   }
 
   /// Consulta rápida de precio con el escáner del buscador.
@@ -611,6 +639,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
               // ---------------- Móvil: scroll unificado de toda la página ----
               return SingleChildScrollView(
+                key: const PageStorageKey<String>('inventory_scroll_view'),
+                controller: _inventoryScroll,
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
                   horizontalPadding,

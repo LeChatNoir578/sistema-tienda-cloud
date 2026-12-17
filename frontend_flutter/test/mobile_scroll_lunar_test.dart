@@ -697,4 +697,119 @@ void main() {
     cuenta.fijarCantidad(item, 0);
     expect(cuenta.vacia, isTrue);
   });
+
+  testWidgets('Editing a product keeps the inventory scroll position', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var getProductos = 0;
+    final productos = <Map<String, dynamic>>[
+      for (var i = 0; i < 12; i++)
+        {
+          'id': '64b0000000000000000000${i.toString().padLeft(2, '0')}',
+          'nombre': 'Producto $i',
+          'codigo_barras': 'COD-$i',
+          'cantidad': 8,
+          'precio_venta': 10 + i,
+          'categoria': 'General / Otros',
+          'especificaciones': null,
+          'needs_completion': false,
+          'actualizado_en': '2026-12-17T10:00:00Z',
+        },
+    ];
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/productos')) {
+        getProductos += 1;
+        return http.Response(
+          jsonEncode(productos),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/categories')) {
+        return http.Response(
+          jsonEncode([
+            {'id': 'c1', 'nombre': 'General / Otros'},
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if ((request.method == 'PUT' || request.method == 'PATCH') &&
+          path.contains('/productos/')) {
+        final id = path.split('/').last;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final index = productos.indexWhere((p) => p['id'] == id);
+        productos[index] = {...productos[index], ...body};
+        return http.Response(
+          jsonEncode(productos[index]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: DashboardScreen(api: api),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // Desliza el inventario hacia abajo.
+    final page = find.byType(SingleChildScrollView).first;
+    await tester.drag(page, const Offset(0, -500));
+    await tester.pump();
+
+    final scrollable = find
+        .descendant(of: page, matching: find.byType(Scrollable))
+        .first;
+    final offsetAntes = tester
+        .state<ScrollableState>(scrollable)
+        .position
+        .pixels;
+    expect(offsetAntes, greaterThan(0));
+
+    // Abre Editar en una tarjeta visible.
+    final editar = find.byIcon(Icons.edit_rounded).hitTestable().first;
+    await tester.tap(editar);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final campos = find.byType(TextFormField);
+    await tester.enterText(campos.at(2), '99');
+    await tester.ensureVisible(find.text('Guardar cambios'));
+    await tester.pump();
+    await tester.tap(find.text('Guardar cambios'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    final offsetDespues = tester
+        .state<ScrollableState>(scrollable)
+        .position
+        .pixels;
+    expect(offsetDespues, offsetAntes);
+
+    // No se recargó la lista al guardar (una sola carga inicial).
+    expect(getProductos, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

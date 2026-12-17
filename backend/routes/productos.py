@@ -248,9 +248,11 @@ async def listar_productos(
         efectivo = 0 if hay_filtros else 50
 
     # Proyección ligera: se omiten campos internos que la API no expone.
+    # Orden estable (nombre + _id): editar un producto no lo reordena ni
+    # mueve la lista bajo el scroll del usuario.
     cursor = (
         productos.find(filtro, {"busqueda": 0, "tienda_id": 0})
-        .sort("actualizado_en", -1)
+        .sort([("nombre", 1), ("_id", 1)])
         .skip(skip)
     )
     if efectivo and efectivo > 0:
