@@ -29,7 +29,10 @@ import 'reportes_dashboard_screen.dart';
 
 /// Pantalla 2: dashboard de una sola vista con búsqueda, acciones y grid.
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, this.api});
+
+  /// Cliente opcional (pruebas); en producción se crea uno propio.
+  final ApiService? api;
 
   static Route<void> route() {
     return MaterialPageRoute<void>(builder: (_) => const DashboardScreen());
@@ -40,7 +43,7 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final ApiService _api = ApiService();
+  late final ApiService _api;
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _ajustando = <String>{};
   final Cuenta _cuenta = Cuenta();
@@ -64,6 +67,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    _api = widget.api ?? ApiService();
     _tienda = ApiConfig.tienda ?? 'Mi Tienda';
     // Catálogo de categorías: caché local + refresco en segundo plano.
     unawaited(CategoryService.instance.ensureLoaded(_api));
@@ -314,6 +318,67 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  /// Cambia la categoría de un producto desde su tarjeta, sin recargar.
+  Future<void> _cambiarCategoria(Producto producto, String nueva) async {
+    final limpia = nueva.trim();
+    if (limpia.isEmpty ||
+        limpia.toLowerCase() == producto.categoria.trim().toLowerCase()) {
+      return;
+    }
+    try {
+      final actualizado = await _api.actualizarProducto(
+        producto.id,
+        categoria: limpia,
+      );
+      if (!mounted) {
+        return;
+      }
+      final filtro = _categoriaFiltro?.trim().toLowerCase();
+      setState(() {
+        final index = _productos.indexWhere((item) => item.id == producto.id);
+        final sigueEnFiltro =
+            filtro == null ||
+            filtro == actualizado.categoria.trim().toLowerCase();
+        if (index >= 0) {
+          if (sigueEnFiltro) {
+            _productos[index] = actualizado;
+          } else {
+            // Sale de la vista filtrada sin recargar toda la lista.
+            _productos.removeAt(index);
+          }
+        }
+        _cuenta.sincronizar(actualizado);
+      });
+      _snack('Movido a ${actualizado.categoria}');
+    } on ApiException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      if (error.esNoAutorizado) {
+        _manejarSesionExpirada();
+      } else {
+        _snack(error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        _snack('No se pudo cambiar la categoría.');
+      }
+    }
+  }
+
+  /// Crea una categoría desde el menú de la tarjeta y la asigna al producto.
+  Future<void> _crearCategoriaPara(Producto producto) async {
+    final creada = await CreateCategoryDialog.show(
+      context,
+      api: _api,
+      theme: _theme,
+    );
+    if (!mounted || creada == null) {
+      return;
+    }
+    await _cambiarCategoria(producto, creada);
+  }
+
   /// Edición completa de un producto desde el inventario.
   Future<void> _editar(Producto producto) async {
     final actualizado = await EditProductDialog.show(
@@ -333,7 +398,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _cuenta.sincronizar(actualizado);
     });
     _snack('${actualizado.nombre} actualizado.');
-    if (_soloPendientes && !actualizado.faltaPrecio) {
+    // Con un filtro activo se recarga para que el producto aparezca o
+    // desaparezca de inmediato según su nueva categoría/precio.
+    if (_soloPendientes || _categoriaFiltro != null) {
       await _cargar(q: _searchController.text);
     }
   }
@@ -973,11 +1040,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   : (_categoriaFiltro ?? '__todas__'),
               hint: 'Todas las categorías',
               icon: Icons.filter_list_rounded,
-              onCreate: () => CreateCategoryDialog.show(
-                context,
-                api: _api,
-                theme: _theme,
-              ),
+              onCreate: () =>
+                  CreateCategoryDialog.show(context, api: _api, theme: _theme),
               options: [
                 const CategoryOption(
                   value: '__todas__',
@@ -990,6 +1054,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 for (final categoria in categorias)
                   CategoryOption(value: categoria, label: categoria),
+                // El valor activo siempre existe en los items (evita resets).
+                if (_categoriaFiltro != null &&
+                    !categorias.contains(_categoriaFiltro))
+                  CategoryOption(
+                    value: _categoriaFiltro!,
+                    label: _categoriaFiltro!,
+                  ),
               ],
               onChanged: (v) {
                 setState(() {
@@ -1147,6 +1218,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onMas: ajustando ? null : () => _ajustar(producto, 1),
           onEditar: () => _editar(producto),
           onAgregar: () => _agregarACuenta(producto),
+          categorias: CategoryService.instance.categorias.value,
+          onCambiarCategoria: (nueva) => _cambiarCategoria(producto, nueva),
+          onCrearCategoria: () => _crearCategoriaPara(producto),
         );
       },
     );

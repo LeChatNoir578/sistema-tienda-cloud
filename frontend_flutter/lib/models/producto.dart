@@ -1,3 +1,5 @@
+import '../utils/categorias.dart';
+
 /// Producto del inventario.
 class Producto {
   const Producto({
@@ -35,7 +37,9 @@ class Producto {
       codigoBarras: json['codigo_barras'] as String?,
       cantidad: (json['cantidad'] as num?)?.toInt() ?? 0,
       precioVenta: (json['precio_venta'] as num?)?.toDouble() ?? 0,
-      categoria: (json['categoria'] ?? 'General').toString(),
+      categoria: (json['categoria'] ?? '').toString().trim().isEmpty
+          ? kCategoriaGeneral
+          : json['categoria'].toString().trim(),
       especificaciones: json['especificaciones'],
       needsCompletion: json['needs_completion'] as bool? ?? false,
       isFreeItem: json['is_free_item'] as bool? ?? false,

@@ -201,11 +201,22 @@ async def listar_productos(
     if libres:
         condiciones.append({"is_free_item": True})
 
-    if category and category.strip():
+    # "Todas"/"Todas las categorías"/vacío no filtran; el resto es exacto
+    # e insensible a mayúsculas y espacios.
+    categoria_filtro = (category or "").strip()
+    if categoria_filtro.casefold() in {
+        "",
+        "todas",
+        "todas las categorias",
+        "todas las categorías",
+    }:
+        categoria_filtro = ""
+
+    if categoria_filtro:
         condiciones.append(
             {
                 "categoria": {
-                    "$regex": "^" + re.escape(category.strip()) + "$",
+                    "$regex": "^" + re.escape(categoria_filtro) + "$",
                     "$options": "i",
                 }
             }
@@ -220,6 +231,7 @@ async def listar_productos(
                     {"codigo_barras": {"$regex": patron, "$options": "i"}},
                     {"busqueda": {"$regex": patron, "$options": "i"}},
                     {"especificaciones": {"$regex": patron, "$options": "i"}},
+                    {"categoria": {"$regex": patron, "$options": "i"}},
                 ]
             }
         )
@@ -230,7 +242,7 @@ async def listar_productos(
 
     # Paginación: con filtros se devuelve todo salvo que el cliente pida un
     # límite; sin filtros se limita a 50 para no saturar el celular.
-    hay_filtros = bool(termino or pending_only or libres or category)
+    hay_filtros = bool(termino or pending_only or libres or categoria_filtro)
     efectivo = limit
     if efectivo is None:
         efectivo = 0 if hay_filtros else 50

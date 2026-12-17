@@ -9,10 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
+import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
 import 'package:sistema_tienda_cloud/models/cuenta.dart';
+import 'package:sistema_tienda_cloud/models/producto.dart';
 import 'package:sistema_tienda_cloud/services/api_service.dart';
 import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
@@ -362,5 +364,205 @@ void main() {
 
     expect(creada, 'Papelería');
     expect(CategoryService.instance.categorias.value, contains('Papelería'));
+  });
+
+  testWidgets('AddProductDialog sends the selected dynamic category', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    final previas = CategoryService.instance.categorias.value;
+    CategoryService.instance.categorias.value = const [
+      'Dulces',
+      'Medicina',
+      'General / Otros',
+    ];
+    addTearDown(() => CategoryService.instance.categorias.value = previas);
+
+    Map<String, dynamic>? enviado;
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/productos') && request.method == 'POST') {
+        enviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': '64b00000000000000000009',
+            'nombre': enviado!['nombre'],
+            'codigo_barras': null,
+            'cantidad': enviado!['cantidad'],
+            'precio_venta': enviado!['precio_venta'],
+            'categoria': enviado!['categoria'],
+            'especificaciones': null,
+            'needs_completion': false,
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: AddProductDialog(api: api),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final campos = find.byType(TextFormField);
+    await tester.enterText(campos.at(0), 'Paleta de fresa');
+    // Orden: nombre(0), código(1), cantidad(2), precio(3), specs(4).
+    await tester.enterText(campos.at(3), '12.5');
+
+    // Elegir "Dulces" en el selector dinámico.
+    await tester.ensureVisible(find.text('General / Otros'));
+    await tester.pump();
+    await tester.tap(find.text('General / Otros'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Dulces').last);
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Guardar'));
+    await tester.pump();
+    await tester.tap(find.text('Guardar'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(enviado, isNotNull);
+    expect(enviado!['categoria'], 'Dulces');
+    expect(enviado!['nombre'], 'Paleta de fresa');
+  });
+
+  test('Producto.fromJson cae en General / Otros si falta la categoría', () {
+    final producto = Producto.fromJson({'id': 'x', 'nombre': 'Y'});
+    expect(producto.categoria, kCategoriaGeneral);
+  });
+
+  testWidgets('Inventory category badge moves a product with ONE request', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+    CategoryService.instance.categorias.value = const [
+      'Dulces',
+      'General / Otros',
+    ];
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Map<String, dynamic>? patchBody;
+    var producto = {
+      'id': '64b00000000000000000001',
+      'nombre': 'Paleta',
+      'codigo_barras': 'P-1',
+      'cantidad': 5,
+      'precio_venta': 10,
+      'categoria': 'General / Otros',
+      'especificaciones': null,
+      'needs_completion': false,
+      'actualizado_en': '2026-12-17T10:00:00Z',
+    };
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/productos')) {
+        return http.Response(
+          jsonEncode([producto]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/categories')) {
+        return http.Response(
+          jsonEncode([
+            {'id': 'c1', 'nombre': 'Dulces'},
+            {'id': 'c2', 'nombre': 'General / Otros'},
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if ((request.method == 'PATCH' || request.method == 'PUT') &&
+          path.contains('/productos/')) {
+        patchBody = jsonDecode(request.body) as Map<String, dynamic>;
+        producto = {...producto, 'categoria': patchBody!['categoria']};
+        return http.Response(
+          jsonEncode(producto),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: DashboardScreen(api: api),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // Activa el filtro "General / Otros" para comprobar que el producto
+    // sale de la vista filtrada al moverlo.
+    await tester.ensureVisible(find.text('Todas las categorías').first);
+    await tester.pump();
+    await tester.tap(find.text('Todas las categorías').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CategoryDropdown),
+        matching: find.text('General / Otros'),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    final badge = find.descendant(
+      of: find.byType(PopupMenuButton<String>),
+      matching: find.text('General / Otros'),
+    );
+    await tester.ensureVisible(badge);
+    await tester.pump();
+    await tester.tap(badge);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // El menú muestra las categorías en memoria.
+    expect(
+      find.text('+ Crear nueva categoría'),
+      findsOneWidget,
+      reason: 'el menú del badge debe estar abierto',
+    );
+    expect(find.text('Dulces'), findsWidgets);
+    await tester.tap(find.text('Dulces').last);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(patchBody, isNotNull);
+    expect(patchBody!['categoria'], 'Dulces');
+    expect(find.text('Movido a Dulces'), findsOneWidget);
+    // Ya no pertenece a la vista filtrada por General / Otros.
+    expect(find.text('Paleta'), findsNothing);
   });
 }

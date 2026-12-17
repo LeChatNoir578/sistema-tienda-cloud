@@ -160,10 +160,7 @@ class GlassIcon extends StatelessWidget {
             theme.glassTintColor.withValues(alpha: theme.glassOpacityEnd),
           ],
         ),
-        border: Border.all(
-          color: theme.borderColor,
-          width: theme.borderWidth,
-        ),
+        border: Border.all(color: theme.borderColor, width: theme.borderWidth),
       ),
       child: Icon(icon, size: iconSize ?? size * 0.46, color: iconColor),
     );

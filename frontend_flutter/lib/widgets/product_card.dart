@@ -16,6 +16,9 @@ class ProductCard extends StatelessWidget {
     required this.onMas,
     this.onEditar,
     this.onAgregar,
+    this.categorias = const <String>[],
+    this.onCambiarCategoria,
+    this.onCrearCategoria,
   });
 
   final Producto producto;
@@ -26,6 +29,15 @@ class ProductCard extends StatelessWidget {
 
   /// Agrega el producto a la cuenta de cobro actual.
   final VoidCallback? onAgregar;
+
+  /// Categorías disponibles para el cambio rápido (incluye personalizadas).
+  final List<String> categorias;
+
+  /// Si se define, el badge de categoría abre el menú de cambio rápido.
+  final ValueChanged<String>? onCambiarCategoria;
+
+  /// Acción "+ Crear nueva categoría" del menú.
+  final VoidCallback? onCrearCategoria;
 
   @override
   Widget build(BuildContext context) {
@@ -109,12 +121,19 @@ class ProductCard extends StatelessWidget {
                   textColor: AppTheme.amber,
                   fontSize: 11,
                 ),
-              GlassChip(
-                label: producto.categoria,
-                icon: Icons.label_outline_rounded,
-                color: AppTheme.mint,
-                fontSize: 11,
-              ),
+              onCambiarCategoria == null
+                  ? GlassChip(
+                      label: producto.categoria,
+                      icon: Icons.label_outline_rounded,
+                      color: AppTheme.mint,
+                      fontSize: 11,
+                    )
+                  : _CategoryBadge(
+                      categoria: producto.categoria,
+                      categorias: categorias,
+                      onChanged: onCambiarCategoria!,
+                      onCreate: onCrearCategoria,
+                    ),
               if (producto.codigoBarras != null)
                 GlassChip(
                   label: producto.codigoBarras!,
@@ -226,6 +245,151 @@ class ProductCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Badge de categoría interactivo: abre un menú ligero (sin blur) para
+/// mover el producto de categoría sin recargar la lista.
+class _CategoryBadge extends StatelessWidget {
+  const _CategoryBadge({
+    required this.categoria,
+    required this.categorias,
+    required this.onChanged,
+    this.onCreate,
+  });
+
+  final String categoria;
+  final List<String> categorias;
+  final ValueChanged<String> onChanged;
+  final VoidCallback? onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final opciones = [...categorias];
+    if (!opciones.contains(categoria)) {
+      opciones.insert(0, categoria);
+    }
+
+    return PopupMenuButton<String>(
+      tooltip: 'Cambiar categoría',
+      // Fondo sólido translúcido: sin BackdropFilter para no perder fluidez.
+      color: const Color(0xF0262C3E),
+      elevation: 8,
+      constraints: const BoxConstraints(minWidth: 210, maxWidth: 300),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0x595B5A66)),
+      ),
+      onSelected: (valor) {
+        if (valor == '__crear__') {
+          onCreate?.call();
+        } else {
+          onChanged(valor);
+        }
+      },
+      itemBuilder: (context) => [
+        for (final opcion in opciones)
+          PopupMenuItem<String>(
+            value: opcion,
+            height: 42,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  child: opcion == categoria
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: AppTheme.sand,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    opcion,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: opcion == categoria
+                          ? AppTheme.sand
+                          : AppTheme.sandLight,
+                      fontWeight: opcion == categoria
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+          value: '__crear__',
+          height: 44,
+          child: Row(
+            children: [
+              Icon(
+                Icons.add_circle_outline_rounded,
+                size: 17,
+                color: AppTheme.sand,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '+ Crear nueva categoría',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.sand,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: AppTheme.mint.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppTheme.mint.withValues(alpha: 0.30)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.label_outline_rounded,
+              size: 13,
+              color: AppTheme.mint,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                categoria,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.sandLight,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded, // ⌄
+              size: 15,
+              color: AppTheme.sand,
+            ),
+          ],
+        ),
       ),
     );
   }

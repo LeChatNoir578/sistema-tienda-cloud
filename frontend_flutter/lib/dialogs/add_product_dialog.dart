@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../config/screen_theme.dart';
+import '../services/category_service.dart';
+import '../utils/categorias.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/category_dropdown.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import 'create_category_dialog.dart';
 
 /// Modal Crystal Glass para registrar un producto nuevo.
 class AddProductDialog extends StatefulWidget {
@@ -49,7 +53,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
   final _formKey = GlobalKey<FormState>();
   final _nombre = TextEditingController();
   late final TextEditingController _codigo;
-  final _categoria = TextEditingController(text: 'General');
+  String _categoria = kCategoriaGeneral;
   final _cantidad = TextEditingController(text: '1');
   final _precio = TextEditingController();
   final _especificaciones = TextEditingController();
@@ -67,11 +71,19 @@ class _AddProductDialogState extends State<AddProductDialog> {
   void dispose() {
     _nombre.dispose();
     _codigo.dispose();
-    _categoria.dispose();
     _cantidad.dispose();
     _precio.dispose();
     _especificaciones.dispose();
     super.dispose();
+  }
+
+  /// Catálogo dinámico + la categoría elegida si aún no está en la lista.
+  List<String> get _categoriasDisponibles {
+    final lista = [...CategoryService.instance.categorias.value];
+    if (!lista.contains(_categoria)) {
+      lista.add(_categoria);
+    }
+    return lista;
   }
 
   Future<void> _guardar() async {
@@ -109,9 +121,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
               : _codigo.text.trim(),
           cantidad: cantidad,
           precioVenta: precio,
-          categoria: _categoria.text.trim().isEmpty
-              ? 'General'
-              : _categoria.text.trim(),
+          categoria: _categoria.trim().isEmpty
+              ? kCategoriaGeneral
+              : _categoria.trim(),
           especificaciones: parseEspecificaciones(_especificaciones.text),
         ),
       );
@@ -251,11 +263,26 @@ class _AddProductDialogState extends State<AddProductDialog> {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  GlassTextField(
-                    controller: _categoria,
-                    hint: 'Categoría',
+                  CategoryDropdown(
+                    value: _categoria,
                     icon: Icons.category_outlined,
-                    textInputAction: TextInputAction.next,
+                    hint: kCategoriaGeneral,
+                    onCreate: () async {
+                      final creada = await CreateCategoryDialog.show(
+                        context,
+                        api: widget.api,
+                        theme: GlassThemeScope.maybeOf(context),
+                      );
+                      if (creada != null && mounted) {
+                        setState(() => _categoria = creada);
+                      }
+                      return creada;
+                    },
+                    options: [
+                      for (final categoria in _categoriasDisponibles)
+                        CategoryOption(value: categoria, label: categoria),
+                    ],
+                    onChanged: (v) => setState(() => _categoria = v),
                   ),
                   const SizedBox(height: 12),
                   LayoutBuilder(

@@ -42,7 +42,6 @@ String sugerirCategoria(String nombre) {
   return kCategoriaGeneral;
 }
 
-
 /// Ordena alfabéticamente dejando `General / Otros` al final (sin duplicados).
 List<String> ordenarCategorias(Iterable<String> categorias) {
   final vistas = <String>{};

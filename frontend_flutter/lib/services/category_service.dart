@@ -18,8 +18,9 @@ class CategoryService {
 
   static const String _prefsKey = 'categorias_cache_v1';
 
-  final ValueNotifier<List<String>> categorias =
-      ValueNotifier<List<String>>(kCategoriasTienda);
+  final ValueNotifier<List<String>> categorias = ValueNotifier<List<String>>(
+    kCategoriasTienda,
+  );
 
   bool _cargado = false;
 
@@ -39,7 +40,9 @@ class CategoryService {
             .where((item) => item.isNotEmpty)
             .toList();
         if (lista.isNotEmpty) {
-          categorias.value = List<String>.unmodifiable(ordenarCategorias(lista));
+          categorias.value = List<String>.unmodifiable(
+            ordenarCategorias(lista),
+          );
         }
       }
     } catch (_) {
