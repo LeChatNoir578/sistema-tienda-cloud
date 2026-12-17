@@ -124,6 +124,18 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ux_productos_tienda_codigo_barras",
         partialFilterExpression={"codigo_barras": {"$type": "string"}},
     )
+    # Búsqueda directa por código: índice sparse (sin campos vacíos/nulos).
+    await db.productos.create_index(
+        "codigo_barras",
+        name="ix_productos_codigo_barras_sparse",
+        sparse=True,
+    )
+
+    # Catálogo de categorías dinámicas (nombre único sin distinguir mayúsculas).
+    await db.categories.create_index(
+        "nombre_lower", unique=True, name="ux_categories_nombre_lower"
+    )
+    await db.categories.create_index("nombre", name="ix_categories_nombre")
 
     await db.facturas.create_index(
         [("tienda_id", ASCENDING), ("folio", ASCENDING)],
@@ -227,6 +239,30 @@ async def _backfill_tienda_id(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
         logger.warning("No se pudieron migrar los contadores: %s", exc)
 
 
+async def _seed_categories(db: AsyncIOMotorDatabase) -> None:
+    """Siembra las categorías base sólo si la colección está vacía."""
+    from .models import CATEGORIAS_TIENDA
+
+    if await db.categories.count_documents({}) > 0:
+        return
+    ahora = datetime.now(timezone.utc)
+    docs = [
+        {
+            "nombre": nombre,
+            "nombre_lower": nombre.lower(),
+            "base": True,
+            "creado_en": ahora,
+        }
+        for nombre in CATEGORIAS_TIENDA
+    ]
+    try:
+        await db.categories.insert_many(docs, ordered=False)
+        logger.info("Categorías base sembradas (%s).", len(docs))
+    except DuplicateKeyError:
+        # Otra instancia de Render ganó la carrera de arranque.
+        logger.info("Las categorías base ya fueron creadas.")
+
+
 async def _seed_admin(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
     """Crea admin/admin123 si no existe usuario para el negocio por defecto."""
     existe = await db.usuarios.count_documents(
@@ -262,6 +298,7 @@ async def init_db() -> AsyncIOMotorDatabase:
     await _backfill_tienda_id(db, tienda_id)
     await _drop_legacy_indexes(db)
     await _create_indexes(db)
+    await _seed_categories(db)
     await _seed_admin(db, tienda_id)
     logger.info(
         "MongoDB Atlas conectado (base de datos: %s).", config.MONGODB_DB

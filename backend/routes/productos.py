@@ -171,9 +171,19 @@ async def listar_productos(
     category: Optional[str] = Query(
         default=None, max_length=80, description="Filtrar por categoría"
     ),
+    limit: Optional[int] = Query(
+        default=None,
+        ge=0,
+        le=500,
+        description=(
+            "Máximo de resultados. Sin filtros se aplica 50 por defecto; "
+            "0 devuelve todos."
+        ),
+    ),
+    skip: int = Query(default=0, ge=0),
     tienda_id: str = Depends(get_current_tienda),
 ) -> list[ProductoOut]:
-    """Lista los productos del negocio, con búsqueda y filtros."""
+    """Lista los productos del negocio, con búsqueda, filtros y paginación."""
     productos = get_db().productos
     termino = (q or "").strip()
     condiciones: list[dict[str, Any]] = [{"tienda_id": tienda_id}]
@@ -217,9 +227,23 @@ async def listar_productos(
     filtro: dict[str, Any] = (
         condiciones[0] if len(condiciones) == 1 else {"$and": condiciones}
     )
-    documentos = (
-        await productos.find(filtro).sort("actualizado_en", -1).to_list(None)
+
+    # Paginación: con filtros se devuelve todo salvo que el cliente pida un
+    # límite; sin filtros se limita a 50 para no saturar el celular.
+    hay_filtros = bool(termino or pending_only or libres or category)
+    efectivo = limit
+    if efectivo is None:
+        efectivo = 0 if hay_filtros else 50
+
+    # Proyección ligera: se omiten campos internos que la API no expone.
+    cursor = (
+        productos.find(filtro, {"busqueda": 0, "tienda_id": 0})
+        .sort("actualizado_en", -1)
+        .skip(skip)
     )
+    if efectivo and efectivo > 0:
+        cursor = cursor.limit(efectivo)
+    documentos = await cursor.to_list(None)
     return [ProductoOut(**doc_to_api(doc)) for doc in documentos]
 
 

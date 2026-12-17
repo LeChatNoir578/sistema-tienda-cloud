@@ -6,6 +6,7 @@ import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/add_product_dialog.dart';
 import '../dialogs/checkout_dialog.dart';
+import '../dialogs/create_category_dialog.dart';
 import '../dialogs/edit_product_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/price_scan_dialog.dart';
@@ -14,7 +15,7 @@ import '../models/cuenta.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
-import '../utils/categorias.dart';
+import '../services/category_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/category_dropdown.dart';
@@ -54,6 +55,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _soloPendientes = false;
   String? _categoriaFiltro;
   int _pendientesCount = 0;
+  int _limite = 50;
+  bool _hayMas = false;
   String? _error;
   late String _tienda;
   ScreenTheme _theme = ScreenTheme.dashboardFallback;
@@ -62,6 +65,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _tienda = ApiConfig.tienda ?? 'Mi Tienda';
+    // Catálogo de categorías: caché local + refresco en segundo plano.
+    unawaited(CategoryService.instance.ensureLoaded(_api));
     _cargarTema();
     _cargar();
   }
@@ -105,10 +110,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     try {
+      final conFiltros =
+          termino.isNotEmpty || _soloPendientes || _categoriaFiltro != null;
       final productos = await _api.getProductos(
         q: termino,
         soloPendientes: _soloPendientes,
         category: _categoriaFiltro,
+        // Sin filtros se pagina de 50 en 50; con filtros vienen todos.
+        limit: conFiltros ? null : _limite,
       );
       if (!mounted || requestId != _requestId) {
         return;
@@ -130,6 +139,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       setState(() {
         _productos = productos;
         _pendientesCount = pendientes;
+        _hayMas = !conFiltros && productos.length >= _limite;
         _cargando = false;
         _buscando = false;
         _error = null;
@@ -170,10 +180,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _refrescar() => _cargar(q: _searchController.text);
 
+  /// Pide la siguiente página de 50 productos (solo sin filtros).
+  Future<void> _cargarMas() async {
+    setState(() => _limite += 50);
+    await _cargar(q: _searchController.text);
+  }
+
   void _onBuscar(String value) {
-    setState(() {});
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 320), () {
+    // Debounce 280 ms: no se consulta al backend en cada tecla.
+    _debounce = Timer(const Duration(milliseconds: 280), () {
       if (mounted) {
         _cargar(q: value);
       }
@@ -411,7 +427,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
     try {
-      final productos = await _api.getProductos();
+      final productos = await _api.getProductos(limit: 500);
       if (!mounted) {
         return;
       }
@@ -661,6 +677,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildCuentaChip({bool compact = false}) {
+    return ValueListenableBuilder<int>(
+      valueListenable: _cuenta.revision,
+      builder: (context, _, _) => _buildCuentaChipBody(compact: compact),
+    );
+  }
+
+  Widget _buildCuentaChipBody({bool compact = false}) {
     final vacia = _cuenta.vacia;
     final color = vacia ? AppTheme.mint : AppTheme.emeraldGlow;
     return GlassContainer(
@@ -942,40 +965,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 10),
           ],
-          CategoryDropdown(
-            value: _soloPendientes
-                ? '__pendientes__'
-                : (_categoriaFiltro ?? '__todas__'),
-            hint: 'Todas las categorías',
-            icon: Icons.filter_list_rounded,
-            options: [
-              const CategoryOption(
-                value: '__todas__',
-                label: 'Todas las categorías',
+          ValueListenableBuilder<List<String>>(
+            valueListenable: CategoryService.instance.categorias,
+            builder: (context, categorias, _) => CategoryDropdown(
+              value: _soloPendientes
+                  ? '__pendientes__'
+                  : (_categoriaFiltro ?? '__todas__'),
+              hint: 'Todas las categorías',
+              icon: Icons.filter_list_rounded,
+              onCreate: () => CreateCategoryDialog.show(
+                context,
+                api: _api,
+                theme: _theme,
               ),
-              CategoryOption(
-                value: '__pendientes__',
-                label: 'Pendientes de precio',
-                badge: _pendientesCount > 0,
-              ),
-              for (final categoria in kCategoriasTienda)
-                CategoryOption(value: categoria, label: categoria),
-            ],
-            onChanged: (v) {
-              setState(() {
-                if (v == '__todas__') {
-                  _categoriaFiltro = null;
-                  _soloPendientes = false;
-                } else if (v == '__pendientes__') {
-                  _categoriaFiltro = null;
-                  _soloPendientes = true;
-                } else {
-                  _categoriaFiltro = v;
-                  _soloPendientes = false;
-                }
-              });
-              _cargar(q: _searchController.text);
-            },
+              options: [
+                const CategoryOption(
+                  value: '__todas__',
+                  label: 'Todas las categorías',
+                ),
+                CategoryOption(
+                  value: '__pendientes__',
+                  label: 'Pendientes de precio',
+                  badge: _pendientesCount > 0,
+                ),
+                for (final categoria in categorias)
+                  CategoryOption(value: categoria, label: categoria),
+              ],
+              onChanged: (v) {
+                setState(() {
+                  if (v == '__todas__') {
+                    _categoriaFiltro = null;
+                    _soloPendientes = false;
+                  } else if (v == '__pendientes__') {
+                    _categoriaFiltro = null;
+                    _soloPendientes = true;
+                  } else {
+                    _categoriaFiltro = v;
+                    _soloPendientes = false;
+                  }
+                });
+                _cargar(q: _searchController.text);
+              },
+            ),
           ),
           SizedBox(height: dense ? 6 : 10),
           SizedBox(height: dense ? 6 : 10),
@@ -993,15 +1024,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           : 'Buscar por nombre, código o categoría...',
                       icon: Icons.search_rounded,
                       onChanged: _onBuscar,
-                      suffix: _searchController.text.isEmpty
-                          ? null
-                          : GlassIconButton(
-                              icon: Icons.close_rounded,
-                              size: 32,
-                              iconSize: 16,
-                              tooltip: 'Limpiar búsqueda',
-                              onPressed: _limpiarBusqueda,
-                            ),
+                      suffix: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _searchController,
+                        builder: (context, value, _) => value.text.isEmpty
+                            ? const SizedBox.shrink()
+                            : GlassIconButton(
+                                icon: Icons.close_rounded,
+                                size: 32,
+                                iconSize: 16,
+                                tooltip: 'Limpiar búsqueda',
+                                onPressed: _limpiarBusqueda,
+                              ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1117,14 +1151,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
       },
     );
 
+    final botonMas = !_hayMas
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 4),
+            child: GlassButton(
+              label: 'Cargar más productos',
+              icon: Icons.expand_more_rounded,
+              onPressed: _buscando ? null : _cargarMas,
+            ),
+          );
+
     if (scrollWithPage) {
-      return grilla;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [grilla, ?botonMas],
+      );
     }
     return RefreshIndicator(
       onRefresh: _refrescar,
       color: AppTheme.accent,
       backgroundColor: AppTheme.deepSurface,
-      child: grilla,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: grilla),
+          ?botonMas,
+        ],
+      ),
     );
   }
 }
@@ -1165,6 +1219,7 @@ class _ActionTile extends StatelessWidget {
         ),
         borderRadius: 16,
         showShadow: false,
+        blur: 0,
         borderColor: accent.withValues(alpha: 0.38),
         gradient: gradient,
         child: Column(
@@ -1198,6 +1253,7 @@ class _ActionTile extends StatelessWidget {
       padding: const EdgeInsets.all(13),
       borderRadius: 16,
       showShadow: false,
+      blur: 0,
       borderColor: accent.withValues(alpha: 0.38),
       gradient: gradient,
       child: LayoutBuilder(

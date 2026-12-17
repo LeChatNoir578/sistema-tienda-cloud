@@ -29,6 +29,7 @@ class CategoryDropdown extends StatefulWidget {
     required this.onChanged,
     this.hint = 'Todas las categorías',
     this.icon = Icons.tune_rounded,
+    this.onCreate,
   });
 
   /// Valor actual (`value` de una [CategoryOption]).
@@ -37,6 +38,10 @@ class CategoryDropdown extends StatefulWidget {
   final void Function(String value) onChanged;
   final String hint;
   final IconData icon;
+
+  /// Si se define, el menú muestra "+ Crear nueva categoría" al final.
+  /// Debe devolver el nombre creado (o `null` si se canceló).
+  final Future<String?> Function()? onCreate;
 
   @override
   State<CategoryDropdown> createState() => _CategoryDropdownState();
@@ -138,20 +143,45 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final option in widget.options)
-                            _OptionTile(
+                      // Altura acotada + lista perezosa: el menú nunca desborda
+                      // aunque haya muchas categorías o el espacio sea corto.
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 260),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount:
+                              widget.options.length +
+                              (widget.onCreate != null ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index >= widget.options.length) {
+                              return _OptionTile(
+                                option: const CategoryOption(
+                                  value: '__crear__',
+                                  label: '+ Crear nueva categoría',
+                                ),
+                                selected: false,
+                                destacado: true,
+                                onTap: () async {
+                                  setState(() => _open = false);
+                                  final creada = await widget.onCreate!();
+                                  if (creada != null && creada.isNotEmpty) {
+                                    widget.onChanged(creada);
+                                  }
+                                },
+                              );
+                            }
+                            final option = widget.options[index];
+                            return _OptionTile(
                               option: option,
                               selected: option.value == widget.value,
                               onTap: () {
                                 widget.onChanged(option.value);
                                 setState(() => _open = false);
                               },
-                            ),
-                        ],
+                            );
+                          },
+                        ),
                       ),
                     ),
                   )
@@ -168,11 +198,15 @@ class _OptionTile extends StatelessWidget {
     required this.option,
     required this.selected,
     required this.onTap,
+    this.destacado = false,
   });
 
   final CategoryOption option;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Opción especial de acción (ej. crear categoría) en arena lunar.
+  final bool destacado;
 
   @override
   Widget build(BuildContext context) {
@@ -193,9 +227,13 @@ class _OptionTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: selected ? AppTheme.sand : AppTheme.sandLight,
+                    color: destacado
+                        ? AppTheme.sand
+                        : (selected ? AppTheme.sand : AppTheme.sandLight),
                     fontSize: 14,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    fontWeight: destacado || selected
+                        ? FontWeight.w800
+                        : FontWeight.w600,
                   ),
                 ),
               ),
@@ -210,7 +248,13 @@ class _OptionTile extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              if (selected)
+              if (destacado)
+                const Icon(
+                  Icons.add_circle_outline_rounded,
+                  size: 18,
+                  color: AppTheme.sand,
+                )
+              else if (selected)
                 Icon(Icons.check_rounded, size: 18, color: AppTheme.sand),
             ],
           ),

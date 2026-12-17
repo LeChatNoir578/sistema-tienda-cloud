@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../config/screen_theme.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
+import '../services/category_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/barcode.dart';
 import '../utils/categorias.dart';
@@ -18,6 +19,7 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/scanner_view.dart';
+import 'create_category_dialog.dart';
 import 'edit_product_dialog.dart';
 
 /// Resultado de la ventana de alta rápida.
@@ -763,6 +765,15 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     setState(() => _categoria = sugerirCategoria(valor));
   }
 
+  /// Catálogo dinámico + la categoría elegida si aún no está en la lista.
+  List<String> get _categoriasDisponibles {
+    final lista = [...CategoryService.instance.categorias.value];
+    if (!lista.contains(_categoria)) {
+      lista.add(_categoria);
+    }
+    return lista;
+  }
+
   /// Selector de categoría de un toque con el catálogo oficial.
   Widget _buildCategoriaChips() {
     return Column(
@@ -782,8 +793,22 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
           value: _categoria,
           icon: Icons.label_outline_rounded,
           hint: kCategoriaGeneral,
+          onCreate: () async {
+            final creada = await CreateCategoryDialog.show(
+              context,
+              api: widget.api,
+              theme: widget.theme,
+            );
+            if (creada != null && mounted) {
+              setState(() {
+                _categoria = creada;
+                _categoriaTocada = true;
+              });
+            }
+            return creada;
+          },
           options: [
-            for (final categoria in kCategoriasTienda)
+            for (final categoria in _categoriasDisponibles)
               CategoryOption(value: categoria, label: categoria),
           ],
           onChanged: (v) => setState(() {
@@ -841,6 +866,8 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               borderRadius: 14,
               showShadow: false,
+              // Fila repetida de la lista: sin BackdropFilter.
+              blur: 0,
               child: Row(
                 children: [
                   Expanded(

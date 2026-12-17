@@ -260,6 +260,8 @@ class ApiService {
     bool soloPendientes = false,
     bool libres = false,
     String? category,
+    int? limit,
+    int skip = 0,
   }) async {
     final term = q.trim();
     final query = <String, String>{
@@ -268,6 +270,8 @@ class ApiService {
       if (libres) 'libres': 'true',
       if (category != null && category.trim().isNotEmpty)
         'category': category.trim(),
+      if (limit != null) 'limit': '$limit',
+      if (skip > 0) 'skip': '$skip',
     };
     final data = await _request(
       'GET',
@@ -474,6 +478,32 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida al cobrar la venta.');
     }
     return Factura.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Catálogo de categorías del backend (incluye las creadas en la app).
+  Future<List<String>> getCategorias() async {
+    final data = await _request('GET', '/categories');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de categorías es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => (item['nombre'] ?? '').toString())
+        .where((nombre) => nombre.isNotEmpty)
+        .toList();
+  }
+
+  /// Crea una categoría nueva y devuelve su nombre normalizado.
+  Future<String> crearCategoria(String nombre) async {
+    final data = await _request(
+      'POST',
+      '/categories',
+      body: {'name': nombre.trim()},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear la categoría.');
+    }
+    return (data['nombre'] ?? nombre.trim()).toString();
   }
 
   Future<ResumenReportes> getResumenReportes() async {

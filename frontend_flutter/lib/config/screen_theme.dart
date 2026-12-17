@@ -46,8 +46,8 @@ class ScreenTheme {
     glassTintColor: Color(0xFF262C3E), // #262C3E
     glassOpacityStart: 0.65,
     glassOpacityEnd: 0.55,
-    blurSigmaX: 14.0,
-    blurSigmaY: 14.0,
+    blurSigmaX: 8.0,
+    blurSigmaY: 8.0,
     borderColor: Color(0x595B5A66), // #5B5A66 al 35%
     borderWidth: 1.2,
     textPrimary: Color(0xFFD8BCA8), // arena lunar
@@ -64,8 +64,8 @@ class ScreenTheme {
     glassTintColor: Color(0xFF262C3E),
     glassOpacityStart: 0.65,
     glassOpacityEnd: 0.55,
-    blurSigmaX: 14.0,
-    blurSigmaY: 14.0,
+    blurSigmaX: 8.0,
+    blurSigmaY: 8.0,
     borderColor: Color(0x595B5A66),
     borderWidth: 1.2,
     textPrimary: Color(0xFFD8BCA8),
@@ -83,8 +83,8 @@ class ScreenTheme {
     glassTintColor: Color(0xFF262C3E),
     glassOpacityStart: 0.70,
     glassOpacityEnd: 0.60,
-    blurSigmaX: 14.0,
-    blurSigmaY: 14.0,
+    blurSigmaX: 8.0,
+    blurSigmaY: 8.0,
     borderColor: Color(0x595B5A66),
     borderWidth: 1.2,
     textPrimary: Color(0xFFF2ECE4),

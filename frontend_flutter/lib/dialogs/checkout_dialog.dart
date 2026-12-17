@@ -507,6 +507,29 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     });
   }
 
+  /// Cambia entre búsqueda y escáner liberando la cámara cuando no se usa.
+  Future<void> _cambiarMetodo(String metodo) async {
+    if (_metodo == metodo) {
+      return;
+    }
+    setState(() => _metodo = metodo);
+    if (metodo == 'search') {
+      try {
+        await _controller.stop();
+      } catch (_) {
+        // La cámara puede estar ya detenida.
+      }
+    } else {
+      try {
+        if (!_controller.value.isRunning) {
+          await _controller.start();
+        }
+      } catch (_) {
+        // El visor reintenta al reconstruirse.
+      }
+    }
+  }
+
   Future<void> _cobrar() async {
     if (_cuenta.vacia || _cobrando) {
       return;
@@ -764,10 +787,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            MethodSelector(
-              selected: _metodo,
-              onChanged: (m) => setState(() => _metodo = m),
-            ),
+            MethodSelector(selected: _metodo, onChanged: _cambiarMetodo),
             const SizedBox(height: 10),
             if (_metodo == 'search')
               SearchAddPanel(
@@ -1285,6 +1305,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           borderRadius: 12,
           showShadow: false,
+          // Renglón repetido del carrito: sin BackdropFilter.
+          blur: 0,
           child: Row(
             children: [
               Expanded(

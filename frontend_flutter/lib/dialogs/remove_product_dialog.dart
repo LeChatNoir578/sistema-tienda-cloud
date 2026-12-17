@@ -83,7 +83,8 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
       _error = null;
     });
     try {
-      final productos = await widget.api.getProductos();
+      // Este modal filtra localmente: necesita el inventario completo.
+      final productos = await widget.api.getProductos(limit: 500);
       if (!mounted) {
         return;
       }

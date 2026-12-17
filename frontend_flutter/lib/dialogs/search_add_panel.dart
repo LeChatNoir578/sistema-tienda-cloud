@@ -326,6 +326,8 @@ class _ResultadoCard extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       borderRadius: 14,
       showShadow: false,
+      // Fila repetida de resultados: sin BackdropFilter.
+      blur: 0,
       borderColor: faltaPrecio
           ? AppTheme.amber.withValues(alpha: 0.45)
           : AppTheme.glassBorder,

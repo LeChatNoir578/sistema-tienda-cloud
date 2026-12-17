@@ -79,6 +79,7 @@ class GlassButton extends StatelessWidget {
       child: GlassContainer(
         onTap: disabled ? null : onPressed,
         borderRadius: 14,
+        blur: 0,
         showShadow: primary || solid,
         borderColor: primary || solid
             ? base.withValues(alpha: 0.65)

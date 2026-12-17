@@ -9,7 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
+import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
+import 'package:sistema_tienda_cloud/services/category_service.dart';
 import 'package:sistema_tienda_cloud/models/cuenta.dart';
 import 'package:sistema_tienda_cloud/services/api_service.dart';
 import 'package:sistema_tienda_cloud/config/api_config.dart';
@@ -117,21 +119,33 @@ void main() {
 
       expect(find.text('Pendientes de precio'), findsOneWidget);
       expect(find.text('Chicles en general'), findsOneWidget);
-      expect(find.text('Pastillas'), findsOneWidget);
-      expect(find.text('Focos'), findsOneWidget);
-      expect(find.text('Bimbo'), findsOneWidget);
-      expect(find.text('Sabritas'), findsOneWidget);
-      expect(find.text('Sabritas Leo'), findsOneWidget);
-      expect(find.text('Barcel'), findsOneWidget);
-      expect(find.text('Galletas Gamesa'), findsOneWidget);
-      expect(find.text('Tortillas en general'), findsOneWidget);
-      expect(find.text('Coca-Cola'), findsOneWidget);
-      expect(find.text('Pepsi'), findsOneWidget);
-      expect(find.text('General / Otros'), findsOneWidget);
 
-      await tester.tap(find.text('Coca-Cola').last);
+      // El menú es perezoso: se baja hasta cada categoría para verificarla.
+      final menu = find.byType(ListView).last;
+      for (final nombre in [
+        'Pastillas',
+        'Focos',
+        'Bimbo',
+        'Sabritas',
+        'Sabritas Leo',
+        'Barcel',
+        'Galletas Gamesa',
+        'Tortillas en general',
+        'Coca-Cola',
+        'Pepsi',
+        'General / Otros',
+      ]) {
+        await tester.dragUntilVisible(
+          find.text(nombre),
+          menu,
+          const Offset(0, -120),
+        );
+        expect(find.text(nombre), findsOneWidget);
+      }
+
+      await tester.tap(find.text('General / Otros').last);
       await tester.pump();
-      expect(selected, 'Coca-Cola');
+      expect(selected, 'General / Otros');
       expect(tester.takeException(), isNull);
     },
   );
@@ -253,5 +267,100 @@ void main() {
     await tester.tap(find.text('Escanear código'));
     await tester.pump();
     expect(selected, 'scanner');
+  });
+
+  testWidgets(
+    'CategoryDropdown offers + Crear nueva categoría and selects it',
+    (tester) async {
+      var selected = kCategoriasTienda.first;
+      await _pump(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => Padding(
+            padding: const EdgeInsets.all(16),
+            child: CategoryDropdown(
+              value: selected,
+              onCreate: () async => 'Lácteos',
+              options: [
+                for (final c in kCategoriasTienda)
+                  CategoryOption(value: c, label: c),
+              ],
+              onChanged: (v) => setState(() => selected = v),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text(kCategoriasTienda.first));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.dragUntilVisible(
+        find.text('+ Crear nueva categoría'),
+        find.byType(ListView).last,
+        const Offset(0, -120),
+      );
+      expect(find.text('+ Crear nueva categoría'), findsOneWidget);
+      await tester.tap(find.text('+ Crear nueva categoría'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(selected, 'Lácteos');
+    },
+  );
+
+  testWidgets('CreateCategoryDialog persists name in the category cache', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/categories') &&
+          request.method == 'POST') {
+        return http.Response(
+          jsonEncode({'id': 'cat-1', 'nombre': 'Papelería'}),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    String? creada;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    creada = await CreateCategoryDialog.show(context, api: api);
+                  },
+                  child: const Text('abrir'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(find.byType(TextFormField), 'Papelería');
+    await tester.tap(find.text('Guardar categoría'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(creada, 'Papelería');
+    expect(CategoryService.instance.categorias.value, contains('Papelería'));
   });
 }

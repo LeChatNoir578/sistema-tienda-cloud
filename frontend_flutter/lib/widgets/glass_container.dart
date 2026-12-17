@@ -58,25 +58,31 @@ class GlassContainer extends StatelessWidget {
         );
     final radius = BorderRadius.circular(borderRadius);
 
-    Widget glass = ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY),
-        child: Container(
-          width: width,
-          height: height,
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            gradient: effectiveGradient,
-            border: Border.all(
-              color: effectiveBorderColor,
-              width: effectiveBorderWidth,
-            ),
-          ),
-          child: child,
+    final contenido = Container(
+      width: width,
+      height: height,
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: effectiveGradient,
+        border: Border.all(
+          color: effectiveBorderColor,
+          width: effectiveBorderWidth,
         ),
       ),
+      child: child,
+    );
+
+    // Sin blur no se crea BackdropFilter: en listas repetidas es la principal
+    // causa de lag en móvil. La estética se mantiene con el gradiente translúcido.
+    Widget glass = ClipRRect(
+      borderRadius: radius,
+      child: sigmaX <= 0
+          ? contenido
+          : BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY),
+              child: contenido,
+            ),
     );
 
     if (onTap != null) {
@@ -136,39 +142,42 @@ class GlassIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = GlassThemeScope.of(context);
-    final sigmaX = blur ?? theme.blurSigmaX;
-    final sigmaY = blurSigmaY ?? blur ?? theme.blurSigmaY;
+    // Los íconos no aplican blur: cada BackdropFilter extra cuesta un pase de
+    // GPU completo y hay decenas en pantalla. El bloque translúcido basta.
+    final sigmaX = blur ?? 0;
+    final sigmaY = blurSigmaY ?? blur ?? 0;
     final iconColor = color ?? theme.textPrimary;
     final radius = BorderRadius.circular(size * 0.36);
+    final contenido = Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            theme.glassTintColor.withValues(alpha: theme.glassOpacityStart),
+            theme.glassTintColor.withValues(alpha: theme.glassOpacityEnd),
+          ],
+        ),
+        border: Border.all(
+          color: theme.borderColor,
+          width: theme.borderWidth,
+        ),
+      ),
+      child: Icon(icon, size: iconSize ?? size * 0.46, color: iconColor),
+    );
     return SizedBox(
       width: size,
       height: size,
       child: ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY),
-          child: Container(
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  theme.glassTintColor.withValues(
-                    alpha: theme.glassOpacityStart,
-                  ),
-                  theme.glassTintColor.withValues(alpha: theme.glassOpacityEnd),
-                ],
+        child: sigmaX <= 0
+            ? contenido
+            : BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY),
+                child: contenido,
               ),
-              border: Border.all(
-                color: theme.borderColor,
-                width: theme.borderWidth,
-              ),
-            ),
-            child: Icon(icon, size: iconSize ?? size * 0.46, color: iconColor),
-          ),
-        ),
       ),
     );
   }

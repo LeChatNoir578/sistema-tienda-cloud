@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
 import 'producto.dart';
 
 /// Un producto con la cantidad que se va a cobrar en la cuenta actual.
@@ -40,6 +42,12 @@ class Cuenta {
 
   /// Cómo se capturaron los renglones: search, scanner o mixed.
   final Set<String> _metodos = <String>{};
+
+  /// Notifica cambios del carrito para redibujar sólo los widgets que lo
+  /// muestran (contador, total) en lugar de toda la pantalla.
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  void _touch() => revision.value += 1;
 
   /// 'search' | 'scanner' | 'mixed' | null si la cuenta está vacía.
   String? get entryMethod {
@@ -100,6 +108,7 @@ class Cuenta {
       return false;
     }
     _metodos.add(metodo);
+    _touch();
     if (item == null) {
       _items.add(CuentaItem(producto: producto, cantidad: cantidad));
     } else {
@@ -120,6 +129,7 @@ class Cuenta {
     double? pesoKg,
   }) {
     _metodos.add('search');
+    _touch();
     final limpio = monto < 0 ? 0.0 : monto;
     final synthetic = Producto(
       id: 'libre-${_items.length}-${nombre.hashCode}',
@@ -145,6 +155,7 @@ class Cuenta {
       return false;
     }
     item.cantidad += 1;
+    _touch();
     return true;
   }
 
@@ -158,20 +169,31 @@ class Cuenta {
     if (item.cantidad <= 0) {
       _items.remove(item);
     }
+    _touch();
   }
 
-  void quitar(CuentaItem item) => _items.remove(item);
+  void quitar(CuentaItem item) {
+    _items.remove(item);
+    _touch();
+  }
 
   /// Registra una resta al total de la cuenta.
-  void agregarDeduccion(Deduccion deduccion) => _deducciones.add(deduccion);
+  void agregarDeduccion(Deduccion deduccion) {
+    _deducciones.add(deduccion);
+    _touch();
+  }
 
   /// Quita una resta aplicada (por identidad o por posición).
-  void quitarDeduccion(Deduccion deduccion) => _deducciones.remove(deduccion);
+  void quitarDeduccion(Deduccion deduccion) {
+    _deducciones.remove(deduccion);
+    _touch();
+  }
 
   void limpiar() {
     _items.clear();
     _deducciones.clear();
     _metodos.clear();
+    _touch();
   }
 
   /// Actualiza precio y existencias con la versión más reciente del producto.

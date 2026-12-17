@@ -41,3 +41,24 @@ String sugerirCategoria(String nombre) {
   if (has('pastilla')) return 'Pastillas';
   return kCategoriaGeneral;
 }
+
+
+/// Ordena alfabéticamente dejando `General / Otros` al final (sin duplicados).
+List<String> ordenarCategorias(Iterable<String> categorias) {
+  final vistas = <String>{};
+  final lista = <String>[];
+  for (final categoria in categorias) {
+    final limpia = categoria.trim();
+    if (limpia.isEmpty) {
+      continue;
+    }
+    final clave = limpia.toLowerCase();
+    if (vistas.add(clave)) {
+      lista.add(limpia);
+    }
+  }
+  final generales = lista.where((c) => c == kCategoriaGeneral).toList();
+  final resto = lista.where((c) => c != kCategoriaGeneral).toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return [...resto, ...generales];
+}

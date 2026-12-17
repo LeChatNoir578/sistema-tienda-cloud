@@ -28,6 +28,28 @@ CATEGORIAS_TIENDA = [
 ]
 
 
+class CategoriaCreate(BaseModel):
+    """Nueva categoría creada desde la app."""
+
+    nombre: str = Field(alias="name", min_length=1, max_length=80)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre de la categoría no puede estar vacío")
+        return limpio
+
+
+class CategoriaOut(BaseModel):
+    id: str
+    nombre: str
+    creado_en: Optional[datetime] = None
+
+
 # ---------------------------------------------------------------------------
 # Autenticación
 # ---------------------------------------------------------------------------

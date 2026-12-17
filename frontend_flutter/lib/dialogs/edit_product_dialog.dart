@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import '../config/screen_theme.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
+import '../services/category_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/categorias.dart';
 import '../utils/formatters.dart';
 import '../widgets/category_dropdown.dart';
+import 'create_category_dialog.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
@@ -154,8 +156,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
   /// Selector de categoría de un toque (catálogo oficial + valor actual).
   Widget _buildCategoria() {
     final opciones = <String>[
-      ...kCategoriasTienda,
-      if (!kCategoriasTienda.contains(_categoria)) _categoria,
+      ...CategoryService.instance.categorias.value,
+      if (!CategoryService.instance.categorias.value.contains(_categoria))
+        _categoria,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -174,6 +177,17 @@ class _EditProductDialogState extends State<EditProductDialog> {
           value: _categoria,
           icon: Icons.label_outline_rounded,
           hint: kCategoriaGeneral,
+          onCreate: () async {
+            final creada = await CreateCategoryDialog.show(
+              context,
+              api: widget.api,
+              theme: GlassThemeScope.maybeOf(context),
+            );
+            if (creada != null && mounted) {
+              setState(() => _categoria = creada);
+            }
+            return creada;
+          },
           options: [
             for (final categoria in opciones)
               CategoryOption(value: categoria, label: categoria),
