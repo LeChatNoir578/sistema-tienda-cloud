@@ -137,6 +137,17 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
     )
     await db.categories.create_index("nombre", name="ix_categories_nombre")
 
+    # Fiado / deudores: una cuenta activa por persona y negocio.
+    await db.debtors.create_index(
+        [("tienda_id", ASCENDING), ("name_lower", ASCENDING)],
+        unique=True,
+        name="ux_debtors_tienda_nombre",
+    )
+    await db.debtors.create_index(
+        [("tienda_id", ASCENDING), ("total_debt", DESCENDING)],
+        name="ix_debtors_tienda_deuda",
+    )
+
     await db.facturas.create_index(
         [("tienda_id", ASCENDING), ("folio", ASCENDING)],
         unique=True,

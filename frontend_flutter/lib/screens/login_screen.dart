@@ -421,7 +421,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Sistema de Tienda Cloud · v1.8.1',
+                        'Sistema de Tienda Cloud · v1.9.0',
                         style: TextStyle(
                           fontSize: 10.5,
                           letterSpacing: 0.4,

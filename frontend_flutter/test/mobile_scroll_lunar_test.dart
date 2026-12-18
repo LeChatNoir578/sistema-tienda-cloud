@@ -7,7 +7,9 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
+import 'package:sistema_tienda_cloud/models/deudor.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
+import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
@@ -811,5 +813,132 @@ void main() {
     // No se recargó la lista al guardar (una sola carga inicial).
     expect(getProductos, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deudores: resumen, abono parcial con saldo en vivo y recarga', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var mariaDebe = 50.0;
+    Map<String, dynamic> deudor(
+      String id,
+      String nombre,
+      double debe, {
+      String? motivo,
+      List<Map<String, dynamic>> items = const [],
+    }) => {
+      'id': id,
+      'name': nombre,
+      'reason': motivo,
+      'items': items,
+      'total_debt': debe,
+      'payments': [],
+      'created_at': '2026-12-18T10:00:00Z',
+      'updated_at': '2026-12-18T10:00:00Z',
+    };
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/debtors')) {
+        final lista = [
+          deudor(
+            'd1',
+            'Doña María',
+            mariaDebe,
+            motivo: 'Paga el sábado',
+            items: [
+              {'name': 'Coca-Cola', 'quantity': 2, 'price': 10.0},
+            ],
+          ),
+          deudor('d2', 'Don Pedro', 100, motivo: 'Paga el viernes'),
+        ];
+        return http.Response(
+          jsonEncode({'debtors': lista, 'grand_total': mariaDebe + 100}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/pay')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final monto = (body['amount'] as num).toDouble();
+        mariaDebe -= monto;
+        return http.Response(
+          jsonEncode({
+            'status': 'partial',
+            'abonado': monto,
+            'remaining': mariaDebe,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: DeudoresScreen(api: api),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Fiado / Deudores'), findsOneWidget);
+    expect(find.text('\$150.00'), findsOneWidget);
+    expect(find.text('2 personas con cuenta pendiente'), findsOneWidget);
+    expect(find.text('Doña María'), findsOneWidget);
+    expect(find.text('Paga el sábado'), findsOneWidget);
+    expect(find.text('2× Coca-Cola'), findsOneWidget);
+    expect(find.text('\$50.00'), findsOneWidget);
+
+    await tester.tap(find.text('Pagar / Abonar').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Liquidar todo (\$50.00)'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).last, '20');
+    await tester.pump();
+    expect(find.text('\$30.00'), findsOneWidget); // nuevo saldo en vivo
+
+    await tester.tap(find.text('Abonar'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(
+      find.textContaining('Abono registrado. Resta: \$30.00'),
+      findsOneWidget,
+    );
+  });
+
+  test('Deudor.fromJson mapea items, pagos y totales', () {
+    final deudor = Deudor.fromJson({
+      'id': 'x',
+      'name': 'Ana',
+      'reason': 'Nota',
+      'items': [
+        {'name': 'Pan', 'quantity': 3, 'price': 2.5},
+      ],
+      'total_debt': 7.5,
+      'payments': [
+        {'amount': 5, 'date': '2026-12-18T11:00:00Z'},
+      ],
+    });
+    expect(deudor.nombre, 'Ana');
+    expect(deudor.motivo, 'Nota');
+    expect(deudor.items.single.subtotal, 7.5);
+    expect(deudor.itemsTexto, '3× Pan');
+    expect(deudor.pagos.single.monto, 5);
+    expect(deudor.totalDeuda, 7.5);
   });
 }

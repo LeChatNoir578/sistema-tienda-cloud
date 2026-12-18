@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
+import '../models/deudor.dart';
 import '../models/producto.dart';
 import '../utils/barcode.dart';
 import '../models/reporte.dart';
@@ -504,6 +505,92 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida al crear la categoría.');
     }
     return (data['nombre'] ?? nombre.trim()).toString();
+  }
+
+  // ---------------------------------------------------------------------
+  // Fiado / Deudores
+  // ---------------------------------------------------------------------
+  Future<DeudoresResumen> getDeudores() async {
+    final data = await _request('GET', '/debtors');
+    if (data is! Map) {
+      throw ApiException(500, 'La lista de deudores tiene un formato inválido.');
+    }
+    return DeudoresResumen.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Crea una cuenta de fiado o suma a la persona existente con ese nombre.
+  Future<Deudor> crearDeudor({
+    required String nombre,
+    String? motivo,
+    List<DeudorItem> items = const <DeudorItem>[],
+    double? total,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/debtors',
+      body: {
+        'name': nombre.trim(),
+        if ((motivo ?? '').trim().isNotEmpty) 'reason': motivo!.trim(),
+        if (items.isNotEmpty)
+          'items': items.map((item) => item.toJson()).toList(),
+        'total_debt': ?total,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al guardar la cuenta.');
+    }
+    return Deudor.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Anota más productos o monto a una cuenta existente.
+  Future<Deudor> cargarDeuda(
+    String id, {
+    List<DeudorItem> items = const <DeudorItem>[],
+    double? monto,
+    String? motivo,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/debtors/$id/charge',
+      body: {
+        if (items.isNotEmpty)
+          'items': items.map((item) => item.toJson()).toList(),
+        'amount': ?monto,
+        if ((motivo ?? '').trim().isNotEmpty) 'reason': motivo!.trim(),
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al anotar la deuda.');
+    }
+    return Deudor.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Aplica un abono o liquida la cuenta.
+  Future<PagoResultado> pagarDeuda(
+    String id, {
+    required double monto,
+    bool registrarEnCorte = false,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/debtors/$id/pay',
+      body: {
+        'amount': monto,
+        if (registrarEnCorte) 'registrar_en_corte': true,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al registrar el abono.');
+    }
+    return PagoResultado.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarDeudor(String id) async {
+    final data = await _request('DELETE', '/debtors/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Cuenta eliminada.';
   }
 
   Future<ResumenReportes> getResumenReportes() async {

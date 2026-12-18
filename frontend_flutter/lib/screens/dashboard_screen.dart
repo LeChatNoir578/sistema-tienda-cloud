@@ -12,6 +12,7 @@ import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
 import '../models/cuenta.dart';
+import '../models/deudor.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
@@ -24,6 +25,7 @@ import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
+import 'deudores_screen.dart';
 import 'login_screen.dart';
 import 'reportes_dashboard_screen.dart';
 
@@ -508,6 +510,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Abre Fiado / Deudores con los productos del carrito actual.
+  Future<void> _abrirDeudores() async {
+    final carrito = _cuenta.items
+        .map(
+          (item) => DeudorItem(
+            nombre: item.producto.nombre,
+            cantidad: item.cantidad,
+            precio: item.isFreeItem
+                ? item.subtotal
+                : item.producto.precioVenta,
+          ),
+        )
+        .toList();
+    await Navigator.of(context).push(
+      DeudoresScreen.route(carrito: carrito),
+    );
+  }
+
   /// Abre la pantalla de ganancias y cortes; al volver refresca el stock.
   Future<void> _abrirReportes() async {
     await Navigator.of(context).push(ReportesDashboardScreen.route());
@@ -876,6 +896,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       vertical: horizontal,
       dense: dense,
     );
+    final fiado = _ActionTile(
+      icon: Icons.account_balance_wallet_outlined,
+      title: 'Fiado / Deudores',
+      subtitle: 'Quién debe y sus abonos',
+      accent: AppTheme.sand,
+      onTap: _abrirDeudores,
+      vertical: horizontal,
+      dense: dense,
+    );
 
     return GlassContainer(
       padding: EdgeInsets.all(dense ? 10 : 16),
@@ -942,6 +971,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 10),
+                fiado,
               ],
             )
           else ...[
@@ -952,6 +983,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             quitar,
             const SizedBox(height: 12),
             cobrar,
+            const SizedBox(height: 12),
+            fiado,
             if (!dense) ...[
               const Spacer(),
               const SizedBox(height: 14),

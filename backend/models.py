@@ -448,3 +448,90 @@ class HistoricoItemOut(BaseModel):
 class HistoricoOut(BaseModel):
     periodo: str
     elementos: list[HistoricoItemOut] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Fiado / Deudores
+# ---------------------------------------------------------------------------
+class DeudorItem(BaseModel):
+    """Renglón de lo que se llevó un deudor."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    nombre: str = Field(alias="name", min_length=1, max_length=200)
+    cantidad: int = Field(default=1, alias="quantity", ge=1, le=1_000_000)
+    precio: float = Field(default=0.0, alias="price", ge=0, le=100_000_000)
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre del artículo no puede estar vacío")
+        return limpio
+
+
+class DeudorCreate(BaseModel):
+    """Nueva cuenta de fiado (o suma a una existente con el mismo nombre)."""
+
+    name: str = Field(min_length=1, max_length=120)
+    reason: Optional[str] = Field(default=None, max_length=300)
+    items: list[DeudorItem] = Field(default_factory=list, max_length=100)
+    total_debt: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+
+    @field_validator("name")
+    @classmethod
+    def _name_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre de la persona no puede estar vacío")
+        return limpio
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return " ".join(value.split()) or None
+
+
+class DeudorCargo(BaseModel):
+    """Más productos o monto extra para una cuenta de fiado existente."""
+
+    items: list[DeudorItem] = Field(default_factory=list, max_length=100)
+    amount: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+    reason: Optional[str] = Field(default=None, max_length=300)
+
+
+class DeudorPago(BaseModel):
+    """Abono o liquidación de una cuenta de fiado."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    amount: float = Field(gt=0, le=100_000_000)
+    registrar_en_corte: bool = Field(default=False, alias="registrarEnCorte")
+
+
+class DeudorPagoOut(BaseModel):
+    status: Literal["partial", "paid_off"]
+    abonado: float
+    remaining: float
+    debtor: Optional["DeudorOut"] = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class DeudorOut(BaseModel):
+    id: str
+    name: str
+    reason: Optional[str] = None
+    items: list[DeudorItem] = Field(default_factory=list)
+    total_debt: float = 0
+    payments: list[dict] = Field(default_factory=list)
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class DeudorListOut(BaseModel):
+    debtors: list[DeudorOut] = Field(default_factory=list)
+    grand_total: float = 0
