@@ -65,5 +65,15 @@ void main() {
 
     expect(find.text('Sistema Tienda'), findsOneWidget);
     expect(find.text('Entrar al panel'), findsOneWidget);
+    expect(find.text('Crear perfil de negocio'), findsOneWidget);
+    expect(find.text('Usuario'), findsOneWidget);
+    expect(find.text('Contraseña'), findsOneWidget);
+
+    // Login limpio: sin textos técnicos ni configuración de servidor.
+    expect(find.text('Configurar servidor'), findsNothing);
+    expect(find.textContaining('Sesión protegida'), findsNothing);
+    expect(find.textContaining('onrender.com'), findsNothing);
+    expect(find.textContaining('Sistema de Tienda Cloud'), findsNothing);
+    expect(find.byIcon(Icons.nightlight_round), findsOneWidget);
   });
 }

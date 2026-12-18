@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
@@ -42,7 +44,9 @@ class ApiService {
   ApiService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
-  static const Duration _timeout = Duration(seconds: 25);
+  // Render (plan gratuito) duerme: la primera petición puede tardar.
+  static const Duration _timeout = Duration(seconds: 45);
+  static const Duration _loginTimeout = Duration(seconds: 60);
 
   void dispose() {
     _client.close();
@@ -77,7 +81,9 @@ class ApiService {
     Map<String, dynamic>? body,
     Map<String, String>? query,
     bool auth = true,
+    Duration? timeout,
   }) async {
+    final limite = timeout ?? _timeout;
     final uri = _uri(path, query);
     late final http.Response response;
 
@@ -86,7 +92,7 @@ class ApiService {
         case 'GET':
           response = await _client
               .get(uri, headers: _headers(auth: auth))
-              .timeout(_timeout);
+              .timeout(limite);
         case 'POST':
           response = await _client
               .post(
@@ -94,7 +100,7 @@ class ApiService {
                 headers: _headers(auth: auth),
                 body: jsonEncode(body ?? const <String, dynamic>{}),
               )
-              .timeout(_timeout);
+              .timeout(limite);
         case 'PATCH':
           response = await _client
               .patch(
@@ -102,7 +108,7 @@ class ApiService {
                 headers: _headers(auth: auth),
                 body: jsonEncode(body ?? const <String, dynamic>{}),
               )
-              .timeout(_timeout);
+              .timeout(limite);
         case 'PUT':
           response = await _client
               .put(
@@ -110,11 +116,11 @@ class ApiService {
                 headers: _headers(auth: auth),
                 body: jsonEncode(body ?? const <String, dynamic>{}),
               )
-              .timeout(_timeout);
+              .timeout(limite);
         case 'DELETE':
           response = await _client
               .delete(uri, headers: _headers(auth: auth))
-              .timeout(_timeout);
+              .timeout(limite);
         default:
           throw ApiException(400, 'Método HTTP no soportado: $method');
       }
@@ -206,24 +212,48 @@ class ApiService {
   Future<LoginResult> login({
     required String username,
     required String password,
+    void Function()? onColdStart,
   }) async {
-    final data = await _request(
-      'POST',
-      '/auth/login',
-      auth: false,
-      body: {'username': username, 'password': password},
-    );
-    if (data is! Map) {
-      throw ApiException(
-        500,
-        'Respuesta inválida del servidor al iniciar sesión.',
-      );
+    // Render puede tardar en despertar: reintenta en silencio ante timeout
+    // o error de red antes de reportar un fallo.
+    const intentos = 3;
+    for (var intento = 0; intento < intentos; intento++) {
+      try {
+        final data = await _request(
+          'POST',
+          '/auth/login',
+          auth: false,
+          timeout: _loginTimeout,
+          body: {'username': username, 'password': password},
+        );
+        if (data is! Map) {
+          throw ApiException(
+            500,
+            'Respuesta inválida del servidor al iniciar sesión.',
+          );
+        }
+        return LoginResult(
+          accessToken: (data['access_token'] ?? '').toString(),
+          tokenType: (data['token_type'] ?? 'bearer').toString(),
+          tienda: (data['tienda'] ?? 'Mi Tienda').toString(),
+          tiendaId: data['tienda_id']?.toString(),
+        );
+      } on ApiException catch (error) {
+        final reintentable = error.statusCode == 408 || error.statusCode == 503;
+        if (!reintentable || intento == intentos - 1) {
+          rethrow;
+        }
+        debugPrint(
+          'Render aún despertando (intento ${intento + 1}/$intentos): '
+          '${error.message}',
+        );
+        onColdStart?.call();
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
     }
-    return LoginResult(
-      accessToken: (data['access_token'] ?? '').toString(),
-      tokenType: (data['token_type'] ?? 'bearer').toString(),
-      tienda: (data['tienda'] ?? 'Mi Tienda').toString(),
-      tiendaId: data['tienda_id']?.toString(),
+    throw ApiException(
+      503,
+      'No se pudo conectar con el servidor.',
     );
   }
 

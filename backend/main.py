@@ -57,7 +57,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.0.0",
+    version="2.0.1",
     lifespan=lifespan,
 )
 
@@ -99,6 +99,12 @@ async def root() -> dict:
         "docs": "/docs",
         "health": "/api/v1/health",
     }
+
+
+@app.get("/health", tags=["Sistema"])
+async def health_root():
+    """Health ligero para Render y monitoreo (sin prefijo)."""
+    return await health()
 
 
 @app.get("/api/v1/health", tags=["Sistema"])
