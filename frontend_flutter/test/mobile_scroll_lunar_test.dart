@@ -155,16 +155,15 @@ void main() {
     },
   );
 
-  testWidgets('Lunar Stillness palette constants', (tester) async {
-    expect(AppTheme.velvetBlack, const Color(0xFF0D0E15));
-    expect(AppTheme.velvetSurface, const Color(0xFF262C3E));
-    expect(AppTheme.glassSurface, const Color(0xFF262C3E));
-    expect(AppTheme.sand, const Color(0xFFD8BCA8));
-    expect(AppTheme.sandLight, const Color(0xFFF2ECE4));
-    expect(AppTheme.slateSecondary, const Color(0xFF404457));
-    expect(AppTheme.silverMuted, const Color(0xFF92827F));
-    expect(AppTheme.roseMuted, const Color(0xFFAE968D));
-    expect(AppTheme.borderMuted, const Color(0xFF7D7477));
+  testWidgets('Dark Luxury palette constants', (tester) async {
+    expect(AppTheme.velvetBlack, const Color(0xFF0D0D0D));
+    expect(AppTheme.velvetSurface, const Color(0xFF1C1C1E));
+    expect(AppTheme.glassSurface, const Color(0xFF1C1C1E));
+    expect(AppTheme.sand, const Color(0xFFB08D57));
+    expect(AppTheme.sandLight, const Color(0xFFEAEAEA));
+    expect(AppTheme.debtorSurface, const Color(0xFF09221F));
+    expect(AppTheme.debtorText, const Color(0xFFD0E2E5));
+    expect(AppTheme.glassBorder, const Color(0x33B08D57));
   });
 
   testWidgets('Moon icon replaces storefront in dashboard + login headers', (
@@ -940,5 +939,180 @@ void main() {
     expect(deudor.itemsTexto, '3× Pan');
     expect(deudor.pagos.single.monto, 5);
     expect(deudor.totalDeuda, 7.5);
+  });
+
+  testWidgets('Importes y Encargos: listas, alta y marcar entregado local', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var getDeposits = 0;
+    var getOrders = 0;
+    final deposits = <Map<String, dynamic>>[
+      {
+        'id': 'dep1',
+        'name': 'Doña María',
+        'bottles_count': 3,
+        'is_borrowed': false,
+        'refund_amount': 45.0,
+        'created_at': '2026-12-18T10:00:00Z',
+      },
+      {
+        'id': 'dep2',
+        'name': 'Don Pedro',
+        'bottles_count': 2,
+        'is_borrowed': true,
+        'refund_amount': 0.0,
+        'created_at': '2026-12-18T09:00:00Z',
+      },
+    ];
+    final orders = <Map<String, dynamic>>[
+      {
+        'id': 'ord1',
+        'name': 'Ana',
+        'description': '2 cajas de galletas Marías',
+        'created_at': '2026-12-18T10:00:00Z',
+      },
+    ];
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      final method = request.method;
+      if (method == 'GET' && path.endsWith('/debtors')) {
+        return http.Response(
+          jsonEncode({'debtors': [], 'grand_total': 0}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (method == 'GET' && path.endsWith('/deposits')) {
+        getDeposits += 1;
+        return http.Response(
+          jsonEncode(deposits),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (method == 'GET' && path.endsWith('/orders')) {
+        getOrders += 1;
+        return http.Response(
+          jsonEncode(orders),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (method == 'POST' && path.endsWith('/deposits')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final nuevo = {
+          'id': 'dep3',
+          'name': body['name'],
+          'bottles_count': body['bottles_count'],
+          'is_borrowed': body['is_borrowed'],
+          'refund_amount': body['is_borrowed'] ? 0.0 : body['refund_amount'],
+          'created_at': '2026-12-18T11:00:00Z',
+        };
+        deposits.insert(0, nuevo);
+        return http.Response(
+          jsonEncode(nuevo),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (method == 'DELETE' && path.contains('/deposits/')) {
+        final id = path.split('/').last;
+        deposits.removeWhere((d) => d['id'] == id);
+        return http.Response(
+          jsonEncode({'ok': true, 'mensaje': 'Envases entregados'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (method == 'DELETE' && path.contains('/orders/')) {
+        final id = path.split('/').last;
+        orders.removeWhere((o) => o['id'] == id);
+        return http.Response(
+          jsonEncode({'ok': true, 'mensaje': 'Encargo entregado'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: DeudoresScreen(api: api),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // --- Importes ---
+    await tester.tap(find.text('Importes'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull, reason: 'tras abrir Importes');
+    expect(getDeposits, 1);
+    expect(find.text('Doña María'), findsOneWidget);
+    expect(find.text('3 envases'), findsOneWidget);
+    // Aparece en el resumen (total por regresar) y en la tarjeta.
+    expect(find.text('\$45.00'), findsNWidgets(2));
+    expect(find.text('Envase prestado (sin devolución)'), findsOneWidget);
+
+    // Entregar el primero: sale de la lista sin recargar.
+    await tester.tap(find.text('Marcar como entregado / resuelto').first);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Doña María'), findsNothing);
+    expect(getDeposits, 1);
+
+    // Alta de un importe prestado.
+    await tester.tap(find.text('+ Agregar Importe'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull, reason: 'tras abrir el modal');
+    await tester.enterText(find.byType(TextFormField).first, 'Luis');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: 'tras marcar prestado');
+    await tester.ensureVisible(find.text('Guardar Importe'));
+    await tester.pump();
+    await tester.tap(find.text('Guardar Importe'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(tester.takeException(), isNull, reason: 'tras guardar importe');
+    expect(find.text('Luis'), findsOneWidget);
+    expect(find.text('Envase prestado (sin devolución)'), findsNWidgets(2));
+    expect(getDeposits, 1); // actualización local, sin recargar
+
+    // --- Encargos ---
+    await tester.tap(find.text('Encargos'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(getOrders, 1);
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('2 cajas de galletas Marías'), findsOneWidget);
+
+    await tester.tap(find.text('Completado / Entregado'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Ana'), findsNothing);
+    expect(getOrders, 1);
   });
 }

@@ -224,7 +224,7 @@ class _CantidadDialogState extends State<CantidadDialog> {
                       borderSide: BorderSide(
                         color: _excedeMax
                             ? AppTheme.danger.withValues(alpha: 0.85)
-                            : const Color(0xFF5B5A66),
+                            : const Color(0x33B08D57),
                       ),
                     ),
                     focusedBorder: OutlineInputBorder(
@@ -279,7 +279,7 @@ class _CantidadDialogState extends State<CantidadDialog> {
                   decoration: BoxDecoration(
                     color: AppTheme.slateSecondary.withValues(alpha: 0.40),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF5B5A66)),
+                    border: Border.all(color: const Color(0x33B08D57)),
                   ),
                   child: Row(
                     children: [
@@ -338,9 +338,9 @@ class _AtajoChip extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xCC262C3E),
+            color: const Color(0xCC1C1C1E),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFF5B5A66)),
+            border: Border.all(color: const Color(0x33B08D57)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

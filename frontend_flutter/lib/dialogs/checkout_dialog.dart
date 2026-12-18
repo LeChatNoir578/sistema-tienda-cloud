@@ -1399,9 +1399,9 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                     height: 36,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xCC262C3E),
+                      color: const Color(0xCC1C1C1E),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFF5B5A66)),
+                      border: Border.all(color: const Color(0x33B08D57)),
                     ),
                     child: Text(
                       '${item.cantidad}',

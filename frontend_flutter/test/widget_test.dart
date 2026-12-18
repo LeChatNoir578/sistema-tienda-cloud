@@ -51,7 +51,7 @@ void main() {
     );
     expect(theme.assetPath, 'assets/images/fondo_paisaje.jpg');
     expect(theme.blurSigmaX, 8.0); // Lunar Stillness: blur 8x8 en móvil
-    expect(theme.glassTintColor, const Color(0xFF262C3E)); // pizarra
+    expect(theme.glassTintColor, const Color(0xFF1C1C1E)); // carbón
   });
 
   testWidgets('La app muestra la pantalla de login', (tester) async {

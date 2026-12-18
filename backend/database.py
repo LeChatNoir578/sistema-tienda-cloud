@@ -148,6 +148,16 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_debtors_tienda_deuda",
     )
 
+    # Importes (envases) y encargos: listas por negocio, más recientes primero.
+    await db.deposits.create_index(
+        [("tienda_id", ASCENDING), ("created_at", DESCENDING)],
+        name="ix_deposits_tienda_fecha",
+    )
+    await db.orders.create_index(
+        [("tienda_id", ASCENDING), ("created_at", DESCENDING)],
+        name="ix_orders_tienda_fecha",
+    )
+
     await db.facturas.create_index(
         [("tienda_id", ASCENDING), ("folio", ASCENDING)],
         unique=True,

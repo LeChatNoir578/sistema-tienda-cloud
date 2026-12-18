@@ -535,3 +535,62 @@ class DeudorOut(BaseModel):
 class DeudorListOut(BaseModel):
     debtors: list[DeudorOut] = Field(default_factory=list)
     grand_total: float = 0
+
+
+# ---------------------------------------------------------------------------
+# Importes (envases retornables) y Encargos
+# ---------------------------------------------------------------------------
+class DepositoCreate(BaseModel):
+    """Envase que se deja o se presta y el dinero a regresar."""
+
+    name: str = Field(min_length=1, max_length=120)
+    bottles_count: int = Field(default=1, ge=1, le=100_000)
+    is_borrowed: bool = False
+    refund_amount: float = Field(default=0, ge=0, le=100_000_000)
+
+    @field_validator("name")
+    @classmethod
+    def _name_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre de la persona no puede estar vacío")
+        return limpio
+
+
+class DepositoOut(BaseModel):
+    id: str
+    name: str
+    bottles_count: int
+    is_borrowed: bool
+    refund_amount: float
+    created_at: Optional[datetime] = None
+
+
+class EncargoCreate(BaseModel):
+    """Pedido especial que deja una persona."""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("name")
+    @classmethod
+    def _name_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre de la persona no puede estar vacío")
+        return limpio
+
+    @field_validator("description")
+    @classmethod
+    def _descripcion_limpia(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("La descripción del encargo no puede estar vacía")
+        return limpio
+
+
+class EncargoOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    created_at: Optional[datetime] = None

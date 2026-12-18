@@ -422,7 +422,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    const ColoredBox(color: Color(0xFF03121B)),
+                    const ColoredBox(color: Color(0xFF0D0D0D)),
                     MobileScanner(
                       key: ValueKey('scanner-$_scannerSession'),
                       controller: _controller,
@@ -777,9 +777,9 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                 height: 46,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xCC262C3E),
+                  color: const Color(0xCC1C1C1E),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF5B5A66)),
+                  border: Border.all(color: const Color(0x33B08D57)),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,

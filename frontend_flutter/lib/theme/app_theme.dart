@@ -1,80 +1,82 @@
 import 'package:flutter/material.dart';
 
-/// Paleta **Lunar Stillness** del Sistema de Tienda Cloud + crystal glass.
+/// Paleta **Dark Luxury** del Sistema de Tienda Cloud + crystal glass.
 ///
 /// Los nombres históricos se conservan para no romper widgets, pero ahora
-/// apuntan a la paleta nocturna / arena lunar de alto contraste.
+/// apuntan al negro mate / carbón / dorado bronce de alto contraste.
 class AppTheme {
   AppTheme._();
 
-  // Fondo atmosférico.
-  static const Color velvetBlack = Color(0xFF0D0E15); // negro azulado profundo
-  static const Color velvetSurface = Color(0xFF262C3E); // azul pizarra oscuro
-  static const Color deepEmerald = Color(0xFF0D0E15);
-  static const Color deepEmeraldBright = Color(0xFF262C3E);
+  // Fondo y superficies globales.
+  static const Color velvetBlack = Color(0xFF0D0D0D); // negro profundo mate
+  static const Color velvetSurface = Color(0xFF1C1C1E); // gris carbón oscuro
+  static const Color deepEmerald = Color(0xFF0D0D0D);
+  static const Color deepEmeraldBright = Color(0xFF1C1C1E);
 
-  // Superficies Crystal Glass.
-  static const Color glassSurface = Color(0xFF262C3E); // #262C3E
-  static const double glassOpacity = 0.60; // 55–65%
-  static const Color glassBorder = Color(0x595B5A66); // #5B5A66 al 35%
+  // Crystal Glass.
+  static const Color glassSurface = Color(0xFF1C1C1E);
+  static const double glassOpacity = 0.60;
+  static const Color glassBorder = Color(0x33B08D57); // #B08D57 al 20%
 
-  // Acentos Lunar Stillness.
-  static const Color sand = Color(0xFFD8BCA8); // arena lunar cálido
-  static const Color sandLight = Color(0xFFF2ECE4); // blanco marfil suave
-  static const Color slateSecondary = Color(0xFF404457); // secundario
-  static const Color borderMuted = Color(0xFF7D7477); // borde
-  static const Color silverMuted = Color(
-    0xFF92827F,
-  ); // restar/quitar + detalles
-  static const Color roseMuted = Color(0xFFAE968D); // subtítulos/etiquetas
+  // Acentos Dark Luxury.
+  static const Color sand = Color(0xFFB08D57); // dorado bronce
+  static const Color sandLight = Color(0xFFEAEAEA); // blanco suave
+  static const Color slateSecondary = Color(0xFF2A2A2D);
+  static const Color borderMuted = Color(0xFFB08D57);
+  static const Color silverMuted = Color(0xFFB08D57);
+  static const Color roseMuted = Color(0xFFEAEAEA);
 
-  // Nombres usados por el resto de la app (remap a Lunar Stillness).
+  // Zona Deudores / Importes / Encargos.
+  static const Color debtorSurface = Color(0xFF09221F); // esmeralda nocturno
+  static const Color debtorText = Color(0xFFD0E2E5); // azul hielo / plata
+
+  // Nombres usados por el resto de la app.
   static const Color emerald = sand;
   static const Color emeraldGlow = sand;
   static const Color accent = sand;
   static const Color accentBlue = sand;
   static const Color ivory = sandLight;
-  static const Color mint = roseMuted;
+  static const Color mint = sand;
   static const Color amber = sand;
-  static const Color terracotta = silverMuted;
-  static const Color terracottaLight = roseMuted;
+  static const Color terracotta = sand;
+  static const Color terracottaLight = Color(0xFFE38A78);
   static const Color warning = sand;
   static const Color success = sand;
-  static const Color danger = Color(0xFFE38A78); // error legible sobre oscuro
+  static const Color danger = Color(0xFFE38A78); // sólo errores/destructivo
   static const Color deepSurface = glassSurface;
 
-  /// Degradado diagonal principal: negro azulado → azul pizarra.
+  /// Degradado diagonal principal: negro mate → carbón.
   static const LinearGradient atmosphereGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [velvetBlack, velvetSurface],
   );
 
-  /// Resplandor radial lunar arriba a la izquierda.
+  /// Resplandor radial dorado arriba a la izquierda.
   static final RadialGradient glowTopLeft = RadialGradient(
     center: const Alignment(-0.9, -0.95),
     radius: 1.2,
     colors: [
-      slateSecondary.withValues(alpha: 0.55),
-      slateSecondary.withValues(alpha: 0.18),
+      sand.withValues(alpha: 0.10),
+      sand.withValues(alpha: 0.04),
       Colors.transparent,
     ],
     stops: const [0.0, 0.45, 1.0],
   );
 
-  /// Resplandor radial arena abajo a la derecha.
+  /// Resplandor radial dorado abajo a la derecha.
   static final RadialGradient glowBottomRight = RadialGradient(
     center: const Alignment(0.95, 1.0),
     radius: 1.25,
     colors: [
-      sand.withValues(alpha: 0.10),
-      slateSecondary.withValues(alpha: 0.14),
+      sand.withValues(alpha: 0.07),
+      sand.withValues(alpha: 0.03),
       Colors.transparent,
     ],
     stops: const [0.0, 0.5, 1.0],
   );
 
-  /// Viñeta oscura para descansar la vista y dar profundidad.
+  /// Viñeta oscura para dar profundidad.
   static const LinearGradient vignette = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -100,7 +102,7 @@ class AppTheme {
           brightness: Brightness.dark,
         ).copyWith(
           primary: sand,
-          secondary: sand,
+          secondary: sandLight,
           surface: glassSurface,
           error: danger,
           onPrimary: velvetBlack,
@@ -124,7 +126,7 @@ class AppTheme {
         selectionHandleColor: sand,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: const Color(0xF2262C3E),
+        backgroundColor: const Color(0xF21C1C1E),
         contentTextStyle: const TextStyle(color: sandLight, fontSize: 14.5),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
@@ -134,7 +136,7 @@ class AppTheme {
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: const Color(0xF2262C3E),
+          color: const Color(0xF21C1C1E),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: glassBorder),
         ),

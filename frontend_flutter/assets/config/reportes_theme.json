@@ -4,25 +4,25 @@
   "art_style": "clean_crystal_glass_atmosphere",
   "scene_description": "Lunar Stillness: negro azulado profundo a azul pizarra con acentos arena lunar, paneles cristal limpios.",
   "color_palette": {
-    "velvet_black": "#0D0E15",
-    "slate": "#262C3E",
-    "sand": "#D8BCA8",
-    "silver": "#AE968D"
+    "velvet_black": "#0D0D0D",
+    "carbon": "#1C1C1E",
+    "bronze_gold": "#B08D57",
+    "soft_white": "#EAEAEA"
   },
   "glassmorphism_calibration": {
     "luminance": "low",
-    "background_scrim_overlay": "rgba(13, 14, 21, 0.25)",
-    "glass_tint_color": "#262C3E",
+    "background_scrim_overlay": "rgba(13, 13, 13, 0.25)",
+    "glass_tint_color": "#1C1C1E",
     "glass_opacity_start": 0.7,
     "glass_opacity_end": 0.6,
     "blur_sigma_x": 8.0,
     "blur_sigma_y": 8.0,
-    "border_color": "rgba(91, 90, 102, 0.35)",
+    "border_color": "rgba(176, 141, 87, 0.20)",
     "border_width": 1.2,
-    "text_primary": "#D8BCA8",
-    "text_secondary": "#AE968D",
-    "accent_button": "#D8BCA8",
-    "accent_highlight": "#404457"
+    "text_primary": "#B08D57",
+    "text_secondary": "#EAEAEA",
+    "accent_button": "#B08D57",
+    "accent_highlight": "#EAEAEA"
   },
   "asset_path": "assets/images/fondo_paisaje.jpg"
 }

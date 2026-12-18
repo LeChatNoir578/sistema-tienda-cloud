@@ -44,11 +44,7 @@ class AgregarDeudorDialog extends StatefulWidget {
       barrierColor: Colors.black.withValues(alpha: 0.66),
       builder: (_) => GlassThemeScope(
         theme: resolved,
-        child: AgregarDeudorDialog(
-          api: api,
-          deudor: deudor,
-          carrito: carrito,
-        ),
+        child: AgregarDeudorDialog(api: api, deudor: deudor, carrito: carrito),
       ),
     );
   }
@@ -344,7 +340,9 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
                             decimal: true,
                           ),
                           inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[0-9.,]'),
+                            ),
                           ],
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => _agregarItem(),
@@ -450,9 +448,9 @@ class _ItemChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xCC262C3E),
+        color: const Color(0xCC1C1C1E),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF5B5A66)),
+        border: Border.all(color: const Color(0x33B08D57)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

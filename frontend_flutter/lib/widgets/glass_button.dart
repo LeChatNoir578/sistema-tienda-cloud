@@ -19,6 +19,7 @@ class GlassButton extends StatelessWidget {
     this.tint,
     this.filled = false,
     this.expanded = true,
+    this.foreground,
     this.fontSize = 15,
     this.padding = const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
   });
@@ -31,6 +32,9 @@ class GlassButton extends StatelessWidget {
   final Color? tint;
   final bool filled;
   final bool expanded;
+
+  /// Color del texto/ícono (por defecto: oscuro en primary, arena en el resto).
+  final Color? foreground;
   final double fontSize;
   final EdgeInsetsGeometry padding;
 
@@ -40,8 +44,8 @@ class GlassButton extends StatelessWidget {
     final base = tint ?? (primary ? AppTheme.sand : AppTheme.borderMuted);
     // Principal: arena `#D8BCA8` + texto `#0D0E15`. Secundario `#404457` +
     // arena. Restar/Eliminar (tint): `#92827F`/`#7D7477` + arena sutil.
-    const textColor = AppTheme.sand;
-    final Color textColorResolved = primary ? AppTheme.velvetBlack : textColor;
+    final Color textColorResolved =
+        foreground ?? (primary ? AppTheme.velvetBlack : AppTheme.sand);
     final disabled = onPressed == null || loading;
 
     final Gradient gradient;

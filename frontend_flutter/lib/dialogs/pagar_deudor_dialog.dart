@@ -233,9 +233,9 @@ class _PagarDeudorDialogState extends State<PagarDeudorDialog> {
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xCC262C3E),
+                    color: const Color(0xCC1C1C1E),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF5B5A66)),
+                    border: Border.all(color: const Color(0x33B08D57)),
                   ),
                   child: Row(
                     children: [
@@ -276,9 +276,8 @@ class _PagarDeudorDialogState extends State<PagarDeudorDialog> {
                         height: 44,
                         child: Checkbox(
                           value: _registrarEnCorte,
-                          onChanged: (v) => setState(
-                            () => _registrarEnCorte = v ?? false,
-                          ),
+                          onChanged: (v) =>
+                              setState(() => _registrarEnCorte = v ?? false),
                           activeColor: AppTheme.sand,
                           checkColor: AppTheme.velvetBlack,
                           side: const BorderSide(

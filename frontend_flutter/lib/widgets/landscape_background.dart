@@ -13,7 +13,7 @@ class LandscapeBackground extends StatelessWidget {
     super.key,
     required this.child,
     this.assetPath = '',
-    this.scrimOverlay = const Color(0x1F070A08),
+    this.scrimOverlay = const Color(0x1F0D0D0D),
     this.fallbackGradient,
     this.safeArea = false,
   });

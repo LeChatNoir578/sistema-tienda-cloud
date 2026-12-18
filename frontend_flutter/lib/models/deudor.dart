@@ -1,10 +1,6 @@
 /// Renglón de lo que se llevó un deudor.
 class DeudorItem {
-  const DeudorItem({
-    required this.nombre,
-    this.cantidad = 1,
-    this.precio = 0,
-  });
+  const DeudorItem({required this.nombre, this.cantidad = 1, this.precio = 0});
 
   final String nombre;
   final int cantidad;
@@ -65,9 +61,22 @@ class Deudor {
   final DateTime? actualizadoEn;
 
   /// Texto breve con lo que se llevó (para la tarjeta).
-  String get itemsTexto => items
-      .map((item) => '${item.cantidad}× ${item.nombre}')
-      .join(' · ');
+  String get itemsTexto =>
+      items.map((item) => '${item.cantidad}× ${item.nombre}').join(' · ');
+
+  /// Copia con el saldo actualizado (para reflejar abonos sin recargar).
+  Deudor copyWith({double? totalDeuda, List<PagoDeudor>? pagos}) {
+    return Deudor(
+      id: id,
+      nombre: nombre,
+      motivo: motivo,
+      items: items,
+      totalDeuda: totalDeuda ?? this.totalDeuda,
+      pagos: pagos ?? this.pagos,
+      creadoEn: creadoEn,
+      actualizadoEn: actualizadoEn,
+    );
+  }
 
   factory Deudor.fromJson(Map<String, dynamic> json) {
     return Deudor(

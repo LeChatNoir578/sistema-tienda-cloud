@@ -399,7 +399,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (termino.isNotEmpty) {
       final texto =
           '${producto.nombre} ${producto.codigoBarras ?? ''} '
-          '${producto.categoria} ${producto.especificacionesTexto}'
+                  '${producto.categoria} ${producto.especificacionesTexto}'
               .toLowerCase();
       if (!texto.contains(termino)) {
         return false;
@@ -517,15 +517,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           (item) => DeudorItem(
             nombre: item.producto.nombre,
             cantidad: item.cantidad,
-            precio: item.isFreeItem
-                ? item.subtotal
-                : item.producto.precioVenta,
+            precio: item.isFreeItem ? item.subtotal : item.producto.precioVenta,
           ),
         )
         .toList();
-    await Navigator.of(context).push(
-      DeudoresScreen.route(carrito: carrito),
-    );
+    await Navigator.of(context).push(DeudoresScreen.route(carrito: carrito));
   }
 
   /// Abre la pantalla de ganancias y cortes; al volver refresca el stock.
