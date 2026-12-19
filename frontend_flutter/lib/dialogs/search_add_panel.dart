@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../models/cuenta.dart';
@@ -302,6 +303,8 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
               constraints: const BoxConstraints(maxHeight: 330),
               child: ListView.separated(
                 shrinkWrap: true,
+                addAutomaticKeepAlives: false,
+                scrollCacheExtent: ScrollCacheExtent.pixels(250),
                 padding: EdgeInsets.zero,
                 itemCount: _resultados.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 7),
@@ -500,7 +503,7 @@ class MethodSelector extends StatelessWidget {
     required this.onChanged,
   });
 
-  /// 'search' o 'scanner'.
+  /// 'search', 'scanner' o 'manual'.
   final String selected;
   final ValueChanged<String> onChanged;
 
@@ -530,6 +533,15 @@ class MethodSelector extends StatelessWidget {
               icon: Icons.qr_code_scanner_rounded,
               selected: selected == 'scanner',
               onTap: () => onChanged('scanner'),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _MetodoTab(
+              label: 'Monto manual',
+              icon: Icons.dialpad_rounded,
+              selected: selected == 'manual',
+              onTap: () => onChanged('manual'),
             ),
           ),
         ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
+import '../utils/navigation.dart';
 import '../config/screen_theme.dart';
 import '../models/reporte.dart';
 import '../services/api_service.dart';
@@ -17,9 +18,7 @@ class ReportesDashboardScreen extends StatefulWidget {
   const ReportesDashboardScreen({super.key});
 
   static Route<void> route() {
-    return MaterialPageRoute<void>(
-      builder: (_) => const ReportesDashboardScreen(),
-    );
+    return instantRoute<void>(const ReportesDashboardScreen());
   }
 
   @override

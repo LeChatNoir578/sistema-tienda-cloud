@@ -128,83 +128,87 @@ class _ScannerViewState extends State<ScannerView> {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(widget.borderRadius);
-    return SizedBox(
-      height: widget.height,
-      child: ClipRRect(
-        borderRadius: radius,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final w = constraints.maxWidth;
-            final h = constraints.maxHeight;
-            // Ventana horizontal centrada ~80% ancho × ~32% alto.
-            final scanWindow = Rect.fromCenter(
-              center: Offset(w / 2, h / 2),
-              width: w * 0.80,
-              height: h * 0.32,
-            );
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: AppTheme.velvetBlack),
-                // Tocar para re-enfocar.
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (_) => _refocus(),
-                  child: MobileScanner(
-                    key: widget.scannerKey,
-                    controller: widget.controller,
-                    fit: BoxFit.cover,
-                    // `scanWindow` NO funciona en Flutter Web; se analiza todo
-                    // el fotograma y el recuadro es solo decorativo.
-                    onDetect: widget.onDetect,
-                    errorBuilder: (context, error) => _buildCamaraError(error),
-                    placeholderBuilder: (context) => const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2.4),
-                    ),
-                  ),
-                ),
-                // Ventana de escaneo iluminada + línea guía central.
-                _ScanOverlay(rect: scanWindow, active: widget.flash),
-                // Badge de estado arriba del visor.
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  right: 56,
-                  child: _StatusBadge(
-                    active: widget.active,
-                    connectionError: widget.connectionError,
-                    lastCode: widget.lastCode,
-                  ),
-                ),
-                // Controles táctiles.
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: _TorchButton(on: _torchOn, onTap: _toggleTorch),
-                ),
-                Positioned(
-                  left: 8,
-                  right: 8,
-                  bottom: 8,
-                  child: _ZoomControls(zoom: _zoom, onZoom: _setZoom),
-                ),
-                if (widget.flash)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: AppTheme.emeraldGlow,
-                            width: 3,
-                          ),
-                          borderRadius: radius,
-                        ),
+    // La cámara se repinta aparte: un cambio del carrito no la redibuja.
+    return RepaintBoundary(
+      child: SizedBox(
+        height: widget.height,
+        child: ClipRRect(
+          borderRadius: radius,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              final h = constraints.maxHeight;
+              // Ventana horizontal centrada ~80% ancho × ~32% alto.
+              final scanWindow = Rect.fromCenter(
+                center: Offset(w / 2, h / 2),
+                width: w * 0.80,
+                height: h * 0.32,
+              );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ColoredBox(color: AppTheme.velvetBlack),
+                  // Tocar para re-enfocar.
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (_) => _refocus(),
+                    child: MobileScanner(
+                      key: widget.scannerKey,
+                      controller: widget.controller,
+                      fit: BoxFit.cover,
+                      // `scanWindow` NO funciona en Flutter Web; se analiza todo
+                      // el fotograma y el recuadro es solo decorativo.
+                      onDetect: widget.onDetect,
+                      errorBuilder: (context, error) =>
+                          _buildCamaraError(error),
+                      placeholderBuilder: (context) => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2.4),
                       ),
                     ),
                   ),
-              ],
-            );
-          },
+                  // Ventana de escaneo iluminada + línea guía central.
+                  _ScanOverlay(rect: scanWindow, active: widget.flash),
+                  // Badge de estado arriba del visor.
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    right: 56,
+                    child: _StatusBadge(
+                      active: widget.active,
+                      connectionError: widget.connectionError,
+                      lastCode: widget.lastCode,
+                    ),
+                  ),
+                  // Controles táctiles.
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: _TorchButton(on: _torchOn, onTap: _toggleTorch),
+                  ),
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    child: _ZoomControls(zoom: _zoom, onZoom: _setZoom),
+                  ),
+                  if (widget.flash)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: AppTheme.emeraldGlow,
+                              width: 3,
+                            ),
+                            borderRadius: radius,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

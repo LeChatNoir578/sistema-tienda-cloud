@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -21,6 +22,7 @@ import 'add_product_dialog.dart';
 import 'cantidad_dialog.dart';
 import 'deduction_dialog.dart';
 import 'free_item_dialog.dart';
+import 'manual_amount_pad.dart';
 import 'search_add_panel.dart';
 
 /// Resultado de la ventana de cobro.
@@ -88,7 +90,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   bool _flash = false;
   bool _scannerError = false;
 
-  /// Método de captura activo: 'search' o 'scanner'.
+  /// Método de captura activo: 'search', 'scanner' o 'manual'.
   String _metodo = 'scanner';
 
   /// Último código leído por la cámara (para el badge de estado).
@@ -418,6 +420,27 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     });
   }
 
+  /// Agrega un monto tecleado a mano como renglón libre de la cuenta.
+  void _agregarMontoManual(double monto, String concepto) {
+    setState(() {
+      _error = null;
+      _cuenta.agregarLibre(nombre: concepto, monto: monto);
+      _aviso = '$concepto · ${formatMoney(monto)} agregado a la cuenta.';
+      _tono = _Tono.ok;
+    });
+    unawaited(HapticFeedback.selectionClick());
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            '$concepto · ${formatMoney(monto)} agregado '
+            '(${formatMoney(_cuenta.total)} en total)',
+          ),
+        ),
+      );
+  }
+
   /// Abre el diálogo de producto libre / a granel (sin código, sin stock).
   Future<void> _abrirProductoLibre() async {
     if (_cobrando) {
@@ -486,7 +509,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       return;
     }
     setState(() => _metodo = metodo);
-    if (metodo == 'search') {
+    if (metodo != 'scanner') {
+      // Libera la cámara al salir del escáner (batería y RAM).
       try {
         await _controller.stop();
       } catch (_) {
@@ -758,6 +782,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 cuenta: _cuenta,
                 onCuentaCambiada: () => setState(() {}),
               )
+            else if (_metodo == 'manual')
+              ManualAmountPad(onAdd: _agregarMontoManual)
             else
               _buildEscaner(alto: altoScanner),
           ],
@@ -769,7 +795,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             children: [
               SizedBox(width: 360, child: SingleChildScrollView(child: metodo)),
               const SizedBox(width: 14),
-              Expanded(child: _buildCuenta()),
+              Expanded(child: RepaintBoundary(child: _buildCuenta())),
             ],
           );
         }
@@ -782,7 +808,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             children: [
               metodo,
               const SizedBox(height: 10),
-              _buildCuenta(compact: true),
+              RepaintBoundary(child: _buildCuenta(compact: true)),
             ],
           ),
         );
@@ -1208,6 +1234,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     final items = _cuenta.items;
     return ListView.separated(
       padding: EdgeInsets.zero,
+      addAutomaticKeepAlives: false,
+      scrollCacheExtent: ScrollCacheExtent.pixels(250),
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: 7),
       itemBuilder: (context, index) {

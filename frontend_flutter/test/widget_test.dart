@@ -61,7 +61,7 @@ void main() {
       fallback: ScreenTheme.dashboardFallback,
     );
     expect(theme.assetPath, 'assets/images/fondo_paisaje.jpg');
-    expect(theme.blurSigmaX, 8.0); // Lunar Stillness: blur 8x8 en móvil
+    expect(theme.blurSigmaX, 0.0); // sin BackdropFilter (rendimiento móvil)
     expect(theme.glassTintColor, const Color(0xFF1C1C1E)); // carbón
   });
 

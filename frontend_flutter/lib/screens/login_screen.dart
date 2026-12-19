@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
+import '../utils/navigation.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/register_business_dialog.dart';
 import '../services/api_service.dart';
@@ -18,9 +19,7 @@ class LoginScreen extends StatefulWidget {
   final String? mensaje;
 
   static Route<void> route({String? mensaje}) {
-    return MaterialPageRoute<void>(
-      builder: (_) => LoginScreen(mensaje: mensaje),
-    );
+    return instantRoute<void>(LoginScreen(mensaje: mensaje));
   }
 
   @override

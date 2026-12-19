@@ -47,8 +47,9 @@ class ProductCard extends StatelessWidget {
     return GlassContainer(
       padding: const EdgeInsets.all(14),
       borderRadius: 18,
-      // Tarjeta repetida en lista: sin BackdropFilter (costo alto en móvil).
+      // Tarjeta repetida en lista: sin BackdropFilter ni sombra (GPU).
       blur: 0,
+      showShadow: false,
       borderColor: const Color(0x33B08D57),
       gradient: const LinearGradient(
         begin: Alignment.topLeft,

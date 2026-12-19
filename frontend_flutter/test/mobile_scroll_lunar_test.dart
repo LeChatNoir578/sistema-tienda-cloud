@@ -13,6 +13,7 @@ import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
+import 'package:sistema_tienda_cloud/dialogs/manual_amount_pad.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
@@ -1129,5 +1130,90 @@ void main() {
     }
     expect(find.text('Ana'), findsNothing);
     expect(getOrders, 1);
+  });
+
+  testWidgets('Monto manual: suma varios precios y agrega a la cuenta', (
+    tester,
+  ) async {
+    double? monto;
+    String? concepto;
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pump(
+      tester,
+      Scaffold(
+        body: SingleChildScrollView(
+          child: ManualAmountPad(
+            onAdd: (m, c) {
+              monto = m;
+              concepto = c;
+            },
+          ),
+        ),
+      ),
+    );
+
+    // 15 + 22 = 37
+    for (final tecla in ['1', '5']) {
+      await tester.tap(find.text(tecla).first);
+      await tester.pump();
+    }
+    await tester.tap(find.text('+ Sumar'));
+    await tester.pump();
+    for (final tecla in ['2', '2']) {
+      await tester.tap(find.text(tecla).first);
+      await tester.pump();
+    }
+    expect(find.text('\$37.00'), findsOneWidget);
+
+    // Se confirma el 22 acumulado antes de teclear el siguiente precio.
+    await tester.tap(find.text('+ Sumar'));
+    await tester.pump();
+
+    // Punto decimal y borrar: 8.5 -> 8. -> 8
+    await tester.tap(find.text('8').first);
+    await tester.pump();
+    await tester.tap(find.text('.').first);
+    await tester.pump();
+    await tester.tap(find.text('5').first);
+    await tester.pump();
+    expect(find.text('\$45.50'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.backspace_outlined));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.backspace_outlined));
+    await tester.pump();
+    expect(find.text('\$45.00'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Agregar a la cuenta'));
+    await tester.tap(find.text('Agregar a la cuenta'));
+    await tester.pump();
+
+    expect(monto, 45.0);
+    expect(concepto, 'Venta rápida');
+    // Se reinicia el visor.
+    expect(find.text('\$0.00'), findsOneWidget);
+  });
+
+  testWidgets('MethodSelector ofrece los 3 métodos de cobro', (tester) async {
+    var selected = 'scanner';
+    await _pump(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) => MethodSelector(
+          selected: selected,
+          onChanged: (v) => setState(() => selected = v),
+        ),
+      ),
+    );
+    expect(find.text('Buscar y agregar'), findsOneWidget);
+    expect(find.text('Escanear código'), findsOneWidget);
+    expect(find.text('Monto manual'), findsOneWidget);
+
+    await tester.tap(find.text('Monto manual'));
+    await tester.pump();
+    expect(selected, 'manual');
   });
 }

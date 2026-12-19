@@ -1,6 +1,8 @@
 import 'dart:async';
+import '../utils/navigation.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
@@ -37,7 +39,7 @@ class DashboardScreen extends StatefulWidget {
   final ApiService? api;
 
   static Route<void> route() {
-    return MaterialPageRoute<void>(builder: (_) => const DashboardScreen());
+    return instantRoute<void>(const DashboardScreen());
   }
 
   @override
@@ -1254,37 +1256,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return scrollWithPage ? SizedBox(height: 300, child: estado) : estado;
     }
 
-    final grilla = GridView.builder(
-      shrinkWrap: scrollWithPage,
-      physics: scrollWithPage
-          ? const NeverScrollableScrollPhysics()
-          : const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(top: 2, bottom: 4, right: 2),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 340,
-        mainAxisExtent: 304,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
+    final grilla = RepaintBoundary(
+      child: GridView.builder(
+        shrinkWrap: scrollWithPage,
+        addAutomaticKeepAlives: false,
+        scrollCacheExtent: ScrollCacheExtent.pixels(250),
+        physics: scrollWithPage
+            ? const NeverScrollableScrollPhysics()
+            : const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 2, bottom: 4, right: 2),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 340,
+          mainAxisExtent: 304,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+        ),
+        itemCount: _productos.length,
+        itemBuilder: (context, index) {
+          final producto = _productos[index];
+          final ajustando = _ajustando.contains(producto.id);
+          return ProductCard(
+            key: ValueKey(producto.id),
+            producto: producto,
+            ajustando: ajustando,
+            onMenos: ajustando || producto.sinStock
+                ? null
+                : () => _ajustar(producto, -1),
+            onMas: ajustando ? null : () => _ajustar(producto, 1),
+            onEditar: () => _editar(producto),
+            onAgregar: () => _agregarACuenta(producto),
+            categorias: CategoryService.instance.categorias.value,
+            onCambiarCategoria: (nueva) => _cambiarCategoria(producto, nueva),
+            onCrearCategoria: () => _crearCategoriaPara(producto),
+          );
+        },
       ),
-      itemCount: _productos.length,
-      itemBuilder: (context, index) {
-        final producto = _productos[index];
-        final ajustando = _ajustando.contains(producto.id);
-        return ProductCard(
-          key: ValueKey(producto.id),
-          producto: producto,
-          ajustando: ajustando,
-          onMenos: ajustando || producto.sinStock
-              ? null
-              : () => _ajustar(producto, -1),
-          onMas: ajustando ? null : () => _ajustar(producto, 1),
-          onEditar: () => _editar(producto),
-          onAgregar: () => _agregarACuenta(producto),
-          categorias: CategoryService.instance.categorias.value,
-          onCambiarCategoria: (nueva) => _cambiarCategoria(producto, nueva),
-          onCrearCategoria: () => _crearCategoriaPara(producto),
-        );
-      },
     );
 
     final botonMas = !_hayMas

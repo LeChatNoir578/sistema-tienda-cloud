@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../config/screen_theme.dart';
+import '../utils/navigation.dart';
 import '../dialogs/agregar_deudor_dialog.dart';
 import '../dialogs/agregar_encargo_dialog.dart';
 import '../dialogs/agregar_importe_dialog.dart';
@@ -30,9 +32,7 @@ class DeudoresScreen extends StatefulWidget {
   final List<DeudorItem> carrito;
 
   static Route<void> route({List<DeudorItem> carrito = const <DeudorItem>[]}) {
-    return MaterialPageRoute<void>(
-      builder: (_) => DeudoresScreen(carrito: carrito),
-    );
+    return instantRoute<void>(DeudoresScreen(carrito: carrito));
   }
 
   @override
@@ -579,6 +579,8 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
     return ListView.builder(
       key: const PageStorageKey<String>('deudores_list'),
       controller: _scroll,
+      addAutomaticKeepAlives: false,
+      scrollCacheExtent: ScrollCacheExtent.pixels(250),
       padding: const EdgeInsets.only(bottom: 24),
       itemCount: _resumen.deudores.length,
       itemBuilder: (context, index) {
@@ -663,6 +665,8 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
     return ListView.builder(
       key: const PageStorageKey<String>('importes_list'),
       controller: _scroll,
+      addAutomaticKeepAlives: false,
+      scrollCacheExtent: ScrollCacheExtent.pixels(250),
       padding: const EdgeInsets.only(bottom: 24),
       itemCount: _depositos.length,
       itemBuilder: (context, index) {
@@ -737,6 +741,8 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
     return ListView.builder(
       key: const PageStorageKey<String>('encargos_list'),
       controller: _scroll,
+      addAutomaticKeepAlives: false,
+      scrollCacheExtent: ScrollCacheExtent.pixels(250),
       padding: const EdgeInsets.only(bottom: 24),
       itemCount: _encargos.length,
       itemBuilder: (context, index) {

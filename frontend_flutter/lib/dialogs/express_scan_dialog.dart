@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -871,6 +872,8 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
         const SizedBox(height: 8),
         ListView.separated(
           shrinkWrap: true,
+          addAutomaticKeepAlives: false,
+          scrollCacheExtent: ScrollCacheExtent.pixels(250),
           physics: const NeverScrollableScrollPhysics(),
           itemCount: _recientes.length,
           separatorBuilder: (_, _) => const SizedBox(height: 8),
