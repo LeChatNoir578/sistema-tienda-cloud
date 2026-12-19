@@ -29,7 +29,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _usuario = TextEditingController();
+  late final TextEditingController _usuario;
   final _password = TextEditingController();
 
   ApiService? _api;
@@ -42,6 +42,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    // Recuerda el último usuario (la contraseña nunca se guarda).
+    _usuario = TextEditingController(text: ApiConfig.usuarioGuardado);
     _api = ApiService();
     _cargarTema();
     if (widget.mensaje != null) {
@@ -132,6 +134,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (resultado.accessToken.isEmpty) {
         throw ApiException(500, 'El servidor no devolvió un token válido.');
       }
+      await ApiConfig.recordarUsuario(_usuario.text);
       await ApiConfig.saveSession(
         token: resultado.accessToken,
         tienda: resultado.tienda,
@@ -229,7 +232,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             hint: 'Usuario',
                             icon: Icons.person_outline_rounded,
                             textInputAction: TextInputAction.next,
-                            autofocus: true,
+                            autofocus: _usuario.text.isEmpty,
                             validator: (value) {
                               if (value == null || value.trim().isEmpty) {
                                 return 'Escribe tu usuario';
@@ -243,6 +246,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             hint: 'Contraseña',
                             icon: Icons.lock_outline_rounded,
                             obscureText: !_verPassword,
+                            autofocus: _usuario.text.isNotEmpty,
                             textInputAction: TextInputAction.done,
                             onSubmitted: (_) => _entrar(),
                             validator: (value) {

@@ -1,10 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/main.dart';
+import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
+import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 
 void main() {
+  setUp(() async {
+    // Estado limpio entre pruebas (valores estáticos de ApiConfig).
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.clearSession();
+  });
+
   test('ScreenTheme.parsea la calibración del login', () {
     const fallback = ScreenTheme.loginFallback;
     final theme = ScreenTheme.fromJson({
@@ -75,5 +86,40 @@ void main() {
     expect(find.textContaining('onrender.com'), findsNothing);
     expect(find.textContaining('Sistema de Tienda Cloud'), findsNothing);
     expect(find.byIcon(Icons.nightlight_round), findsOneWidget);
+  });
+
+  testWidgets('La app reanuda la sesión guardada sin pedir credenciales', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await ApiConfig.saveSession(token: 'token-guardado', tienda: 'Mi Tienda');
+    await tester.pumpWidget(const TiendaApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(DashboardScreen), findsOneWidget);
+    expect(find.byType(LoginScreen), findsNothing);
+  });
+
+  testWidgets('El login recuerda el último usuario (nunca la contraseña)', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await ApiConfig.recordarUsuario('maria');
+    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+    await tester.pump();
+
+    expect(find.text('maria'), findsOneWidget);
+    // El campo de contraseña queda vacío.
+    final inputs = tester.widgetList<EditableText>(find.byType(EditableText));
+    expect(inputs.any((i) => i.controller.text.isEmpty), isTrue);
   });
 }

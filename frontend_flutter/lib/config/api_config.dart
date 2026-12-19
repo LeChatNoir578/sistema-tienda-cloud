@@ -12,6 +12,7 @@ class ApiConfig {
 
   static const String _tokenKey = 'access_token';
   static const String _tiendaKey = 'tienda_nombre';
+  static const String _usuarioKey = 'usuario_recordado';
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -32,10 +33,16 @@ class ApiConfig {
   static final String _baseUrl = defaultBaseUrl;
   static String? _token;
   static String? _tienda;
+  static String _usuario = '';
 
   static String get baseUrl => _baseUrl;
   static String? get token => _token;
   static String? get tienda => _tienda;
+
+  /// Último usuario que inició sesión (para prellenar el login).
+  static String get usuarioGuardado => _usuario;
+
+  /// `true` si hay una sesión guardada: la app entra directo al panel.
   static bool get isAuthenticated => (_token ?? '').isNotEmpty;
 
   /// URL del prefijo `/api/v1`, sin barras duplicadas ni sufijos repetidos.
@@ -53,8 +60,24 @@ class ApiConfig {
       final prefs = await SharedPreferences.getInstance();
       _token = prefs.getString(_tokenKey);
       _tienda = prefs.getString(_tiendaKey);
+      _usuario = prefs.getString(_usuarioKey) ?? '';
     } catch (_) {
       // Si el almacenamiento no está disponible se usan los valores por defecto.
+    }
+  }
+
+  /// Recuerda el usuario para la próxima vez (nunca la contraseña).
+  static Future<void> recordarUsuario(String usuario) async {
+    final limpio = usuario.trim();
+    if (limpio.isEmpty) {
+      return;
+    }
+    _usuario = limpio;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_usuarioKey, limpio);
+    } catch (_) {
+      // Queda en memoria aunque falle la persistencia.
     }
   }
 
@@ -73,6 +96,7 @@ class ApiConfig {
     }
   }
 
+  /// Borra la sesión; el usuario recordado se conserva para prellenar.
   static Future<void> clearSession() async {
     _token = null;
     _tienda = null;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'config/api_config.dart';
+import 'screens/dashboard_screen.dart';
 import 'screens/login_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -19,7 +20,11 @@ class TiendaApp extends StatelessWidget {
       title: 'Sistema Tienda Cloud',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
-      home: const LoginScreen(),
+      // Con sesión guardada se entra directo; si el token expiró, el
+      // Dashboard redirige al login mostrando el aviso.
+      home: ApiConfig.isAuthenticated
+          ? const DashboardScreen()
+          : const LoginScreen(),
     );
   }
 }
