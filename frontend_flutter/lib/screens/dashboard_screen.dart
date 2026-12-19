@@ -295,10 +295,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!mounted) {
       return;
     }
-    if (resultado?.inventarioCambiado ?? false) {
-      await _cargar(q: _searchController.text);
-      await _sincronizarCuenta();
+    final cambiados = resultado?.productos ?? const <Producto>[];
+    if (cambiados.isEmpty) {
+      return;
     }
+    setState(() {
+      for (final producto in cambiados) {
+        final index = _productos.indexWhere((item) => item.id == producto.id);
+        if (index >= 0) {
+          if (_coincideFiltros(producto)) {
+            _productos[index] = producto;
+          } else {
+            _productos.removeAt(index);
+          }
+        } else if (_coincideFiltros(producto)) {
+          // Se agrega al final para no desplazar el contenido visible.
+          _productos.add(producto);
+        }
+        _cuenta.sincronizar(producto);
+      }
+    });
   }
 
   /// Agrega un producto del inventario a la cuenta de cobro actual.
@@ -307,14 +323,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _snack('${producto.nombre} no tiene precio. Edítalo primero.');
       return;
     }
-    final ok = _cuenta.agregar(producto, metodo: 'search');
-    if (!ok) {
-      _snack(
-        'Sin más existencias de ${producto.nombre} '
-        '(stock ${producto.cantidad}).',
-      );
-      return;
-    }
+    _cuenta.agregar(producto, metodo: 'search');
     setState(() {});
     _snack(
       '${producto.nombre} agregado a la cuenta · '
@@ -450,33 +459,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final agregado =
         result.accion == PriceScanAction.agregarCuenta && producto != null;
 
-    if (result.productoCreado) {
-      await _cargar(q: _searchController.text);
-      if (!mounted) {
-        return;
-      }
+    // Producto nuevo: se inserta en memoria (sin recargar la lista).
+    if (result.productoCreado && producto != null) {
+      setState(() {
+        if (!_productos.any((item) => item.id == producto.id)) {
+          _productos.add(producto);
+        }
+        _cuenta.sincronizar(producto);
+      });
     }
 
     if (agregado) {
-      final previas = _cuenta.cantidadDe(producto.id);
       final cantidad = result.cantidad < 1 ? 1 : result.cantidad;
-      final ok = _cuenta.agregar(producto, cantidad: cantidad);
+      _cuenta.agregar(producto, cantidad: cantidad);
       setState(() {});
-      if (ok) {
-        _snack(
-          '$cantidad × ${producto.nombre} agregado a la cuenta · '
-          '${formatMoney(_cuenta.total)} en total.',
-          actionLabel: 'Cobrar',
-          onAction: _abrirCobrar,
-        );
-      } else if (previas > 0) {
-        _snack(
-          'Sin más existencias de ${producto.nombre} '
-          '(stock ${producto.cantidad}).',
-        );
-      } else {
-        _snack('${producto.nombre} no tiene existencias.');
-      }
+      _snack(
+        '$cantidad × ${producto.nombre} agregado a la cuenta · '
+        '${formatMoney(_cuenta.total)} en total.',
+        actionLabel: 'Cobrar',
+        onAction: _abrirCobrar,
+      );
       return;
     }
 

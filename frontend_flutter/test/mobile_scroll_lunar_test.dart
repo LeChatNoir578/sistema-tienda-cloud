@@ -679,7 +679,7 @@ void main() {
     expect(find.textContaining('Se agregaron 24 × Chicles'), findsOneWidget);
   });
 
-  test('Cuenta.fijarCantidad respeta stock y elimina en cero', () {
+  test('Cuenta permite vender sin stock y fijar cualquier cantidad', () {
     final cuenta = Cuenta();
     final producto = Producto.fromJson({
       'id': 'p1',
@@ -687,16 +687,31 @@ void main() {
       'cantidad': 10,
       'precio_venta': 3,
     });
-    cuenta.agregar(producto);
+    // Validación de existencias desactivada: se puede agregar de más.
+    expect(cuenta.agregar(producto, cantidad: 15), isTrue);
     final item = cuenta.items.first;
+    expect(item.cantidad, 15);
 
     cuenta.fijarCantidad(item, 24);
-    expect(item.cantidad, 10); // tope por stock
+    expect(item.cantidad, 24);
     cuenta.fijarCantidad(item, 4);
     expect(item.cantidad, 4);
     expect(cuenta.total, 12);
     cuenta.fijarCantidad(item, 0);
     expect(cuenta.vacia, isTrue);
+  });
+
+  test('Cuenta agrega productos con stock 0', () {
+    final cuenta = Cuenta();
+    final sinStock = Producto.fromJson({
+      'id': 'p2',
+      'nombre': 'Paleta',
+      'cantidad': 0,
+      'precio_venta': 2,
+    });
+    expect(cuenta.agregar(sinStock), isTrue);
+    expect(cuenta.unidades, 1);
+    expect(cuenta.total, 2);
   });
 
   testWidgets('Editing a product keeps the inventory scroll position', (

@@ -136,12 +136,8 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
 
   /// Abre el diálogo numérico y agrega de inmediato esa cantidad.
   Future<void> _abrirCantidad(Producto producto) async {
-    if (producto.sinStock || producto.faltaPrecio) {
-      _snack(
-        producto.sinStock
-            ? '${producto.nombre} no tiene existencias.'
-            : '${producto.nombre} no tiene precio. Edítalo en el inventario.',
-      );
+    if (producto.faltaPrecio) {
+      _snack('${producto.nombre} no tiene precio. Edítalo en el inventario.');
       return;
     }
     final cantidad = await CantidadDialog.show(
@@ -149,8 +145,7 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
       nombre: producto.nombre,
       precio: producto.precioVenta,
       inicial: _cantidadDe(producto),
-      max: producto.cantidad,
-      mensajeMax: 'Solo hay ${producto.cantidad} disponibles.',
+      // Sin tope de stock por ahora.
     );
     if (!mounted || cantidad == null) {
       return;
@@ -178,10 +173,6 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
 
   void _agregar(Producto producto) {
     final cantidad = _cantidadDe(producto);
-    if (producto.sinStock) {
-      _snack('${producto.nombre} no tiene existencias.');
-      return;
-    }
     if (producto.faltaPrecio) {
       _snack('${producto.nombre} no tiene precio. Edítalo en el inventario.');
       return;
@@ -350,8 +341,6 @@ class _ResultadoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final specs = producto.especificacionesTexto;
-    final stockColor = AppTheme.stockColor(producto.cantidad);
-    final sinStock = producto.sinStock;
     final faltaPrecio = producto.faltaPrecio;
 
     return GlassContainer(
@@ -408,9 +397,10 @@ class _ResultadoCard extends StatelessWidget {
                 ),
               ),
               GlassChip(
-                label: sinStock ? 'Sin stock' : 'Stock ${producto.cantidad}',
-                color: stockColor,
-                textColor: stockColor,
+                // Informativo: no bloquea la venta.
+                label: 'Stock ${producto.cantidad}',
+                color: AppTheme.mint,
+                textColor: AppTheme.mint,
                 fontSize: 10,
               ),
               if (faltaPrecio)
@@ -478,9 +468,7 @@ class _ResultadoCard extends StatelessWidget {
                 iconSize: 17,
                 color: AppTheme.sand,
                 tooltip: 'Más',
-                onPressed: sinStock || cantidad >= producto.cantidad
-                    ? null
-                    : onMas,
+                onPressed: onMas,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -493,7 +481,7 @@ class _ResultadoCard extends StatelessWidget {
                     horizontal: 10,
                     vertical: 11,
                   ),
-                  onPressed: sinStock || faltaPrecio ? null : onAgregar,
+                  onPressed: faltaPrecio ? null : onAgregar,
                 ),
               ),
             ],

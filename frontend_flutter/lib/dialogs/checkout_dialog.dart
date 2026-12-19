@@ -109,9 +109,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
   Cuenta get _cuenta => widget.cuenta;
 
-  /// Productos libres guardados en catálogo (acceso rápido).
-  List<Producto> _libresGuardados = <Producto>[];
-
   /// Efectivo recibido; si el campo está vacío se cobra el total exacto.
   double get _montoRecibido {
     final texto = _montoController.text.trim();
@@ -147,19 +144,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = createStoreScannerController();
-    _cargarLibresGuardados();
-  }
-
-  Future<void> _cargarLibresGuardados() async {
-    try {
-      final libres = await widget.api.getProductos(libres: true);
-      if (!mounted) {
-        return;
-      }
-      setState(() => _libresGuardados = libres);
-    } catch (_) {
-      // Si no hay conexión, el acceso rápido simplemente no aparece.
-    }
   }
 
   @override
@@ -286,29 +270,16 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       }
 
       final previas = _cuenta.cantidadDe(producto.id);
-      final agregado = _cuenta.agregar(producto);
+      _cuenta.agregar(producto);
       setState(() {
-        if (agregado) {
-          _aviso =
-              '${producto.nombre} · ${formatMoney(producto.precioVenta)}'
-              '${previas == 0 ? ' agregado a la cuenta' : ' (${previas + 1} en la cuenta)'}';
-          _tono = _Tono.ok;
-          _codigoNuevo = null;
-        } else if (producto.sinStock) {
-          _aviso = '${producto.nombre} no tiene existencias.';
-          _tono = _Tono.error;
-        } else {
-          _aviso =
-              'Sin más existencias de ${producto.nombre} '
-              '(stock ${producto.cantidad}).';
-          _tono = _Tono.aviso;
-        }
+        // Sin validación de stock: siempre se agrega.
+        _aviso =
+            '${producto.nombre} · ${formatMoney(producto.precioVenta)}'
+            '${previas == 0 ? ' agregado a la cuenta' : ' (${previas + 1} en la cuenta)'}';
+        _tono = _Tono.ok;
+        _codigoNuevo = null;
       });
-      unawaited(
-        agregado
-            ? HapticFeedback.selectionClick()
-            : HapticFeedback.mediumImpact(),
-      );
+      unawaited(HapticFeedback.selectionClick());
     } on ApiException catch (error) {
       if (!mounted) {
         return;
@@ -391,13 +362,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     if (item.isFreeItem) {
       return;
     }
-    if (!_cuenta.sumar(item)) {
-      _snack(
-        'Sin más existencias de ${item.producto.nombre} '
-        '(stock ${item.disponible}).',
-      );
-      return;
-    }
+    _cuenta.sumar(item);
     setState(() {
       _error = null;
       _aviso = '${item.producto.nombre}: ${item.cantidad} en la cuenta.';
@@ -429,8 +394,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       nombre: item.producto.nombre,
       precio: item.producto.precioVenta,
       inicial: item.cantidad,
-      max: item.disponible,
-      mensajeMax: 'Solo hay ${item.disponible} en stock.',
+      // Sin tope de stock por ahora.
       theme: widget.theme,
     );
     if (!mounted || cantidad == null) {
@@ -478,23 +442,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           ? '${resultado.nombre} · ${resultado.pesoKg!.toStringAsFixed(3)} kg '
                 '· ${formatMoney(resultado.monto)}'
           : '${resultado.nombre} · ${formatMoney(resultado.monto)}';
-      _tono = _Tono.ok;
-    });
-    unawaited(HapticFeedback.selectionClick());
-    if (resultado.guardarEnCatalogo) {
-      await _cargarLibresGuardados();
-    }
-  }
-
-  /// Agrega un producto libre guardado en catálogo.
-  void _agregarLibreGuardado(Producto producto) {
-    setState(() {
-      _error = null;
-      _cuenta.agregarLibre(
-        nombre: producto.nombre,
-        monto: producto.precioVenta,
-      );
-      _aviso = '${producto.nombre} · ${formatMoney(producto.precioVenta)}';
       _tono = _Tono.ok;
     });
     unawaited(HapticFeedback.selectionClick());
@@ -673,16 +620,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         inventarioCambiado: _inventarioCambiado,
       ),
     );
-  }
-
-  void _snack(String message) {
-    if (!mounted) {
-      return;
-    }
-    final messenger = ScaffoldMessenger.of(context);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Color get _tonoColor {
@@ -1037,7 +974,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           ),
           const SizedBox(height: 10),
           if (compact)
-            SizedBox(height: 210, child: _buildLista())
+            SizedBox(height: 160, child: _buildLista())
           else
             Expanded(child: _buildLista()),
           const SizedBox(height: 10),
@@ -1144,21 +1081,13 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           ],
           const SizedBox(height: 12),
           GlassButton(
-            label: _cuenta.vacia
-                ? 'Finalizar / Cobrar Venta'
-                : 'Finalizar / Cobrar ${formatMoney(_cuenta.total)}',
+            label: 'Confirmar / Cobrar Venta',
             icon: Icons.payments_rounded,
             primary: true,
             loading: _cobrando,
             onPressed: _cuenta.vacia || _cobrando || !_montoValido
                 ? null
                 : _cobrar,
-          ),
-          const SizedBox(height: 8),
-          GlassButton(
-            label: 'Cerrar',
-            icon: Icons.close_rounded,
-            onPressed: _cobrando ? null : _cerrar,
           ),
         ],
       ),
@@ -1179,49 +1108,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
           padding: const EdgeInsets.symmetric(vertical: 17),
           onPressed: _cobrando ? null : _abrirProductoLibre,
         ),
-        if (_libresGuardados.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            'ACCESO RÁPIDO · SIN CÓDIGO',
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: AppTheme.mint.withValues(alpha: 0.85),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final producto in _libresGuardados)
-                ActionChip(
-                  backgroundColor: AppTheme.velvetSurface.withValues(
-                    alpha: 0.75,
-                  ),
-                  side: BorderSide(
-                    color: AppTheme.emeraldGlow.withValues(alpha: 0.35),
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  avatar: const Icon(
-                    Icons.shopping_bag_outlined,
-                    size: 18,
-                    color: AppTheme.emeraldGlow,
-                  ),
-                  label: Text(
-                    '${producto.nombre} · ${formatMoney(producto.precioVenta)}',
-                    style: const TextStyle(color: AppTheme.ivory, fontSize: 13),
-                  ),
-                  onPressed: _cobrando
-                      ? null
-                      : () => _agregarLibreGuardado(producto),
-                ),
-            ],
-          ),
-        ],
       ],
     );
   }

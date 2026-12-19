@@ -270,6 +270,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
       result ??
           PriceScanResult(
             accion: PriceScanAction.cerrar,
+            producto: _productoCreado ? _producto : null,
             productoCreado: _productoCreado,
           ),
     );
@@ -277,7 +278,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
 
   void _agregar() {
     final producto = _producto;
-    if (producto == null || producto.sinStock) {
+    if (producto == null) {
       return;
     }
     unawaited(
@@ -593,7 +594,6 @@ class _PriceScanDialogState extends State<PriceScanDialog>
   }
 
   Widget _buildEncontrado(Producto producto) {
-    final stockColor = AppTheme.stockColor(producto.cantidad);
     final specs = producto.especificacionesTexto;
 
     return Column(
@@ -602,7 +602,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
         GlassContainer(
           padding: const EdgeInsets.all(18),
           borderRadius: 20,
-          borderColor: stockColor.withValues(alpha: 0.45),
+          borderColor: AppTheme.glassBorder,
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -685,36 +685,25 @@ class _PriceScanDialogState extends State<PriceScanDialog>
               ),
               const SizedBox(height: 12),
               GlassChip(
-                label: producto.sinStock
-                    ? 'Sin existencias'
-                    : '${producto.cantidad} disponibles',
-                icon: producto.sinStock
-                    ? Icons.remove_shopping_cart_outlined
-                    : Icons.inventory_2_outlined,
-                color: stockColor,
-                textColor: stockColor,
+                // Informativo: no bloquea la venta.
+                label: 'Stock ${producto.cantidad}',
+                icon: Icons.inventory_2_outlined,
+                color: AppTheme.mint,
+                textColor: AppTheme.mint,
                 fontSize: 13,
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        if (producto.sinStock)
-          GlassButton(
-            label: 'Sin existencias',
-            icon: Icons.remove_shopping_cart_outlined,
-            onPressed: null,
-          )
-        else ...[
-          _buildSelectorCantidad(producto),
-          const SizedBox(height: 10),
-          GlassButton(
-            label: 'Agregar $_cantidad a la cuenta',
-            icon: Icons.add_shopping_cart_rounded,
-            primary: true,
-            onPressed: _agregar,
-          ),
-        ],
+        _buildSelectorCantidad(producto),
+        const SizedBox(height: 10),
+        GlassButton(
+          label: 'Agregar $_cantidad a la cuenta',
+          icon: Icons.add_shopping_cart_rounded,
+          primary: true,
+          onPressed: _agregar,
+        ),
         const SizedBox(height: 10),
         Row(
           children: [
@@ -765,8 +754,6 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                   nombre: producto.nombre,
                   precio: producto.precioVenta,
                   inicial: _cantidad,
-                  max: producto.cantidad,
-                  mensajeMax: 'Solo hay ${producto.cantidad} disponibles.',
                   theme: widget.theme,
                 );
                 if (cantidad != null && mounted) {
@@ -811,9 +798,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
           iconSize: 24,
           color: AppTheme.sand,
           tooltip: 'Agregar una unidad',
-          onPressed: _cantidad >= producto.cantidad
-              ? null
-              : () => setState(() => _cantidad += 1),
+          onPressed: () => setState(() => _cantidad += 1),
         ),
       ],
     );

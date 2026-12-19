@@ -102,11 +102,10 @@ class Cuenta {
     if (cantidad <= 0) {
       return false;
     }
+    // Validación de existencias desactivada temporalmente: siempre se puede
+    // vender, aunque el stock sea 0 o menor a la cantidad pedida.
     final item = itemDe(producto.id);
     final actual = item?.cantidad ?? 0;
-    if (actual + cantidad > producto.cantidad) {
-      return false;
-    }
     _metodos.add(metodo);
     _touch();
     if (item == null) {
@@ -149,9 +148,9 @@ class Cuenta {
     );
   }
 
-  /// Suma una unidad a un renglón existente. `false` si ya no hay existencias.
+  /// Suma una unidad a un renglón existente (sin límite de stock por ahora).
   bool sumar(CuentaItem item) {
-    if (item.isFreeItem || item.cantidad >= item.disponible) {
+    if (item.isFreeItem) {
       return false;
     }
     item.cantidad += 1;
@@ -159,7 +158,9 @@ class Cuenta {
     return true;
   }
 
-  /// Fija la cantidad de un renglón (respeta existencias); 0 lo elimina.
+  /// Fija la cantidad de un renglón; 0 lo elimina.
+  ///
+  /// La validación de existencias está desactivada temporalmente.
   void fijarCantidad(CuentaItem item, int cantidad) {
     if (item.isFreeItem) {
       return;
@@ -169,8 +170,7 @@ class Cuenta {
       _touch();
       return;
     }
-    final max = item.disponible;
-    item.cantidad = max > 0 ? cantidad.clamp(1, max) : 1;
+    item.cantidad = cantidad;
     _touch();
   }
 
@@ -218,11 +218,7 @@ class Cuenta {
       return;
     }
     item.producto = actualizado;
-    if (item.cantidad > actualizado.cantidad) {
-      item.cantidad = actualizado.cantidad;
-    }
-    if (item.cantidad <= 0) {
-      _items.remove(item);
-    }
+    // No se recorta la cantidad del carrito por el stock: se puede vender
+    // aunque la existencia sea menor (validación desactivada por ahora).
   }
 }

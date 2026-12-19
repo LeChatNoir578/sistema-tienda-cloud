@@ -106,12 +106,10 @@ async def registrar_cobro(
                 continue
 
             oid = object_id_or_400(item.producto_id)
+            # Validación de existencias desactivada temporalmente: la venta se
+            # registra siempre y el stock puede quedar en 0 o negativo.
             actualizado = await db.productos.find_one_and_update(
-                {
-                    "_id": oid,
-                    "tienda_id": tienda_id,
-                    "cantidad": {"$gte": item.cantidad},
-                },
+                {"_id": oid, "tienda_id": tienda_id},
                 {
                     "$inc": {"cantidad": -item.cantidad},
                     "$set": {"actualizado_en": ahora},
@@ -119,18 +117,19 @@ async def registrar_cobro(
                 return_document=ReturnDocument.AFTER,
             )
             if actualizado is None:
-                existe = await db.productos.find_one(
-                    {"_id": oid, "tienda_id": tienda_id}, {"nombre": 1}
+                # El producto ya no existe en catálogo: se guarda la venta
+                # igual, sin descontar inventario.
+                movimientos.append(
+                    {
+                        "tienda_id": tienda_id,
+                        "producto_id": str(oid),
+                        "nombre_producto": item.nombre,
+                        "tipo": "salida",
+                        "cantidad": item.cantidad,
+                        "fecha": ahora,
+                    }
                 )
-                detalle = (
-                    f"Stock insuficiente para "
-                    f"'{existe.get('nombre', item.nombre)}'"
-                    if existe
-                    else f"El producto '{item.nombre}' ya no existe"
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT, detail=detalle
-                )
+                continue
 
             aplicados.append((oid, item.cantidad))
             movimientos.append(

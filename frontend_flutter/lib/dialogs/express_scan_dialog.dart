@@ -24,10 +24,16 @@ import 'edit_product_dialog.dart';
 
 /// Resultado de la ventana de alta rápida.
 class ExpressScanResult {
-  const ExpressScanResult({this.inventarioCambiado = false});
+  const ExpressScanResult({
+    this.inventarioCambiado = false,
+    this.productos = const <Producto>[],
+  });
 
   /// `true` si se creó o se editó al menos un producto.
   final bool inventarioCambiado;
+
+  /// Productos creados/editados para actualizar el inventario en memoria.
+  final List<Producto> productos;
 }
 
 /// Alta Rápida: escáner continuo + nombre del producto.
@@ -81,6 +87,9 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   bool _guardando = false;
   bool _cerrando = false;
   bool _inventarioCambiado = false;
+
+  /// Última versión conocida de cada producto tocado en esta sesión.
+  final Map<String, Producto> _cambiados = <String, Producto>{};
   bool _flash = false;
   bool _scannerError = false;
   int _sesion = 0;
@@ -201,6 +210,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   }
 
   void _registrarReciente(Producto producto) {
+    _cambiados[producto.id] = producto;
     _recientes.removeWhere((item) => item.id == producto.id);
     _recientes.insert(0, producto);
     if (_recientes.length > _maxRecientes) {
@@ -423,6 +433,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     }
     if (actualizado != null) {
       _inventarioCambiado = true;
+      _cambiados[actualizado.id] = actualizado;
       setState(() {
         final index = _recientes.indexWhere(
           (item) => item.id == actualizado.id,
@@ -446,9 +457,12 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     if (!mounted) {
       return;
     }
-    Navigator.of(
-      context,
-    ).pop(ExpressScanResult(inventarioCambiado: _inventarioCambiado));
+    Navigator.of(context).pop(
+      ExpressScanResult(
+        inventarioCambiado: _inventarioCambiado,
+        productos: _cambiados.values.toList(),
+      ),
+    );
   }
 
   @override

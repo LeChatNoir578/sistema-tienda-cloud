@@ -173,9 +173,10 @@ class ProductCard extends StatelessWidget {
               ),
               const Spacer(),
               GlassChip(
-                label: '${producto.cantidad} u.',
-                color: stockColor,
-                textColor: stockColor,
+                // Informativo: no bloquea la venta.
+                label: 'Stock ${producto.cantidad}',
+                color: AppTheme.mint,
+                textColor: AppTheme.mint,
                 fontSize: 11,
               ),
             ],
@@ -220,15 +221,13 @@ class ProductCard extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : Text(
-                          producto.sinStock
-                              ? 'Sin existencias'
-                              : 'Stock ${producto.cantidad}',
+                          'Stock ${producto.cantidad}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: stockColor,
+                            color: AppTheme.mint,
                           ),
                         ),
                 ),

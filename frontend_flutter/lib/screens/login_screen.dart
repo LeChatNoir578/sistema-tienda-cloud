@@ -218,10 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: 22),
-                          Divider(
-                            color: AppTheme.glassBorder,
-                            height: 1,
-                          ),
+                          Divider(color: AppTheme.glassBorder, height: 1),
                           const SizedBox(height: 22),
                           if (_error != null) ...[
                             GlassErrorBox(message: _error!),
@@ -263,9 +260,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               tooltip: _verPassword
                                   ? 'Ocultar contraseña'
                                   : 'Mostrar contraseña',
-                              onPressed: () => setState(
-                                () => _verPassword = !_verPassword,
-                              ),
+                              onPressed: () =>
+                                  setState(() => _verPassword = !_verPassword),
                             ),
                           ),
                           const SizedBox(height: 20),

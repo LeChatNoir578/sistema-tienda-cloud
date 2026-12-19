@@ -251,10 +251,7 @@ class ApiService {
         await Future<void>.delayed(const Duration(seconds: 2));
       }
     }
-    throw ApiException(
-      503,
-      'No se pudo conectar con el servidor.',
-    );
+    throw ApiException(503, 'No se pudo conectar con el servidor.');
   }
 
   /// Crea un negocio nuevo con su usuario administrador y devuelve su sesión.
