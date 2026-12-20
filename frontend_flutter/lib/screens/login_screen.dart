@@ -12,6 +12,7 @@ import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
+import 'food_screen.dart';
 
 /// Pantalla 1: inicio de sesión minimalista con tarjeta Crystal Glass.
 class LoginScreen extends StatefulWidget {
@@ -104,6 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
       tienda: resultado.tienda,
       role: resultado.role,
       employeeName: resultado.employeeName,
+      businessMode: resultado.businessMode,
     );
     if (!mounted) {
       return;
@@ -142,6 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
         tienda: resultado.tienda,
         role: resultado.role,
         employeeName: resultado.employeeName,
+        businessMode: resultado.businessMode,
       );
       if (!mounted) {
         return;
@@ -150,7 +153,9 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.of(context).pushReplacement(
         resultado.role == 'superadmin'
             ? AdminScreen.route()
-            : DashboardScreen.route(),
+            : (resultado.businessMode == 'food'
+                  ? FoodScreen.route()
+                  : DashboardScreen.route()),
       );
     } on ApiException catch (error) {
       // El detalle real sólo se registra para depuración.

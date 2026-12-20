@@ -44,6 +44,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
   final _negocio = TextEditingController();
   final _usuario = TextEditingController();
   final _password = TextEditingController();
+  String _modo = 'retail';
   final _confirmar = TextEditingController();
 
   bool _verPassword = false;
@@ -79,6 +80,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
         nombreTienda: _negocio.text.trim(),
         username: _usuario.text.trim(),
         password: _password.text,
+        businessMode: _modo,
       );
       if (!mounted) {
         return;
@@ -173,6 +175,38 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                     GlassErrorBox(message: _error!),
                     const SizedBox(height: 14),
                   ],
+                  Text(
+                    '¿QUÉ VENDES?',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                      color: AppTheme.mint.withValues(alpha: 0.85),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ModoOpcion(
+                          icon: Icons.storefront_outlined,
+                          label: 'Tienda / Abarrotes',
+                          selected: _modo == 'retail',
+                          onTap: () => setState(() => _modo = 'retail'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _ModoOpcion(
+                          icon: Icons.restaurant_outlined,
+                          label: 'Comida / Restaurante',
+                          selected: _modo == 'food',
+                          onTap: () => setState(() => _modo = 'food'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
                   GlassTextField(
                     controller: _negocio,
                     hint: 'Nombre del negocio *',
@@ -289,6 +323,64 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModoOpcion extends StatelessWidget {
+  const _ModoOpcion({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppTheme.sand.withValues(alpha: 0.92)
+                : const Color(0xCC1C3D42),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? AppTheme.sand : AppTheme.glassBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 26,
+                color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                ),
+              ),
+            ],
           ),
         ),
       ),

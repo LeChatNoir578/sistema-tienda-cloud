@@ -42,6 +42,10 @@ async def register(payload: RegisterRequest) -> TokenResponse:
     negocio_doc = {
         "_id": tienda_oid,
         "nombre": payload.nombre_tienda,
+        "business_mode": payload.business_mode,
+        "status": "active",
+        "plan": "pilot",
+        "payment_status": "pending",
         "creado_en": ahora,
     }
     usuario_doc = {
@@ -85,6 +89,7 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         role="owner",
         store_id=str(tienda_oid),
         employee_name="Dueño",
+        business_mode=payload.business_mode,
     )
 
 
@@ -124,7 +129,8 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         tienda_doc = None
         if ObjectId.is_valid(tienda_id):
             tienda_doc = await get_db().negocios.find_one(
-                {"_id": ObjectId(tienda_id)}, {"status": 1}
+                {"_id": ObjectId(tienda_id)},
+                {"status": 1, "business_mode": 1},
             )
         if (tienda_doc or {}).get("status") == "suspended":
             raise HTTPException(
@@ -151,6 +157,9 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         role=role,
         store_id=tienda_id,
         employee_name=employee_name,
+        business_mode=(tienda_doc or {}).get("business_mode", "retail")
+        if role != "superadmin"
+        else None,
     )
 
 

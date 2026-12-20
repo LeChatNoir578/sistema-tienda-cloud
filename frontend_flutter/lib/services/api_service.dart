@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import '../models/admin.dart';
+import '../models/comida.dart';
 import '../models/deudor.dart';
 import '../models/empleado.dart';
 import '../models/extra.dart';
@@ -36,6 +37,7 @@ class LoginResult {
     this.role,
     this.storeId,
     this.employeeName,
+    this.businessMode,
   });
 
   final String accessToken;
@@ -45,6 +47,7 @@ class LoginResult {
   final String? role;
   final String? storeId;
   final String? employeeName;
+  final String? businessMode;
 }
 
 /// Cliente HTTP de la API del Sistema de Tienda Cloud.
@@ -255,6 +258,7 @@ class ApiService {
           role: data['role']?.toString(),
           storeId: data['store_id']?.toString(),
           employeeName: data['employee_name']?.toString(),
+          businessMode: data['business_mode']?.toString(),
         );
       } on ApiException catch (error) {
         final reintentable = error.statusCode == 408 || error.statusCode == 503;
@@ -277,6 +281,7 @@ class ApiService {
     required String nombreTienda,
     required String username,
     required String password,
+    String businessMode = 'retail',
   }) async {
     final data = await _request(
       'POST',
@@ -286,6 +291,7 @@ class ApiService {
         'nombre_tienda': nombreTienda.trim(),
         'username': username.trim(),
         'password': password,
+        'business_mode': businessMode,
       },
     );
     if (data is! Map) {
@@ -302,6 +308,7 @@ class ApiService {
       role: data['role']?.toString() ?? 'owner',
       storeId: data['store_id']?.toString(),
       employeeName: data['employee_name']?.toString() ?? 'Dueño',
+      businessMode: data['business_mode']?.toString() ?? businessMode,
     );
   }
 
@@ -900,6 +907,152 @@ class ApiService {
         .whereType<Map>()
         .map((item) => ApiErrorLog.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+  }
+
+  // ---------------------------------------------------------------------
+  // Modo Comida: menú y cuentas abiertas
+  // ---------------------------------------------------------------------
+  Future<List<MenuItem>> getMenu({String? categoria}) async {
+    final data = await _request(
+      'GET',
+      '/menu-items',
+      query: categoria == null || categoria.isEmpty
+          ? null
+          : {'category': categoria},
+    );
+    if (data is! List) {
+      throw ApiException(500, 'El menú tiene un formato inválido.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => MenuItem.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<MenuItem> crearMenu(MenuItem item) async {
+    final data = await _request(
+      'POST',
+      '/menu-items',
+      body: {
+        'name': item.nombre,
+        'category': item.categoria,
+        'price': item.precio,
+        'cost': item.costo,
+        'available': item.disponible,
+        'modifier_groups': item.grupos,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear el platillo.');
+    }
+    return MenuItem.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<MenuItem> actualizarMenu(
+    String id,
+    Map<String, dynamic> cambios,
+  ) async {
+    final data = await _request('PUT', '/menu-items/$id', body: cambios);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar el platillo.');
+    }
+    return MenuItem.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarMenu(String id) async {
+    final data = await _request('DELETE', '/menu-items/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Platillo eliminado.';
+  }
+
+  Future<List<PedidoAbierto>> getPedidos({String? tipo}) async {
+    final data = await _request(
+      'GET',
+      '/open-orders',
+      query: tipo == null || tipo.isEmpty ? null : {'order_type': tipo},
+    );
+    if (data is! List) {
+      throw ApiException(500, 'Las cuentas tienen un formato inválido.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => PedidoAbierto.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<PedidoAbierto> crearPedido({
+    required String tipo,
+    required String etiqueta,
+    required List<PedidoItem> items,
+    String? cliente,
+    String? telefono,
+    String? direccion,
+    String? horaRecoger,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/open-orders',
+      body: {
+        'order_type': tipo,
+        'label': etiqueta,
+        'customer_name': ?cliente,
+        'customer_phone': ?telefono,
+        'address': ?direccion,
+        'pickup_time': ?horaRecoger,
+        'items': items.map((item) => item.toJson()).toList(),
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al abrir la cuenta.');
+    }
+    return PedidoAbierto.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<PedidoAbierto> actualizarPedido(
+    String id, {
+    List<PedidoItem>? items,
+    String? estadoCocina,
+    String? etiqueta,
+  }) async {
+    final data = await _request(
+      'PATCH',
+      '/open-orders/$id',
+      body: {
+        if (items != null) 'items': items.map((item) => item.toJson()).toList(),
+        'kitchen_status': ?estadoCocina,
+        'label': ?etiqueta,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar la cuenta.');
+    }
+    return PedidoAbierto.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarPedido(String id) async {
+    final data = await _request('DELETE', '/open-orders/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Cuenta eliminada.';
+  }
+
+  /// Cobra una cuenta abierta y la suma al corte del día.
+  Future<Map<String, dynamic>> cobrarPedido(
+    String id, {
+    double? montoRecibido,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/open-orders/$id/checkout',
+      body: {'monto_recibido': ?montoRecibido},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al cobrar la cuenta.');
+    }
+    return Map<String, dynamic>.from(data);
   }
 
   // ---------------------------------------------------------------------

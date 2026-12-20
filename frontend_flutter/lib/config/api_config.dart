@@ -15,6 +15,7 @@ class ApiConfig {
   static const String _usuarioKey = 'usuario_recordado';
   static const String _roleKey = 'user_role';
   static const String _employeeKey = 'employee_name';
+  static const String _modeKey = 'business_mode';
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -37,6 +38,7 @@ class ApiConfig {
   static String? _tienda;
   static String? _role;
   static String? _employeeName;
+  static String _businessMode = 'retail';
   static String _usuario = '';
 
   static String get baseUrl => _baseUrl;
@@ -53,6 +55,10 @@ class ApiConfig {
 
   /// Nombre visible de quien está en turno ("Dueño" o el cajero).
   static String get employeeName => _employeeName ?? 'Dueño';
+
+  /// Modo del negocio: 'retail' (tienda) o 'food' (comida).
+  static String get businessMode => _businessMode;
+  static bool get esModoComida => _businessMode == 'food';
 
   /// `true` si hay una sesión guardada: la app entra directo al panel.
   static bool get isAuthenticated => (_token ?? '').isNotEmpty;
@@ -75,6 +81,7 @@ class ApiConfig {
       _usuario = prefs.getString(_usuarioKey) ?? '';
       _role = prefs.getString(_roleKey);
       _employeeName = prefs.getString(_employeeKey);
+      _businessMode = prefs.getString(_modeKey) ?? 'retail';
     } catch (_) {
       // Si el almacenamiento no está disponible se usan los valores por defecto.
     }
@@ -100,11 +107,15 @@ class ApiConfig {
     required String tienda,
     String? role,
     String? employeeName,
+    String? businessMode,
   }) async {
     _token = token;
     _tienda = tienda;
     if (role != null) _role = role;
     if (employeeName != null) _employeeName = employeeName;
+    if (businessMode != null && businessMode.isNotEmpty) {
+      _businessMode = businessMode;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_tokenKey, token);
@@ -112,6 +123,9 @@ class ApiConfig {
       if (role != null) await prefs.setString(_roleKey, role);
       if (employeeName != null) {
         await prefs.setString(_employeeKey, employeeName);
+      }
+      if (businessMode != null && businessMode.isNotEmpty) {
+        await prefs.setString(_modeKey, businessMode);
       }
     } catch (_) {
       // La sesión queda en memoria aunque falle la persistencia.
@@ -124,12 +138,14 @@ class ApiConfig {
     _tienda = null;
     _role = null;
     _employeeName = null;
+    _businessMode = 'retail';
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_tokenKey);
       await prefs.remove(_tiendaKey);
       await prefs.remove(_roleKey);
       await prefs.remove(_employeeKey);
+      await prefs.remove(_modeKey);
     } catch (_) {
       // Nada que limpiar si el storage no está disponible.
     }

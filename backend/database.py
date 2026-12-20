@@ -177,6 +177,24 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         [("created_at", DESCENDING)], name="ix_error_logs_fecha"
     )
 
+    # Modo Comida: menú y cuentas abiertas por tienda.
+    await db.menu_items.create_index(
+        [("tienda_id", ASCENDING), ("category", ASCENDING)],
+        name="ix_menu_items_tienda_categoria",
+    )
+    await db.menu_items.create_index(
+        [("tienda_id", ASCENDING), ("name", ASCENDING)],
+        name="ix_menu_items_tienda_nombre",
+    )
+    await db.open_orders.create_index(
+        [("tienda_id", ASCENDING), ("cobrada", ASCENDING), ("created_at", ASCENDING)],
+        name="ix_open_orders_tienda_fecha",
+    )
+    await db.open_orders.create_index(
+        [("tienda_id", ASCENDING), ("order_type", ASCENDING)],
+        name="ix_open_orders_tienda_tipo",
+    )
+
     # Idempotencia offline: un client_tx_id por tienda (único).
     await db.sync_tx.create_index(
         [("tienda_id", ASCENDING), ("client_tx_id", ASCENDING)],
@@ -403,6 +421,10 @@ async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
     await db.negocios.update_many(
         {"payment_status": {"$exists": False}},
         {"$set": {"payment_status": "pending"}},
+    )
+    await db.negocios.update_many(
+        {"business_mode": {"$exists": False}},
+        {"$set": {"business_mode": "retail"}},
     )
 
 

@@ -8,6 +8,7 @@ import '../services/offline_queue.dart';
 import '../widgets/curved_lines_loader.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
+import 'food_screen.dart';
 import 'login_screen.dart';
 
 /// Pantalla de arranque: se muestra mientras el servidor despierta.
@@ -139,6 +140,8 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
       destino = LoginScreen.route();
     } else if (ApiConfig.role == 'superadmin') {
       destino = AdminScreen.route();
+    } else if (ApiConfig.esModoComida) {
+      destino = FoodScreen.route();
     } else {
       destino = DashboardScreen.route();
     }

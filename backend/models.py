@@ -67,6 +67,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=60)
     password: str = Field(min_length=6, max_length=200)
     nombre_tienda: str = Field(min_length=2, max_length=120)
+    business_mode: Literal["retail", "food"] = "retail"
 
     @field_validator("username")
     @classmethod
@@ -93,6 +94,7 @@ class TokenResponse(BaseModel):
     role: str = "owner"
     store_id: Optional[str] = None
     employee_name: Optional[str] = None
+    business_mode: Optional[str] = None
 
 
 class UsuarioOut(BaseModel):
@@ -775,3 +777,131 @@ class AdminErrorOut(BaseModel):
     metodo: Optional[str] = None
     detalle: Optional[str] = None
     created_at: Optional[datetime] = None
+
+
+# ---------------------------------------------------------------------------
+# Modo Comida: menú y cuentas abiertas
+# ---------------------------------------------------------------------------
+class MenuItemCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: str = Field(default="General", max_length=60)
+    price: float = Field(default=0, ge=0, le=100_000_000)
+    cost: float = Field(default=0, ge=0, le=100_000_000)
+    available: bool = True
+    modifier_groups: list[dict] = Field(default_factory=list, max_length=20)
+
+    @field_validator("name")
+    @classmethod
+    def _name_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre no puede estar vacío")
+        return limpio
+
+
+class MenuItemUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=120)
+    category: Optional[str] = Field(default=None, max_length=60)
+    price: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+    cost: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+    available: Optional[bool] = None
+    modifier_groups: Optional[list[dict]] = None
+
+
+class MenuItemOut(BaseModel):
+    id: str
+    name: str
+    category: str = "General"
+    price: float = 0
+    cost: float = 0
+    available: bool = True
+    modifier_groups: list[dict] = Field(default_factory=list)
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class PedidoItem(BaseModel):
+    """Platillo dentro de una cuenta abierta."""
+
+    name: str = Field(min_length=1, max_length=160)
+    quantity: int = Field(default=1, ge=1, le=100_000)
+    price: float = Field(default=0, ge=0, le=100_000_000)
+    modifiers: list[str] = Field(default_factory=list, max_length=30)
+    notes: str = Field(default="", max_length=300)
+
+    @field_validator("name")
+    @classmethod
+    def _name_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El platillo no puede estar vacío")
+        return limpio
+
+
+class OpenOrderCreate(BaseModel):
+    order_type: Literal["table", "takeout", "delivery"] = "table"
+    label: str = Field(min_length=1, max_length=80)
+    customer_name: Optional[str] = Field(default=None, max_length=120)
+    customer_phone: Optional[str] = Field(default=None, max_length=40)
+    address: Optional[str] = Field(default=None, max_length=300)
+    pickup_time: Optional[str] = Field(default=None, max_length=60)
+    items: list[PedidoItem] = Field(min_length=1, max_length=200)
+
+    @field_validator("label")
+    @classmethod
+    def _label_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("La etiqueta no puede estar vacía")
+        return limpio
+
+
+class OpenOrderUpdate(BaseModel):
+    label: Optional[str] = Field(default=None, max_length=80)
+    customer_name: Optional[str] = Field(default=None, max_length=120)
+    customer_phone: Optional[str] = Field(default=None, max_length=40)
+    address: Optional[str] = Field(default=None, max_length=300)
+    pickup_time: Optional[str] = Field(default=None, max_length=60)
+    items: Optional[list[PedidoItem]] = None
+    kitchen_status: Optional[
+        Literal["pending", "preparing", "ready", "served"]
+    ] = None
+
+
+class OpenOrderOut(BaseModel):
+    id: str
+    order_type: str
+    label: str
+    customer_name: Optional[str] = None
+    customer_phone: Optional[str] = None
+    address: Optional[str] = None
+    pickup_time: Optional[str] = None
+    items: list[PedidoItem] = Field(default_factory=list)
+    kitchen_status: str = "pending"
+    subtotal: float = 0
+    total: float = 0
+    created_by: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    cobrada: bool = False
+
+
+class CheckoutPedido(BaseModel):
+    monto_recibido: Optional[float] = Field(
+        default=None, ge=0, le=100_000_000
+    )
+
+
+class CheckoutPedidoOut(BaseModel):
+    status: str = "paid"
+    order_id: str
+    invoice_id: str
+    folio: str
+    total: float
+    cambio: float
+
+
+class StoreConfigUpdate(BaseModel):
+    """Cambio de modo de negocio desde Ajustes (solo dueño)."""
+
+    business_mode: Literal["retail", "food"]

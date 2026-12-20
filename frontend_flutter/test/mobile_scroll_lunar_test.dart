@@ -12,6 +12,7 @@ import 'package:sistema_tienda_cloud/screens/admin_screen.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
 import 'package:sistema_tienda_cloud/screens/empleados_screen.dart';
+import 'package:sistema_tienda_cloud/screens/food_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/backup_dialog.dart';
@@ -1713,5 +1714,162 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('has_seen_onboarding'), isTrue);
     expect(find.text('1. Cobra fácil'), findsNothing);
+  });
+
+  testWidgets('Modo Comida: pedido, cuenta abierta y cobro', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Taquería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'food',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final ordenes = <Map<String, dynamic>>[];
+    Map<String, dynamic>? pedidoEnviado;
+    var checkoutLlamado = false;
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/menu-items')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'm1',
+              'name': 'Taco al pastor',
+              'category': 'Platillos',
+              'price': 18.0,
+              'available': true,
+              'modifier_groups': [],
+            },
+            {
+              'id': 'm2',
+              'name': 'Refresco',
+              'category': 'Bebidas',
+              'price': 20.0,
+              'available': true,
+              'modifier_groups': [],
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/open-orders')) {
+        return http.Response(
+          jsonEncode(ordenes),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/open-orders')) {
+        pedidoEnviado = jsonDecode(request.body) as Map<String, dynamic>;
+        final items = (pedidoEnviado!['items'] as List)
+            .map((i) => Map<String, dynamic>.from(i as Map))
+            .toList();
+        final total = items.fold<double>(
+          0,
+          (suma, i) => suma + (i['quantity'] as num) * (i['price'] as num),
+        );
+        final orden = {
+          'id': 'o1',
+          'order_type': pedidoEnviado!['order_type'],
+          'label': pedidoEnviado!['label'],
+          'items': items,
+          'kitchen_status': 'pending',
+          'subtotal': total,
+          'total': total,
+          'created_by': 'Dueño',
+          'created_at': '2026-12-19T10:00:00Z',
+        };
+        ordenes.add(orden);
+        return http.Response(
+          jsonEncode(orden),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/checkout')) {
+        checkoutLlamado = true;
+        ordenes.clear();
+        return http.Response(
+          jsonEncode({
+            'status': 'paid',
+            'order_id': 'o1',
+            'invoice_id': 'i1',
+            'folio': 'V-1',
+            'total': 18.0,
+            'cambio': 2.0,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: FoodScreen(api: api),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Pedido'), findsOneWidget);
+    expect(find.text('Cuentas'), findsOneWidget);
+    expect(find.text('Cocina'), findsOneWidget);
+    expect(find.text('Menú'), findsOneWidget);
+    expect(find.text('Taco al pastor'), findsOneWidget);
+
+    // Agregar un platillo al borrador y abrir la cuenta.
+    await tester.tap(find.text('Taco al pastor'));
+    await tester.pump();
+    expect(find.text('Guardar pedido'), findsOneWidget);
+    await tester.tap(find.text('Guardar pedido'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(find.byType(TextFormField).first, 'Mesa 5');
+    await tester.ensureVisible(find.text('Abrir cuenta'));
+    await tester.pump();
+    await tester.tap(find.text('Abrir cuenta'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(pedidoEnviado, isNotNull);
+    expect(pedidoEnviado!['order_type'], 'table');
+    expect(pedidoEnviado!['label'], 'Mesa 5');
+    expect((pedidoEnviado!['items'] as List).length, 1);
+
+    // La cuenta aparece en Cuentas y se cobra.
+    expect(find.text('Mesa 5'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cobrar').first);
+    await tester.pump();
+    await tester.tap(find.text('Cobrar').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.ensureVisible(find.textContaining('COBRAR '));
+    await tester.pump();
+    await tester.tap(find.textContaining('COBRAR '));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(checkoutLlamado, isTrue);
+    expect(find.text('Mesa 5'), findsNothing);
   });
 }
