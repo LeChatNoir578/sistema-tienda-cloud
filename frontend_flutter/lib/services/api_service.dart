@@ -1111,6 +1111,19 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
+  /// Cambia el modo del negocio (retail/food). Solo el dueño.
+  Future<String> cambiarModoNegocio(String modo) async {
+    final data = await _request(
+      'PATCH',
+      '/store',
+      body: {'business_mode': modo},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al cambiar el modo.');
+    }
+    return (data['business_mode'] ?? modo).toString();
+  }
+
   Future<ResumenReportes> getResumenReportes() async {
     final data = await _request('GET', '/reportes/resumen');
     if (data is! Map) {

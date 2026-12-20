@@ -23,6 +23,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../services/category_service.dart';
 import '../services/offline_queue.dart';
+import '../utils/cambiar_modo.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/category_dropdown.dart';
@@ -32,6 +33,7 @@ import '../widgets/landscape_background.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
 import 'deudores_screen.dart';
+import 'food_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
 import 'reportes_dashboard_screen.dart';
@@ -849,6 +851,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             await _abrirEmpleados();
           case 'respaldo':
             await _abrirRespaldo();
+          case 'modo':
+            final modo = await cambiarModoNegocio(context, _api);
+            if (!mounted) {
+              return;
+            }
+            if (modo == 'food') {
+              Navigator.of(context).pushReplacement(FoodScreen.route());
+            }
           case 'guia':
             await _abrirGuiaRapida();
           case 'salir':
@@ -860,6 +870,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           item('cortes', Icons.bar_chart_rounded, 'Ganancias / Cortes'),
           item('empleados', Icons.badge_outlined, 'Empleados'),
           item('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
+          item(
+            'modo',
+            Icons.swap_horiz_rounded,
+            'Cambiar Modo Tienda / Comida',
+          ),
         ],
         item('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
         item('salir', Icons.logout_rounded, 'Cerrar sesión'),

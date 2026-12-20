@@ -11,12 +11,14 @@ import '../dialogs/onboarding_dialog.dart';
 import '../models/comida.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/cambiar_modo.dart';
 import '../utils/formatters.dart';
 import '../utils/navigation.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import 'dashboard_screen.dart';
 import 'deudores_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
@@ -480,6 +482,16 @@ class _FoodScreenState extends State<FoodScreen> {
                   await _abrirEmpleados();
                 case 'respaldo':
                   await _abrirRespaldo();
+                case 'modo':
+                  final modo = await cambiarModoNegocio(context, _api);
+                  if (!mounted) {
+                    return;
+                  }
+                  if (modo == 'retail') {
+                    Navigator.of(
+                      context,
+                    ).pushReplacement(DashboardScreen.route());
+                  }
                 case 'guia':
                   await _abrirGuia();
                 case 'salir':

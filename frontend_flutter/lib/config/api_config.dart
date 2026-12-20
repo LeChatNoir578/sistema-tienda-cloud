@@ -87,6 +87,17 @@ class ApiConfig {
     }
   }
 
+  /// Cambia el modo de negocio en memoria y en el dispositivo.
+  static Future<void> setBusinessMode(String modo) async {
+    _businessMode = modo;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_modeKey, modo);
+    } catch (_) {
+      // Queda en memoria aunque falle la persistencia.
+    }
+  }
+
   /// Recuerda el usuario para la próxima vez (nunca la contraseña).
   static Future<void> recordarUsuario(String usuario) async {
     final limpio = usuario.trim();
