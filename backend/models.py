@@ -714,3 +714,64 @@ class SyncBatchOut(BaseModel):
     ok: int = 0
     duplicates: int = 0
     errors: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Panel de Super Administrador
+# ---------------------------------------------------------------------------
+class AdminTiendaOut(BaseModel):
+    id: str
+    nombre: str
+    status: str = "active"
+    plan: str = "pilot"
+    payment_status: str = "pending"
+    paid_until: Optional[datetime] = None
+    last_sale_at: Optional[datetime] = None
+    last_sync_at: Optional[datetime] = None
+    productos: int = 0
+    ventas: int = 0
+    usuarios: int = 0
+    creado_en: Optional[datetime] = None
+
+
+class AdminDetalleTiendaOut(AdminTiendaOut):
+    owner_username: Optional[str] = None
+    owner_name: Optional[str] = None
+
+
+class AdminEstadoUpdate(BaseModel):
+    status: Literal["active", "suspended", "read_only"]
+
+
+class AdminPlanUpdate(BaseModel):
+    plan: Literal["pilot", "monthly", "annual"]
+    payment_status: Optional[Literal["paid", "pending", "overdue"]] = None
+    paid_until: Optional[datetime] = None
+
+
+class AdminResetAccess(BaseModel):
+    new_password: Optional[str] = Field(
+        default=None, min_length=6, max_length=200
+    )
+    employee_id: Optional[str] = None
+    active: Optional[bool] = None
+
+
+class AdminAuditoriaOut(BaseModel):
+    id: str
+    store_id: Optional[str] = None
+    store_name: Optional[str] = None
+    actor_name: Optional[str] = None
+    actor_role: Optional[str] = None
+    action: str
+    details: Optional[dict] = None
+    created_at: Optional[datetime] = None
+
+
+class AdminErrorOut(BaseModel):
+    id: str
+    mensaje: str
+    ruta: Optional[str] = None
+    metodo: Optional[str] = None
+    detalle: Optional[str] = None
+    created_at: Optional[datetime] = None

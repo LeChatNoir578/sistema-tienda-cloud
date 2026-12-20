@@ -1,0 +1,304 @@
+"""Panel de Super Administrador: tiendas, planes, accesos, auditoría y errores."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pymongo import ReturnDocument
+
+from ..auditoria import registrar_auditoria
+from ..database import get_db
+from ..dependencies import object_id_or_400, require_superadmin
+from ..models import (
+    AdminAuditoriaOut,
+    AdminDetalleTiendaOut,
+    AdminErrorOut,
+    AdminEstadoUpdate,
+    AdminPlanUpdate,
+    AdminResetAccess,
+    AdminTiendaOut,
+    MensajeOut,
+)
+from ..security import hash_password
+from ..serializers import doc_to_api
+
+logger = logging.getLogger("sistema_tienda.admin")
+
+router = APIRouter(
+    prefix="/admin",
+    tags=["Super Administrador"],
+    dependencies=[Depends(require_superadmin)],
+)
+
+ACCIONES_ESTADO = {
+    "active": "store_reactivated",
+    "suspended": "store_suspended",
+    "read_only": "store_read_only",
+}
+
+
+async def _tienda_out(
+    doc: dict[str, Any], *, detalle: bool = False
+) -> AdminTiendaOut:
+    db = get_db()
+    store_id = str(doc["_id"])
+    campos = {
+        "id": store_id,
+        "nombre": doc.get("nombre", "Tienda"),
+        "status": doc.get("status", "active"),
+        "plan": doc.get("plan", "pilot"),
+        "payment_status": doc.get("payment_status", "pending"),
+        "paid_until": doc.get("paid_until"),
+        "last_sale_at": doc.get("last_sale_at"),
+        "last_sync_at": doc.get("last_sync_at"),
+        "productos": await db.productos.count_documents({"tienda_id": store_id}),
+        "ventas": await db.ventas_cuentas.count_documents(
+            {"tienda_id": store_id}
+        ),
+        "usuarios": await db.usuarios.count_documents({"tienda_id": store_id}),
+        "creado_en": doc.get("creado_en"),
+    }
+    if not detalle:
+        return AdminTiendaOut(**campos)
+
+    owner = await _owner_de_tienda(store_id)
+    return AdminDetalleTiendaOut(
+        **campos,
+        owner_username=(owner or {}).get("username"),
+        owner_name=(owner or {}).get("display_name"),
+    )
+
+
+async def _owner_de_tienda(store_id: str) -> Optional[dict[str, Any]]:
+    db = get_db()
+    owner = await db.usuarios.find_one({"tienda_id": store_id, "role": "owner"})
+    if owner is None:
+        owner = await db.usuarios.find_one(
+            {
+                "tienda_id": store_id,
+                "rol": {"$in": ["admin", "owner"]},
+            }
+        )
+    if owner is None:
+        owner = await db.usuarios.find_one({"tienda_id": store_id})
+    return owner
+
+
+@router.get("/stores", response_model=list[AdminTiendaOut])
+async def listar_tiendas() -> list[AdminTiendaOut]:
+    """Todas las tiendas con estado, plan, pago, fechas y conteos."""
+    documentos = await (
+        get_db().negocios.find({}).sort("creado_en", -1).to_list(None)
+    )
+    return [await _tienda_out(doc) for doc in documentos]
+
+
+@router.get("/stores/{store_id}", response_model=AdminDetalleTiendaOut)
+async def detalle_tienda(
+    store_id: str,
+    admin: dict = Depends(require_superadmin),
+) -> AdminDetalleTiendaOut:
+    """Detalle de una tienda. Queda auditado como acceso de soporte."""
+    oid: ObjectId = object_id_or_400(store_id)
+    tienda = await get_db().negocios.find_one({"_id": oid})
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    salida = await _tienda_out(tienda, detalle=True)
+    await registrar_auditoria(
+        "support_access",
+        actor=admin,
+        store_id=store_id,
+        store_name=tienda.get("nombre"),
+        details={"owner_username": salida.owner_username},
+    )
+    return salida
+
+
+@router.patch("/stores/{store_id}/status", response_model=AdminTiendaOut)
+async def cambiar_estado(
+    store_id: str,
+    payload: AdminEstadoUpdate,
+    admin: dict = Depends(require_superadmin),
+) -> AdminTiendaOut:
+    """Activa, suspende o deja en solo lectura sin borrar datos."""
+    oid: ObjectId = object_id_or_400(store_id)
+    tienda = await get_db().negocios.find_one_and_update(
+        {"_id": oid},
+        {
+            "$set": {
+                "status": payload.status,
+                "actualizado_en": datetime.now(timezone.utc),
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    await registrar_auditoria(
+        ACCIONES_ESTADO[payload.status],
+        actor=admin,
+        store_id=store_id,
+        store_name=tienda.get("nombre"),
+        details={"status": payload.status},
+    )
+    return await _tienda_out(tienda)
+
+
+@router.patch("/stores/{store_id}/plan", response_model=AdminTiendaOut)
+async def cambiar_plan(
+    store_id: str,
+    payload: AdminPlanUpdate,
+    admin: dict = Depends(require_superadmin),
+) -> AdminTiendaOut:
+    """Actualiza plan, estado de pago y fecha de vigencia."""
+    oid: ObjectId = object_id_or_400(store_id)
+    cambios: dict[str, Any] = {
+        "plan": payload.plan,
+        "actualizado_en": datetime.now(timezone.utc),
+    }
+    if payload.payment_status is not None:
+        cambios["payment_status"] = payload.payment_status
+    if payload.paid_until is not None:
+        cambios["paid_until"] = payload.paid_until
+
+    tienda = await get_db().negocios.find_one_and_update(
+        {"_id": oid}, {"$set": cambios}, return_document=ReturnDocument.AFTER
+    )
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    await registrar_auditoria(
+        "plan_changed",
+        actor=admin,
+        store_id=store_id,
+        store_name=tienda.get("nombre"),
+        details={
+            "plan": payload.plan,
+            "payment_status": payload.payment_status,
+            "paid_until": (
+                payload.paid_until.isoformat() if payload.paid_until else None
+            ),
+        },
+    )
+    return await _tienda_out(tienda)
+
+
+@router.post("/stores/{store_id}/reset-access", response_model=MensajeOut)
+async def restablecer_acceso(
+    store_id: str,
+    payload: AdminResetAccess,
+    admin: dict = Depends(require_superadmin),
+) -> MensajeOut:
+    """Restablece la contraseña del dueño o desactiva a un empleado."""
+    oid: ObjectId = object_id_or_400(store_id)
+    db = get_db()
+    tienda = await db.negocios.find_one({"_id": oid}, {"nombre": 1})
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    if payload.new_password is None and payload.employee_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Indica new_password o employee_id.",
+        )
+
+    mensajes: list[str] = []
+
+    if payload.new_password is not None:
+        owner = await _owner_de_tienda(store_id)
+        if owner is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="La tienda no tiene cuenta de dueño.",
+            )
+        await db.usuarios.update_one(
+            {"_id": owner["_id"]},
+            {
+                "$set": {
+                    "password_hash": hash_password(payload.new_password),
+                    "actualizado_en": datetime.now(timezone.utc),
+                }
+            },
+        )
+        mensajes.append(f"Contraseña de {owner.get('username')} restablecida")
+        await registrar_auditoria(
+            "reset_access",
+            actor=admin,
+            store_id=store_id,
+            store_name=tienda.get("nombre"),
+            details={"owner_username": owner.get("username")},
+        )
+
+    if payload.employee_id is not None:
+        empleado_oid: ObjectId = object_id_or_400(payload.employee_id)
+        activo = payload.active if payload.active is not None else False
+        empleado = await db.usuarios.find_one_and_update(
+            {"_id": empleado_oid, "tienda_id": store_id},
+            {"$set": {"active": activo}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if empleado is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Empleado no encontrado en la tienda.",
+            )
+        mensajes.append(
+            f"Empleado {empleado.get('username')} "
+            f"{'activado' if activo else 'desactivado'}"
+        )
+        await registrar_auditoria(
+            "employee_activated" if activo else "employee_deactivated",
+            actor=admin,
+            store_id=store_id,
+            store_name=tienda.get("nombre"),
+            details={"employee_username": empleado.get("username")},
+        )
+
+    return MensajeOut(ok=True, mensaje=" · ".join(mensajes))
+
+
+@router.get("/audit-logs", response_model=list[AdminAuditoriaOut])
+async def listar_auditoria(
+    store_id: Optional[str] = Query(default=None, max_length=40),
+    action: Optional[str] = Query(default=None, max_length=60),
+    limite: int = Query(default=100, ge=1, le=500),
+) -> list[AdminAuditoriaOut]:
+    """Registro de actividad filtrable por tienda y acción."""
+    filtro: dict[str, Any] = {}
+    if store_id:
+        filtro["store_id"] = store_id
+    if action:
+        filtro["action"] = action
+    documentos = (
+        await get_db()
+        .audit_logs.find(filtro)
+        .sort("created_at", -1)
+        .limit(limite)
+        .to_list(None)
+    )
+    return [AdminAuditoriaOut(**doc_to_api(doc)) for doc in documentos]
+
+
+@router.get("/errors", response_model=list[AdminErrorOut])
+async def listar_errores(
+    limite: int = Query(default=50, ge=1, le=200),
+) -> list[AdminErrorOut]:
+    """Fallas recientes de la API (las últimas 200 se conservan)."""
+    documentos = (
+        await get_db()
+        .error_logs.find({})
+        .sort("created_at", -1)
+        .limit(limite)
+        .to_list(None)
+    )
+    return [AdminErrorOut(**doc_to_api(doc)) for doc in documentos]

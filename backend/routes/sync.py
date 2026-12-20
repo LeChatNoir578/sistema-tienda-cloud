@@ -7,9 +7,14 @@ from typing import Any
 
 import json
 
+from datetime import datetime, timezone
+
+from bson import ObjectId
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
+from ..database import get_db
 from ..dependencies import get_current_tienda, get_current_user
 from ..models import (
     DeudorCargo,
@@ -172,6 +177,16 @@ async def sincronizar_lote(
                     detail=str(exc)[:200],
                 )
             )
+
+    # Marca de sincronización de la tienda (panel de administración).
+    if ObjectId.is_valid(tienda_id):
+        try:
+            await get_db().negocios.update_one(
+                {"_id": ObjectId(tienda_id)},
+                {"$set": {"last_sync_at": datetime.now(timezone.utc)}},
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("No se pudo actualizar last_sync_at")
 
     return SyncBatchOut(
         results=resultados,

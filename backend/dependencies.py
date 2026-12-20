@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from bson import ObjectId
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .database import DEFAULT_TENANT_ID, get_db
@@ -26,6 +26,7 @@ def _credentials_error(detail: str = "Credenciales inválidas o token expirado")
 
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict[str, Any]:
     """Valida el bearer token y devuelve el documento del usuario."""
@@ -47,6 +48,35 @@ async def get_current_user(
         raise _credentials_error(
             "Tu cuenta está desactivada. Pide al dueño que la active."
         )
+
+    # Estado de la tienda (suspender ≠ borrar): se aplica en cada petición.
+    if rol_efectivo(usuario) != "superadmin":
+        tienda_id = str(usuario.get("tienda_id") or "")
+        if ObjectId.is_valid(tienda_id):
+            tienda = await get_db().negocios.find_one(
+                {"_id": ObjectId(tienda_id)}, {"status": 1}
+            )
+            estado = str((tienda or {}).get("status") or "active")
+            if estado == "suspended":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "Tu cuenta está suspendida temporalmente. "
+                        "Contacta a soporte."
+                    ),
+                )
+            if (
+                estado == "read_only"
+                and request.method not in ("GET", "HEAD", "OPTIONS")
+                and not request.url.path.startswith("/api/v1/backup")
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "Tu tienda está en solo lectura. "
+                        "Contacta a soporte para reactivarla."
+                    ),
+                )
     return usuario
 
 
@@ -61,6 +91,9 @@ def rol_efectivo(usuario: dict[str, Any]) -> str:
     el acceso actual.
     """
     role = str(usuario.get("role") or "").strip().lower()
+    rol = str(usuario.get("rol") or "").strip().lower()
+    if role == "superadmin" or rol == "superadmin":
+        return "superadmin"
     if role == "owner" or role in ROLES_OWNER:
         return "owner"
     if role == "cashier" or role in ROLES_CASHIER:
@@ -74,7 +107,9 @@ def rol_efectivo(usuario: dict[str, Any]) -> str:
 
 
 def nombre_empleado(usuario: dict[str, Any]) -> str:
-    """Nombre visible: 'Dueño' para el dueño o el nombre del cajero."""
+    """Nombre visible: 'Dueño', 'Super Admin' o el nombre del cajero."""
+    if rol_efectivo(usuario) == "superadmin":
+        return "Super Admin"
     if rol_efectivo(usuario) == "owner":
         return "Dueño"
     return str(
@@ -97,6 +132,18 @@ async def require_owner(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo el dueño puede acceder a esta sección",
+        )
+    return usuario
+
+
+async def require_superadmin(
+    usuario: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Restringe la ruta al super administrador (403 para el resto)."""
+    if rol_efectivo(usuario) != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo el super administrador puede acceder a esta sección",
         )
     return usuario
 

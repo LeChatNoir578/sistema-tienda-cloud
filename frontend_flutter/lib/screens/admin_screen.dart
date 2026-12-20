@@ -1,0 +1,1499 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import '../config/api_config.dart';
+import '../config/screen_theme.dart';
+import '../models/admin.dart';
+import '../services/api_service.dart';
+import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
+import '../utils/navigation.dart';
+import '../widgets/category_dropdown.dart';
+import '../widgets/glass_button.dart';
+import '../widgets/glass_container.dart';
+import '../widgets/glass_feedback.dart';
+import '../widgets/landscape_background.dart';
+import 'login_screen.dart';
+
+/// Panel de Super Administrador: tiendas, actividad y errores.
+///
+/// Sólo se abre con una cuenta `superadmin`; nunca es visible para dueños
+/// ni cajeros.
+class AdminScreen extends StatefulWidget {
+  const AdminScreen({super.key, this.api});
+
+  final ApiService? api;
+
+  static Route<void> route() => instantRoute<void>(const AdminScreen());
+
+  @override
+  State<AdminScreen> createState() => _AdminScreenState();
+}
+
+const Map<String, String> _accionesLegibles = <String, String>{
+  'delete_product': 'Borró producto',
+  'update_price': 'Cambió precio',
+  'cancel_invoice': 'Canceló venta',
+  'delete_debtor': 'Eliminó deudor',
+  'deactivate_employee': 'Desactivó empleado',
+  'employee_deactivated': 'Desactivó empleado',
+  'employee_activated': 'Activó empleado',
+  'store_suspended': 'Suspendió tienda',
+  'store_reactivated': 'Reactivó tienda',
+  'store_read_only': 'Puso en solo lectura',
+  'plan_changed': 'Cambió plan',
+  'support_access': 'Acceso de soporte',
+  'reset_access': 'Restableció acceso',
+};
+
+class _AdminScreenState extends State<AdminScreen> {
+  late final ApiService _api;
+  final ScreenTheme _theme = ScreenTheme.dashboardFallback;
+
+  int _seccion = 0;
+  List<AdminStore> _tiendas = <AdminStore>[];
+  List<AuditLog> _actividad = <AuditLog>[];
+  List<ApiErrorLog> _errores = <ApiErrorLog>[];
+
+  bool _cargandoTiendas = true;
+  bool _cargandoActividad = false;
+  bool _cargandoErrores = false;
+  String? _errorTiendas;
+  String? _filtroTienda;
+  String? _filtroAccion;
+  final Set<String> _ocupados = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.api ?? ApiService();
+    _cargarTiendas();
+  }
+
+  @override
+  void dispose() {
+    _api.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargarTiendas() async {
+    if (mounted) {
+      setState(() {
+        if (_tiendas.isEmpty) _cargandoTiendas = true;
+        _errorTiendas = null;
+      });
+    }
+    try {
+      final lista = await _api.getAdminStores();
+      if (!mounted) return;
+      setState(() {
+        _tiendas = lista;
+        _cargandoTiendas = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorTiendas = error.message;
+        _cargandoTiendas = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorTiendas = 'No se pudo cargar la lista de tiendas.';
+        _cargandoTiendas = false;
+      });
+    }
+  }
+
+  Future<void> _cargarActividad() async {
+    setState(() {
+      _cargandoActividad = true;
+    });
+    try {
+      final lista = await _api.getAuditLogs(
+        storeId: _filtroTienda,
+        action: _filtroAccion,
+      );
+      if (!mounted) return;
+      setState(() {
+        _actividad = lista;
+        _cargandoActividad = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _cargandoActividad = false);
+      _snack(error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cargandoActividad = false);
+      _snack('No se pudo cargar la actividad.');
+    }
+  }
+
+  Future<void> _cargarErrores() async {
+    setState(() {
+      _cargandoErrores = true;
+    });
+    try {
+      final lista = await _api.getAdminErrors();
+      if (!mounted) return;
+      setState(() {
+        _errores = lista;
+        _cargandoErrores = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _cargandoErrores = false);
+      _snack(error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cargandoErrores = false);
+      _snack('No se pudieron cargar los errores.');
+    }
+  }
+
+  void _cambiarSeccion(int seccion) {
+    if (_seccion == seccion) return;
+    setState(() => _seccion = seccion);
+    if (seccion == 1 && _actividad.isEmpty && !_cargandoActividad) {
+      _cargarActividad();
+    }
+    if (seccion == 2 && _errores.isEmpty && !_cargandoErrores) {
+      _cargarErrores();
+    }
+  }
+
+  void _snack(String mensaje) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  Future<void> _cambiarEstado(AdminStore tienda, String nuevo) async {
+    if (_ocupados.contains(tienda.id)) return;
+    if (nuevo == 'suspended') {
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: AppTheme.glassSurface,
+          title: const Text('¿Suspender tienda?'),
+          content: Text(
+            '${tienda.nombre} no podrá entrar hasta que la reactives. '
+            'Sus datos no se borran.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text(
+                'Suspender',
+                style: TextStyle(color: AppTheme.terracottaLight),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (confirmar != true) return;
+    }
+
+    setState(() => _ocupados.add(tienda.id));
+    try {
+      final actualizada = await _api.cambiarEstadoTienda(tienda.id, nuevo);
+      if (!mounted) return;
+      setState(() {
+        final index = _tiendas.indexWhere((t) => t.id == tienda.id);
+        if (index >= 0) _tiendas[index] = actualizada;
+      });
+      _snack(
+        switch (nuevo) {
+          'suspended' => '${tienda.nombre} suspendida.',
+          'read_only' => '${tienda.nombre} en solo lectura.',
+          _ => '${tienda.nombre} reactivada.',
+        },
+      );
+    } on ApiException catch (error) {
+      _snack(error.message);
+    } finally {
+      if (mounted) setState(() => _ocupados.remove(tienda.id));
+    }
+  }
+
+  Future<void> _abrirPlan(AdminStore tienda) async {
+    final actualizada = await _PlanDialog.show(
+      context,
+      api: _api,
+      tienda: tienda,
+      theme: _theme,
+    );
+    if (!mounted || actualizada == null) return;
+    setState(() {
+      final index = _tiendas.indexWhere((t) => t.id == tienda.id);
+      if (index >= 0) _tiendas[index] = actualizada;
+    });
+    _snack('Plan de ${tienda.nombre} actualizado.');
+  }
+
+  Future<void> _abrirReset(AdminStore tienda) async {
+    final mensaje = await _ResetDialog.show(
+      context,
+      api: _api,
+      tienda: tienda,
+      theme: _theme,
+    );
+    if (!mounted || mensaje == null) return;
+    _snack(mensaje);
+  }
+
+  Future<void> _cerrarSesion() async {
+    await ApiConfig.clearSession();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      LoginScreen.route(),
+      (route) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassThemeScope(
+      theme: _theme,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: LandscapeBackground(
+          safeArea: true,
+          assetPath: _theme.assetPath,
+          scrimOverlay: _theme.scrimOverlay,
+          fallbackGradient: _theme.fallbackGradient,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildTopBar(),
+                const SizedBox(height: 10),
+                _buildSelector(),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: switch (_seccion) {
+                    1 => _buildActividad(),
+                    2 => _buildErrores(),
+                    _ => _buildTiendas(),
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
+    return GlassContainer(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      borderRadius: 20,
+      child: Row(
+        children: [
+          const GlassIcon(
+            icon: Icons.admin_panel_settings_outlined,
+            size: 44,
+            iconSize: 22,
+            color: AppTheme.sand,
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Panel de Administrador',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Super Admin · todas las tiendas',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: AppTheme.mint),
+                ),
+              ],
+            ),
+          ),
+          GlassIconButton(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Actualizar',
+            onPressed: _cargandoTiendas ? null : _cargarTiendas,
+          ),
+          const SizedBox(width: 6),
+          GlassIconButton(
+            icon: Icons.logout_rounded,
+            tooltip: 'Cerrar sesión',
+            onPressed: _cerrarSesion,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSelector() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppTheme.glassSurface.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.glassBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _AdminTab(
+              label: 'Tiendas',
+              icon: Icons.storefront_outlined,
+              selected: _seccion == 0,
+              onTap: () => _cambiarSeccion(0),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _AdminTab(
+              label: 'Actividad',
+              icon: Icons.history_rounded,
+              selected: _seccion == 1,
+              onTap: () => _cambiarSeccion(1),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _AdminTab(
+              label: 'Errores',
+              icon: Icons.bug_report_outlined,
+              selected: _seccion == 2,
+              onTap: () => _cambiarSeccion(2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------ Tiendas ------------------------------
+  Widget _buildTiendas() {
+    if (_cargandoTiendas) {
+      return const GlassLoading(message: 'Cargando tiendas...');
+    }
+    if (_errorTiendas != null && _tiendas.isEmpty) {
+      return GlassEmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: 'No se pudo conectar',
+        message: _errorTiendas!,
+        action: SizedBox(
+          width: 180,
+          child: GlassButton(
+            label: 'Reintentar',
+            icon: Icons.refresh_rounded,
+            onPressed: _cargarTiendas,
+          ),
+        ),
+      );
+    }
+    if (_tiendas.isEmpty) {
+      return const GlassEmptyState(
+        icon: Icons.storefront_outlined,
+        title: 'Sin tiendas',
+        message: 'Aún no hay tiendas registradas.',
+      );
+    }
+
+    return ListView.builder(
+      key: const PageStorageKey<String>('admin_tiendas'),
+      addAutomaticKeepAlives: false,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: _tiendas.length,
+      itemBuilder: (context, index) {
+        final tienda = _tiendas[index];
+        return Padding(
+          key: ValueKey(tienda.id),
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _TiendaCard(
+            tienda: tienda,
+            ocupada: _ocupados.contains(tienda.id),
+            onEstado: (estado) => _cambiarEstado(tienda, estado),
+            onPlan: () => _abrirPlan(tienda),
+            onReset: () => _abrirReset(tienda),
+          ),
+        );
+      },
+    );
+  }
+
+  // ------------------------------ Actividad ------------------------------
+  Widget _buildActividad() {
+    final tiendas = [
+      const CategoryOption(value: '', label: 'Todas las tiendas'),
+      for (final tienda in _tiendas)
+        CategoryOption(value: tienda.id, label: tienda.nombre),
+    ];
+    final acciones = [
+      const CategoryOption(value: '', label: 'Todas las acciones'),
+      for (final entry in _accionesLegibles.entries)
+        CategoryOption(value: entry.key, label: entry.value),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: CategoryDropdown(
+                value: _filtroTienda ?? '',
+                hint: 'Todas las tiendas',
+                icon: Icons.storefront_outlined,
+                options: tiendas,
+                onChanged: (v) {
+                  setState(() => _filtroTienda = v.isEmpty ? null : v);
+                  _cargarActividad();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: CategoryDropdown(
+                value: _filtroAccion ?? '',
+                hint: 'Todas las acciones',
+                icon: Icons.filter_list_rounded,
+                options: acciones,
+                onChanged: (v) {
+                  setState(() => _filtroAccion = v.isEmpty ? null : v);
+                  _cargarActividad();
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: _cargandoActividad
+              ? const GlassLoading(message: 'Cargando actividad...')
+              : _actividad.isEmpty
+              ? const GlassEmptyState(
+                  icon: Icons.history_rounded,
+                  title: 'Sin actividad',
+                  message: 'Aún no hay movimientos registrados.',
+                )
+              : ListView.builder(
+                  key: const PageStorageKey<String>('admin_actividad'),
+                  addAutomaticKeepAlives: false,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: _actividad.length,
+                  itemBuilder: (context, index) =>
+                      _ActividadCard(log: _actividad[index]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ------------------------------ Errores ------------------------------
+  Widget _buildErrores() {
+    if (_cargandoErrores) {
+      return const GlassLoading(message: 'Cargando errores...');
+    }
+    if (_errores.isEmpty) {
+      return GlassEmptyState(
+        icon: Icons.check_circle_outline_rounded,
+        title: 'Sin errores recientes',
+        message: 'La API no ha reportado fallas últimamente.',
+        action: SizedBox(
+          width: 180,
+          child: GlassButton(
+            label: 'Actualizar',
+            icon: Icons.refresh_rounded,
+            onPressed: _cargarErrores,
+          ),
+        ),
+      );
+    }
+    return ListView.builder(
+      key: const PageStorageKey<String>('admin_errores'),
+      addAutomaticKeepAlives: false,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: _errores.length,
+      itemBuilder: (context, index) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _ErrorCard(error: _errores[index]),
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------------------------------
+// Widgets
+// -------------------------------------------------------------------------
+class _AdminTab extends StatelessWidget {
+  const _AdminTab({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.sand : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.label, required this.color, this.icon});
+
+  final String label;
+  final Color color;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.50)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _estadoLabel(String estado) => switch (estado) {
+  'suspended' => 'Suspendida',
+  'read_only' => 'Solo lectura',
+  _ => 'Activa',
+};
+
+Color _estadoColor(String estado) => switch (estado) {
+  'suspended' => AppTheme.danger,
+  'read_only' => AppTheme.amber,
+  _ => AppTheme.success,
+};
+
+String _pagoLabel(String pago) => switch (pago) {
+  'paid' => 'Pagado',
+  'overdue' => 'Vencido',
+  _ => 'Pendiente',
+};
+
+Color _pagoColor(String pago) => switch (pago) {
+  'paid' => AppTheme.success,
+  'overdue' => AppTheme.danger,
+  _ => AppTheme.amber,
+};
+
+String _planLabel(String plan) => switch (plan) {
+  'monthly' => 'Mensual',
+  'annual' => 'Anual',
+  _ => 'Piloto',
+};
+
+class _TiendaCard extends StatelessWidget {
+  const _TiendaCard({
+    required this.tienda,
+    required this.ocupada,
+    required this.onEstado,
+    required this.onPlan,
+    required this.onReset,
+  });
+
+  final AdminStore tienda;
+  final bool ocupada;
+  final ValueChanged<String> onEstado;
+  final VoidCallback onPlan;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassContainer(
+      padding: const EdgeInsets.all(14),
+      borderRadius: 18,
+      blur: 0,
+      showShadow: false,
+      borderColor: AppTheme.glassBorder,
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xCC334B51), Color(0xB31F3B40)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.storefront_rounded,
+                size: 28,
+                color: AppTheme.sand,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  tienda.nombre,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ),
+              if (ocupada)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _Badge(
+                label: _estadoLabel(tienda.status),
+                color: _estadoColor(tienda.status),
+                icon: Icons.circle,
+              ),
+              _Badge(
+                label: _pagoLabel(tienda.paymentStatus),
+                color: _pagoColor(tienda.paymentStatus),
+                icon: Icons.payments_outlined,
+              ),
+              _Badge(
+                label: 'Plan ${_planLabel(tienda.plan)}',
+                color: AppTheme.sand,
+                icon: Icons.workspace_premium_outlined,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Última venta: ${tienda.lastSaleAt == null ? 'sin ventas' : formatDate(tienda.lastSaleAt)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: AppTheme.roseMuted),
+          ),
+          Text(
+            'Última sincronización: ${tienda.lastSyncAt == null ? 'sin datos' : formatDate(tienda.lastSyncAt)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: AppTheme.roseMuted),
+          ),
+          if (tienda.paidUntil != null)
+            Text(
+              'Pagado hasta: ${formatDate(tienda.paidUntil)}',
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppTheme.roseMuted,
+              ),
+            ),
+          const SizedBox(height: 4),
+          Text(
+            '${tienda.productos} productos · ${tienda.ventas} ventas · '
+            '${tienda.usuarios} usuarios',
+            style: const TextStyle(fontSize: 11.5, color: AppTheme.mint),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!tienda.suspendida)
+                _MiniAccion(
+                  label: 'Suspender',
+                  icon: Icons.pause_circle_outline_rounded,
+                  onTap: ocupada ? null : () => onEstado('suspended'),
+                ),
+              if (!tienda.activa)
+                _MiniAccion(
+                  label: 'Reactivar',
+                  icon: Icons.play_circle_outline_rounded,
+                  destacado: true,
+                  onTap: ocupada ? null : () => onEstado('active'),
+                ),
+              if (!tienda.soloLectura)
+                _MiniAccion(
+                  label: 'Solo lectura',
+                  icon: Icons.lock_outline_rounded,
+                  onTap: ocupada ? null : () => onEstado('read_only'),
+                ),
+              _MiniAccion(
+                label: 'Extender piloto / Plan',
+                icon: Icons.workspace_premium_outlined,
+                onTap: ocupada ? null : onPlan,
+              ),
+              _MiniAccion(
+                label: 'Restablecer acceso',
+                icon: Icons.key_rounded,
+                onTap: ocupada ? null : onReset,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniAccion extends StatelessWidget {
+  const _MiniAccion({
+    required this.label,
+    required this.icon,
+    this.onTap,
+    this.destacado = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool destacado;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = destacado ? AppTheme.velvetBlack : AppTheme.sand;
+    return Material(
+      color: destacado ? AppTheme.sand : const Color(0xCC1C3D42),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppTheme.glassBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActividadCard extends StatelessWidget {
+  const _ActividadCard({required this.log});
+
+  final AuditLog log;
+
+  @override
+  Widget build(BuildContext context) {
+    final detalle = log.detalleTexto;
+    return GlassContainer(
+      padding: const EdgeInsets.all(12),
+      borderRadius: 14,
+      blur: 0,
+      showShadow: false,
+      borderColor: AppTheme.glassBorder,
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xCC334B51), Color(0xB31F3B40)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.history_rounded,
+                size: 18,
+                color: AppTheme.sand,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _accionesLegibles[log.action] ?? log.action,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ),
+              Text(
+                formatDate(log.createdAt),
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: AppTheme.roseMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '${log.actorName ?? 'Sistema'} (${log.actorRole ?? 'system'})'
+            '${(log.storeName ?? '').isEmpty ? '' : ' · ${log.storeName}'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: AppTheme.mint),
+          ),
+          if (detalle.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              detalle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppTheme.roseMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.error});
+
+  final ApiErrorLog error;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassContainer(
+      padding: const EdgeInsets.all(12),
+      borderRadius: 14,
+      blur: 0,
+      showShadow: false,
+      borderColor: AppTheme.danger.withValues(alpha: 0.45),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          AppTheme.danger.withValues(alpha: 0.12),
+          const Color(0xB31F3B40),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.bug_report_outlined,
+                size: 18,
+                color: AppTheme.danger,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${error.metodo ?? ''} ${error.ruta ?? ''}'.trim(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ),
+              Text(
+                formatDate(error.createdAt),
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: AppTheme.roseMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            error.mensaje,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: AppTheme.mint),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------------------------------
+// Diálogos
+// -------------------------------------------------------------------------
+class _PlanDialog extends StatefulWidget {
+  const _PlanDialog({required this.api, required this.tienda});
+
+  final ApiService api;
+  final AdminStore tienda;
+
+  static Future<AdminStore?> show(
+    BuildContext context, {
+    required ApiService api,
+    required AdminStore tienda,
+    ScreenTheme? theme,
+  }) {
+    final resolved =
+        theme ??
+        GlassThemeScope.maybeOf(context) ??
+        ScreenTheme.dashboardFallback;
+    return showDialog<AdminStore>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => GlassThemeScope(
+        theme: resolved,
+        child: _PlanDialog(api: api, tienda: tienda),
+      ),
+    );
+  }
+
+  @override
+  State<_PlanDialog> createState() => _PlanDialogState();
+}
+
+class _PlanDialogState extends State<_PlanDialog> {
+  static const List<String> _planes = <String>['pilot', 'monthly', 'annual'];
+  static const List<String> _pagos = <String>['paid', 'pending', 'overdue'];
+
+  late String _plan = widget.tienda.plan;
+  late String _pago = widget.tienda.paymentStatus;
+  late DateTime _vigencia =
+      widget.tienda.paidUntil ?? DateTime.now().add(const Duration(days: 30));
+
+  bool _guardando = false;
+  String? _error;
+
+  Future<void> _elegirFecha() async {
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: _vigencia,
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+    );
+    if (elegida != null) {
+      setState(() => _vigencia = elegida);
+    }
+  }
+
+  Future<void> _guardar() async {
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final actualizada = await widget.api.cambiarPlanTienda(
+        widget.tienda.id,
+        plan: _plan,
+        paymentStatus: _pago,
+        paidUntil: _vigencia,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(actualizada);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo cambiar el plan.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 500,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+        ),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(24),
+            borderRadius: 24,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const GlassIcon(
+                      icon: Icons.workspace_premium_outlined,
+                      size: 52,
+                      iconSize: 26,
+                      color: AppTheme.sand,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Plan y pago',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.ivory,
+                            ),
+                          ),
+                          Text(
+                            widget.tienda.nombre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.mint,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    GlassIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Cerrar',
+                      onPressed: _guardando
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Divider(color: AppTheme.glassBorder, height: 1),
+                const SizedBox(height: 16),
+                if (_error != null) ...[
+                  GlassErrorBox(message: _error!),
+                  const SizedBox(height: 12),
+                ],
+                _Etiqueta(texto: 'PLAN'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final plan in _planes)
+                      _OpcionChip(
+                        label: _planLabel(plan),
+                        selected: _plan == plan,
+                        onTap: () => setState(() => _plan = plan),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _Etiqueta(texto: 'ESTADO DE PAGO'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final pago in _pagos)
+                      _OpcionChip(
+                        label: _pagoLabel(pago),
+                        selected: _pago == pago,
+                        onTap: () => setState(() => _pago = pago),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _Etiqueta(texto: 'VIGENCIA'),
+                const SizedBox(height: 8),
+                GlassButton(
+                  label: 'Pagado hasta: ${formatDate(_vigencia)}',
+                  icon: Icons.event_rounded,
+                  onPressed: _guardando ? null : _elegirFecha,
+                ),
+                const SizedBox(height: 18),
+                GlassButton(
+                  label: 'Guardar plan',
+                  icon: Icons.save_outlined,
+                  primary: true,
+                  fontSize: 16,
+                  padding: const EdgeInsets.symmetric(vertical: 17),
+                  loading: _guardando,
+                  onPressed: _guardando ? null : _guardar,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ResetDialog extends StatefulWidget {
+  const _ResetDialog({required this.api, required this.tienda});
+
+  final ApiService api;
+  final AdminStore tienda;
+
+  static Future<String?> show(
+    BuildContext context, {
+    required ApiService api,
+    required AdminStore tienda,
+    ScreenTheme? theme,
+  }) {
+    final resolved =
+        theme ??
+        GlassThemeScope.maybeOf(context) ??
+        ScreenTheme.dashboardFallback;
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => GlassThemeScope(
+        theme: resolved,
+        child: _ResetDialog(api: api, tienda: tienda),
+      ),
+    );
+  }
+
+  @override
+  State<_ResetDialog> createState() => _ResetDialogState();
+}
+
+class _ResetDialogState extends State<_ResetDialog> {
+  final _password = TextEditingController();
+
+  AdminStore? _detalle;
+  bool _cargando = true;
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarDetalle();
+  }
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  /// Consulta el detalle (queda auditado como acceso de soporte).
+  Future<void> _cargarDetalle() async {
+    try {
+      final detalle = await widget.api.getAdminStoreDetalle(widget.tienda.id);
+      if (!mounted) return;
+      setState(() {
+        _detalle = detalle;
+        _cargando = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _cargando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo consultar la tienda.';
+        _cargando = false;
+      });
+    }
+  }
+
+  Future<void> _guardar() async {
+    if (_password.text.trim().length < 6) {
+      setState(() => _error = 'Usa al menos 6 caracteres.');
+      return;
+    }
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final mensaje = await widget.api.restablecerAcceso(
+        widget.tienda.id,
+        nuevaPassword: _password.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(mensaje);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo restablecer el acceso.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(24),
+            borderRadius: 24,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const GlassIcon(
+                      icon: Icons.key_rounded,
+                      size: 52,
+                      iconSize: 26,
+                      color: AppTheme.sand,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Restablecer acceso',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.ivory,
+                            ),
+                          ),
+                          Text(
+                            widget.tienda.nombre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.mint,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    GlassIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Cerrar',
+                      onPressed: _guardando
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Divider(color: AppTheme.glassBorder, height: 1),
+                const SizedBox(height: 16),
+                if (_error != null) ...[
+                  GlassErrorBox(message: _error!),
+                  const SizedBox(height: 12),
+                ],
+                if (_cargando)
+                  const SizedBox(
+                    height: 80,
+                    child: GlassLoading(message: 'Consultando tienda...'),
+                  )
+                else ...[
+                  Text(
+                    'Dueño: ${_detalle?.ownerUsername ?? 'sin cuenta'}',
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      color: AppTheme.ivory,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Esta consulta quedó registrada como acceso de soporte.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.mint.withValues(alpha: 0.85),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  GlassTextField(
+                    controller: _password,
+                    hint: 'Nueva contraseña del dueño *',
+                    icon: Icons.lock_outline_rounded,
+                    autofocus: true,
+                    obscureText: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _guardar(),
+                  ),
+                  const SizedBox(height: 18),
+                  GlassButton(
+                    label: 'Restablecer contraseña',
+                    icon: Icons.key_rounded,
+                    primary: true,
+                    fontSize: 16,
+                    padding: const EdgeInsets.symmetric(vertical: 17),
+                    loading: _guardando,
+                    onPressed: _guardando ? null : _guardar,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Etiqueta extends StatelessWidget {
+  const _Etiqueta({required this.texto});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      texto,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.1,
+        color: AppTheme.mint.withValues(alpha: 0.85),
+      ),
+    );
+  }
+}
+
+class _OpcionChip extends StatelessWidget {
+  const _OpcionChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppTheme.sand.withValues(alpha: 0.90)
+                : const Color(0xCC1C3D42),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.glassBorder),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected
+                  ? AppTheme.velvetBlack
+                  : AppTheme.ivory,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

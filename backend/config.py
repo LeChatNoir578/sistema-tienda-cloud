@@ -40,6 +40,10 @@ ADMIN_USERNAME: str = (
 )
 ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "admin123")
 
+# Cuenta separada de super administrador (no se expone en el registro público).
+SUPERADMIN_EMAIL: str = os.getenv("SUPERADMIN_EMAIL", "").strip().lower()
+SUPERADMIN_PASSWORD: str = os.getenv("SUPERADMIN_PASSWORD", "")
+
 # La API se consume desde Flutter Web y apps móviles, por lo que se permite
 # cualquier origen. La autenticación viaja en el header Authorization (JWT),
 # no en cookies, así que allow_credentials debe permanecer en False.

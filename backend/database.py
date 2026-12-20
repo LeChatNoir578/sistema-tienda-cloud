@@ -164,6 +164,19 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_backups_tienda_fecha",
     )
 
+    # Auditoría y errores del panel de administración.
+    await db.audit_logs.create_index(
+        [("store_id", ASCENDING), ("created_at", DESCENDING)],
+        name="ix_audit_logs_tienda_fecha",
+    )
+    await db.audit_logs.create_index(
+        [("action", ASCENDING), ("created_at", DESCENDING)],
+        name="ix_audit_logs_accion_fecha",
+    )
+    await db.error_logs.create_index(
+        [("created_at", DESCENDING)], name="ix_error_logs_fecha"
+    )
+
     # Idempotencia offline: un client_tx_id por tienda (único).
     await db.sync_tx.create_index(
         [("tienda_id", ASCENDING), ("client_tx_id", ASCENDING)],
@@ -260,9 +273,13 @@ async def _backfill_tienda_id(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
         (db.ventas_cuentas, "ventas_cuentas"),
     ]
     for coleccion, nombre in colecciones:
+        filtro = {"tienda_id": {"$exists": False}}
+        if nombre == "usuarios":
+            # El superadmin no pertenece a ninguna tienda.
+            filtro["role"] = {"$ne": "superadmin"}
         try:
             await coleccion.update_many(
-                {"tienda_id": {"$exists": False}},
+                filtro,
                 {"$set": {"tienda_id": tienda_id}},
             )
         except Exception as exc:  # noqa: BLE001
@@ -339,6 +356,56 @@ async def _backfill_roles(db: AsyncIOMotorDatabase) -> None:
         logger.warning("No se pudieron normalizar los roles: %s", exc)
 
 
+async def _seed_superadmin(db: AsyncIOMotorDatabase) -> None:
+    """Crea la cuenta superadmin desde el entorno (no en registro público)."""
+    if not config.SUPERADMIN_EMAIL or not config.SUPERADMIN_PASSWORD:
+        return
+    email = config.SUPERADMIN_EMAIL.strip().lower()
+    existente = await db.usuarios.find_one({"username": email})
+    if existente is not None:
+        await db.usuarios.update_one(
+            {"_id": existente["_id"]},
+            {
+                "$set": {
+                    "role": "superadmin",
+                    "rol": "superadmin",
+                    "display_name": "Super Admin",
+                    "active": True,
+                }
+            },
+        )
+        return
+    try:
+        await db.usuarios.insert_one(
+            {
+                "username": email,
+                "password_hash": hash_password(config.SUPERADMIN_PASSWORD),
+                "role": "superadmin",
+                "rol": "superadmin",
+                "display_name": "Super Admin",
+                "active": True,
+                "creado_en": datetime.now(timezone.utc),
+            }
+        )
+        logger.info("Cuenta superadmin asegurada.")
+    except DuplicateKeyError:
+        logger.info("El superadmin ya fue creado por otra instancia.")
+
+
+async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
+    """Campos de control de cada tienda con valores por defecto."""
+    await db.negocios.update_many(
+        {"status": {"$exists": False}}, {"$set": {"status": "active"}}
+    )
+    await db.negocios.update_many(
+        {"plan": {"$exists": False}}, {"$set": {"plan": "pilot"}}
+    )
+    await db.negocios.update_many(
+        {"payment_status": {"$exists": False}},
+        {"$set": {"payment_status": "pending"}},
+    )
+
+
 async def _seed_admin(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
     """Crea admin/admin123 si no existe usuario para el negocio por defecto."""
     existe = await db.usuarios.count_documents(
@@ -376,7 +443,9 @@ async def init_db() -> AsyncIOMotorDatabase:
     await _create_indexes(db)
     await _seed_categories(db)
     await _backfill_roles(db)
+    await _backfill_tiendas(db)
     await _seed_admin(db, tienda_id)
+    await _seed_superadmin(db)
     logger.info(
         "MongoDB Atlas conectado (base de datos: %s).", config.MONGODB_DB
     )

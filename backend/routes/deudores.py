@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from ..auditoria import registrar_auditoria
 from ..database import get_db
 from ..idempotencia import duplicado, recordar, respuesta_previa
 from ..dependencies import (
@@ -416,6 +417,15 @@ async def eliminar_deudor(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Deudor no encontrado",
         )
+    await registrar_auditoria(
+        "delete_debtor",
+        actor=_dueno,
+        store_id=tienda_id,
+        details={
+            "deudor": eliminado.get("name"),
+            "deuda": eliminado.get("total_debt"),
+        },
+    )
     return MensajeOut(
         ok=True,
         mensaje=f"Cuenta de '{eliminado.get('name', '')}' eliminada",

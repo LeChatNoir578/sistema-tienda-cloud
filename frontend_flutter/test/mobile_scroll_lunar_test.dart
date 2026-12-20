@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/models/deudor.dart';
+import 'package:sistema_tienda_cloud/screens/admin_screen.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
 import 'package:sistema_tienda_cloud/screens/empleados_screen.dart';
@@ -1496,5 +1497,159 @@ void main() {
     }
     expect(eliminados, ['e2']);
     expect(find.text('Ana'), findsNothing);
+  });
+
+  testWidgets('Panel admin: tiendas, suspender, actividad y errores', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Administrador',
+      role: 'superadmin',
+      employeeName: 'Super Admin',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var tiendas = <Map<String, dynamic>>[
+      {
+        'id': 's1',
+        'nombre': 'Tienda Uno',
+        'status': 'active',
+        'plan': 'pilot',
+        'payment_status': 'paid',
+        'paid_until': null,
+        'last_sale_at': '2026-12-19T10:00:00Z',
+        'last_sync_at': '2026-12-19T10:05:00Z',
+        'productos': 3,
+        'ventas': 5,
+        'usuarios': 2,
+      },
+      {
+        'id': 's2',
+        'nombre': 'Tienda Dos',
+        'status': 'suspended',
+        'plan': 'monthly',
+        'payment_status': 'overdue',
+        'last_sale_at': null,
+        'last_sync_at': null,
+        'productos': 0,
+        'ventas': 0,
+        'usuarios': 1,
+      },
+    ];
+    Map<String, dynamic>? estadoEnviado;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/admin/stores')) {
+        return http.Response(
+          jsonEncode(tiendas),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'PATCH' && path.contains('/status')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        estadoEnviado = body;
+        final id = path.split('/')[path.split('/').length - 2];
+        final index = tiendas.indexWhere((t) => t['id'] == id);
+        tiendas[index] = {...tiendas[index], 'status': body['status']};
+        return http.Response(
+          jsonEncode(tiendas[index]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/admin/audit-logs')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'a1',
+              'store_id': 's1',
+              'store_name': 'Tienda Uno',
+              'actor_name': 'Dueño',
+              'actor_role': 'owner',
+              'action': 'update_price',
+              'details': {'producto': 'Chicles', 'precio_nuevo': 12.5},
+              'created_at': '2026-12-19T11:00:00Z',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/admin/errors')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'e1',
+              'mensaje': 'Falla de prueba',
+              'ruta': '/api/v1/productos',
+              'metodo': 'POST',
+              'detalle': 'trace',
+              'created_at': '2026-12-19T12:00:00Z',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: AdminScreen(api: api),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Panel de Administrador'), findsOneWidget);
+    expect(find.text('Tienda Uno'), findsOneWidget);
+    expect(find.text('Tienda Dos'), findsOneWidget);
+    expect(find.text('Activa'), findsOneWidget);
+    expect(find.text('Suspendida'), findsOneWidget);
+    expect(find.text('Pagado'), findsOneWidget);
+    expect(find.text('Vencido'), findsOneWidget);
+    expect(find.text('Plan Piloto'), findsOneWidget);
+
+    // Suspender la primera tienda -> PATCH.
+    await tester.ensureVisible(find.text('Suspender').first);
+    await tester.pump();
+    await tester.tap(find.text('Suspender').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Suspender').last); // confirmación
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(estadoEnviado, isNotNull);
+    expect(estadoEnviado!['status'], 'suspended');
+    expect(find.text('Suspendida'), findsNWidgets(2));
+
+    // Actividad.
+    await tester.tap(find.text('Actividad'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Cambió precio'), findsOneWidget);
+    expect(find.textContaining('Dueño'), findsWidgets);
+
+    // Errores.
+    await tester.tap(find.text('Errores'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Falla de prueba'), findsOneWidget);
+    expect(find.textContaining('/api/v1/productos'), findsOneWidget);
   });
 }

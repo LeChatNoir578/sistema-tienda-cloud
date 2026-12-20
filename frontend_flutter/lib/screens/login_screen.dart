@@ -10,6 +10,7 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import 'admin_screen.dart';
 import 'dashboard_screen.dart';
 
 /// Pantalla 1: inicio de sesión minimalista con tarjeta Crystal Glass.
@@ -145,7 +146,12 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pushReplacement(DashboardScreen.route());
+      // El superadmin va a su panel, nunca al POS de una tienda.
+      Navigator.of(context).pushReplacement(
+        resultado.role == 'superadmin'
+            ? AdminScreen.route()
+            : DashboardScreen.route(),
+      );
     } on ApiException catch (error) {
       // El detalle real sólo se registra para depuración.
       debugPrint('Login falló: ${error.statusCode} · ${error.message}');

@@ -169,6 +169,16 @@ async def registrar_cobro(
         }
         resultado = await db.ventas_cuentas.insert_one(documento)
         documento["_id"] = resultado.inserted_id
+
+        # Marca de actividad de la tienda (panel de administración).
+        if ObjectId.is_valid(tienda_id):
+            try:
+                await db.negocios.update_one(
+                    {"_id": ObjectId(tienda_id)},
+                    {"$set": {"last_sale_at": ahora}},
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("No se pudo actualizar last_sale_at")
     except Exception:
         # Revertir cualquier descuento aplicado antes del fallo.
         for oid, cantidad in aplicados:

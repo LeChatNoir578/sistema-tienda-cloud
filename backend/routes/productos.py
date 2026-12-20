@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from ..auditoria import registrar_auditoria
 from ..database import get_db
 from ..idempotencia import duplicado, recordar, respuesta_previa
 from ..dependencies import (
@@ -484,6 +485,7 @@ async def actualizar_producto(
     producto_id: str,
     payload: ProductoUpdate,
     tienda_id: str = Depends(get_current_tienda),
+    usuario: dict = Depends(get_current_user),
 ) -> ProductoOut:
     """Edición completa: nombre, código, precio, existencias y especificaciones.
 
@@ -570,6 +572,21 @@ async def actualizar_producto(
             detail="Producto no encontrado",
         )
 
+    precio_anterior = float(actual.get("precio_venta", 0) or 0)
+    precio_nuevo = float(actualizado.get("precio_venta", 0) or 0)
+    if abs(precio_anterior - precio_nuevo) > 0.0001:
+        await registrar_auditoria(
+            "update_price",
+            actor=usuario,
+            store_id=tienda_id,
+            details={
+                "producto": actualizado.get("nombre"),
+                "producto_id": str(oid),
+                "precio_anterior": precio_anterior,
+                "precio_nuevo": precio_nuevo,
+            },
+        )
+
     cantidad_anterior = int(actual.get("cantidad", 0))
     cantidad_nueva = int(actualizado.get("cantidad", 0))
     if cantidad_nueva != cantidad_anterior:
@@ -651,6 +668,17 @@ async def eliminar_producto(
             detail="Producto no encontrado",
         )
 
+    await registrar_auditoria(
+        "delete_product",
+        actor=_dueno,
+        store_id=tienda_id,
+        details={
+            "producto": eliminado.get("nombre"),
+            "producto_id": str(oid),
+            "codigo_barras": eliminado.get("codigo_barras"),
+            "precio": eliminado.get("precio_venta"),
+        },
+    )
     return MensajeOut(
         ok=True,
         mensaje=f"Producto '{eliminado.get('nombre', '')}' eliminado correctamente",

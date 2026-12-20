@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
+import '../models/admin.dart';
 import '../models/deudor.dart';
 import '../models/empleado.dart';
 import '../models/extra.dart';
@@ -783,6 +784,121 @@ class ApiService {
       return data['mensaje'].toString();
     }
     return 'Empleado eliminado.';
+  }
+
+  // ---------------------------------------------------------------------
+  // Panel de Super Administrador
+  // ---------------------------------------------------------------------
+  Future<List<AdminStore>> getAdminStores() async {
+    final data = await _request('GET', '/admin/stores');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de tiendas es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => AdminStore.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  /// Detalle de una tienda (queda auditado como acceso de soporte).
+  Future<AdminStore> getAdminStoreDetalle(String id) async {
+    final data = await _request('GET', '/admin/stores/$id');
+    if (data is! Map) {
+      throw ApiException(500, 'Detalle de tienda inválido.');
+    }
+    return AdminStore.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<AdminStore> cambiarEstadoTienda(String id, String status) async {
+    final data = await _request(
+      'PATCH',
+      '/admin/stores/$id/status',
+      body: {'status': status},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al cambiar el estado.');
+    }
+    return AdminStore.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<AdminStore> cambiarPlanTienda(
+    String id, {
+    required String plan,
+    String? paymentStatus,
+    DateTime? paidUntil,
+  }) async {
+    final data = await _request(
+      'PATCH',
+      '/admin/stores/$id/plan',
+      body: {
+        'plan': plan,
+        'payment_status': ?paymentStatus,
+        if (paidUntil != null) 'paid_until': paidUntil.toUtc().toIso8601String(),
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al cambiar el plan.');
+    }
+    return AdminStore.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> restablecerAcceso(
+    String id, {
+    String? nuevaPassword,
+    String? empleadoId,
+    bool? activo,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/admin/stores/$id/reset-access',
+      body: {
+        'new_password': ?nuevaPassword,
+        'employee_id': ?empleadoId,
+        'active': ?activo,
+      },
+    );
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Acceso actualizado.';
+  }
+
+  Future<List<AuditLog>> getAuditLogs({
+    String? storeId,
+    String? action,
+    int limite = 100,
+  }) async {
+    final data = await _request(
+      'GET',
+      '/admin/audit-logs',
+      query: {
+        'limite': '$limite',
+        if (storeId != null && storeId.isNotEmpty) 'store_id': storeId,
+        if (action != null && action.isNotEmpty) 'action': action,
+      },
+    );
+    if (data is! List) {
+      throw ApiException(500, 'El registro de actividad es inválido.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => AuditLog.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<List<ApiErrorLog>> getAdminErrors({int limite = 50}) async {
+    final data = await _request(
+      'GET',
+      '/admin/errors',
+      query: {'limite': '$limite'},
+    );
+    if (data is! List) {
+      throw ApiException(500, 'La lista de errores es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => ApiErrorLog.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
   }
 
   // ---------------------------------------------------------------------

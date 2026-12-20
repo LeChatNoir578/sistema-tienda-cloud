@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -110,10 +111,29 @@ async def login(credentials: LoginRequest) -> TokenResponse:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    tienda = usuario.get("nombre_tienda") or "Mi Tienda"
-    tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
     role = rol_efectivo(usuario)
     employee_name = nombre_empleado(usuario)
+
+    if role == "superadmin":
+        tienda = "Administrador Global"
+        tienda_id: Optional[str] = None
+    else:
+        tienda = usuario.get("nombre_tienda") or "Mi Tienda"
+        tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
+        # Suspender ≠ borrar: se rechaza el acceso sin tocar sus datos.
+        tienda_doc = None
+        if ObjectId.is_valid(tienda_id):
+            tienda_doc = await get_db().negocios.find_one(
+                {"_id": ObjectId(tienda_id)}, {"status": 1}
+            )
+        if (tienda_doc or {}).get("status") == "suspended":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Tu cuenta está suspendida temporalmente. "
+                    "Contacta a soporte."
+                ),
+            )
     token = create_access_token(
         user_id=str(usuario["_id"]),
         username=usuario["username"],

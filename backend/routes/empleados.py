@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from ..auditoria import registrar_auditoria
 from ..database import get_db
 from ..dependencies import (
     get_current_tienda,
@@ -123,6 +124,7 @@ async def actualizar_empleado(
     employee_id: str,
     payload: EmpleadoUpdate,
     tienda_id: str = Depends(get_current_tienda),
+    admin: dict = Depends(require_owner),
 ) -> EmpleadoOut:
     """Cambia nombre, usuario, contraseña/PIN o activa/desactiva."""
     db = get_db()
@@ -178,6 +180,13 @@ async def actualizar_empleado(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Empleado no encontrado",
+        )
+    if cambios.get("active") is False:
+        await registrar_auditoria(
+            "deactivate_employee",
+            actor=admin,
+            store_id=tienda_id,
+            details={"empleado": actualizado.get("username")},
         )
     return _empleado_out(actualizado)
 

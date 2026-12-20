@@ -5,13 +5,15 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import config
 from .database import close_db, get_db, init_db
+from .errores import registrar_error
 from .routes import (
+    admin,
     auth,
     backup,
     categorias,
@@ -60,7 +62,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.8.0",
+    version="2.9.0",
     lifespan=lifespan,
 )
 
@@ -74,6 +76,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(admin.router, prefix="/api/v1")
 app.include_router(backup.router, prefix="/api/v1")
 app.include_router(categorias.router, prefix="/api/v1")
 app.include_router(categorias.router_es, prefix="/api/v1")
@@ -95,6 +98,27 @@ app.include_router(
 app.include_router(facturas.router, prefix="/api/v1")
 app.include_router(ventas.router, prefix="/api/v1")
 app.include_router(reportes.router, prefix="/api/v1")
+
+
+@app.exception_handler(Exception)
+async def error_no_controlado(request: Request, exc: Exception):
+    """Registra fallas inesperadas para el panel de administración."""
+    logger.exception("Error no controlado en %s", request.url.path)
+    try:
+        import traceback
+
+        await registrar_error(
+            mensaje=str(exc) or exc.__class__.__name__,
+            ruta=request.url.path,
+            metodo=request.method,
+            detalle=traceback.format_exc(),
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Error interno del servidor"},
+    )
 
 
 @app.get("/", tags=["Sistema"])

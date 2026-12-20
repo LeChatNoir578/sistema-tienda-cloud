@@ -6,6 +6,7 @@ import '../config/api_config.dart';
 import '../services/api_service.dart';
 import '../services/offline_queue.dart';
 import '../widgets/curved_lines_loader.dart';
+import 'admin_screen.dart';
 import 'dashboard_screen.dart';
 import 'login_screen.dart';
 
@@ -134,9 +135,14 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
   }
 
   void _irAlDestino() {
-    final destino = ApiConfig.isAuthenticated
-        ? DashboardScreen.route()
-        : LoginScreen.route();
+    final Route<void> destino;
+    if (!ApiConfig.isAuthenticated) {
+      destino = LoginScreen.route();
+    } else if (ApiConfig.role == 'superadmin') {
+      destino = AdminScreen.route();
+    } else {
+      destino = DashboardScreen.route();
+    }
     Navigator.of(context).pushReplacement(destino);
   }
 
