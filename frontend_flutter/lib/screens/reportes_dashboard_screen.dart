@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 
 import '../config/api_config.dart';
 import '../utils/navigation.dart';
@@ -235,7 +236,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: desktop ? 13.5 : 12,
-            color: Colors.white.withValues(alpha: 0.72),
+            color: AppColors.cautiousBlue.withValues(alpha: 0.72),
           ),
         ),
       ],
@@ -468,7 +469,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: Colors.white.withValues(alpha: 0.68),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.68),
                       ),
                     ),
                   ],
@@ -529,7 +530,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: Colors.white.withValues(alpha: 0.68),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.68),
                       ),
                     ),
                   ],
@@ -619,7 +620,9 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
                               '${cuenta.diaStr} · ${cuenta.hora}',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: Colors.white.withValues(alpha: 0.70),
+                                color: AppColors.cautiousBlue.withValues(
+                                  alpha: 0.70,
+                                ),
                               ),
                             ),
                           ],
@@ -634,7 +637,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
                   ),
                   const SizedBox(height: 12),
                   Divider(
-                    color: Colors.white.withValues(alpha: 0.14),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.14),
                     height: 1,
                   ),
                   const SizedBox(height: 12),
@@ -658,7 +661,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
                   ),
                   const SizedBox(height: 12),
                   Divider(
-                    color: Colors.white.withValues(alpha: 0.14),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.14),
                     height: 1,
                   ),
                   const SizedBox(height: 12),
@@ -676,7 +679,9 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
                   _LineaDetalle(
                     etiqueta: 'Cambio',
                     valor: formatMoney(cuenta.cambio),
-                    color: cuenta.cambio > 0 ? AppTheme.success : Colors.white,
+                    color: cuenta.cambio > 0
+                        ? AppTheme.success
+                        : AppColors.cautiousBlue,
                   ),
                   const SizedBox(height: 14),
                   GlassButton(
@@ -790,7 +795,7 @@ class _TarjetaCorte extends StatelessWidget {
             style: TextStyle(
               fontSize: 14.5,
               height: 1.35,
-              color: Colors.white.withValues(alpha: 0.78),
+              color: AppColors.cautiousBlue.withValues(alpha: 0.78),
             ),
           ),
           if (comparativa != null) ...[
@@ -840,7 +845,7 @@ class _BarraDia extends StatelessWidget {
             style: TextStyle(
               fontSize: compacto ? 14.5 : 16.5,
               fontWeight: esHoy ? FontWeight.w800 : FontWeight.w600,
-              color: esHoy ? AppTheme.success : Colors.white,
+              color: esHoy ? AppTheme.success : AppColors.cautiousBlue,
             ),
           ),
         ),
@@ -853,7 +858,9 @@ class _BarraDia extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ColoredBox(color: Colors.white.withValues(alpha: 0.08)),
+                  ColoredBox(
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.08),
+                  ),
                   TweenAnimationBuilder<double>(
                     tween: Tween<double>(begin: 0, end: proporcion),
                     duration: const Duration(milliseconds: 650),
@@ -898,8 +905,8 @@ class _BarraDia extends StatelessWidget {
                 fontSize: compacto ? 15.5 : 18,
                 fontWeight: FontWeight.w800,
                 color: dia.total > 0
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.48),
+                    ? AppColors.cautiousBlue
+                    : AppColors.cautiousBlue.withValues(alpha: 0.48),
                 shadows: const [
                   Shadow(
                     color: Color(0x66000000),
@@ -961,7 +968,7 @@ class _CuentaTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: Colors.white.withValues(alpha: 0.66),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.66),
                   ),
                 ),
               ],
@@ -976,7 +983,7 @@ class _CuentaTile extends StatelessWidget {
           Icon(
             Icons.chevron_right_rounded,
             size: 22,
-            color: Colors.white.withValues(alpha: 0.55),
+            color: AppColors.cautiousBlue.withValues(alpha: 0.55),
           ),
         ],
       ),
@@ -1037,7 +1044,7 @@ class _ItemDetalle extends StatelessWidget {
                   '${item.cantidad} × ${formatMoney(item.precioUnitario)}',
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: Colors.white.withValues(alpha: 0.62),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.62),
                   ),
                 ),
               ],
@@ -1059,7 +1066,7 @@ class _LineaDetalle extends StatelessWidget {
     required this.etiqueta,
     required this.valor,
     this.destacada = false,
-    this.color = Colors.white,
+    this.color = AppColors.cautiousBlue,
   });
 
   final String etiqueta;
@@ -1079,7 +1086,7 @@ class _LineaDetalle extends StatelessWidget {
               fontSize: destacada ? 12 : 13,
               fontWeight: FontWeight.w700,
               letterSpacing: destacada ? 0.9 : 0,
-              color: Colors.white.withValues(alpha: 0.68),
+              color: AppColors.cautiousBlue.withValues(alpha: 0.68),
             ),
           ),
         ),

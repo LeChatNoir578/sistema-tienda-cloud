@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../theme/app_colors.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -779,7 +780,11 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       ),
       child: Row(
         children: [
-          const Icon(Icons.check_circle_rounded, color: Colors.white, size: 22),
+          const Icon(
+            Icons.check_circle_rounded,
+            color: AppColors.cautiousBlue,
+            size: 22,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -787,7 +792,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.cautiousBlue,
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
               ),

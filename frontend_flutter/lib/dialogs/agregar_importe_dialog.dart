@@ -297,7 +297,7 @@ class _AgregarImporteDialogState extends State<AgregarImporteDialog> {
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xCC1C1C1E),
+                        color: const Color(0xCC334B51),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: AppTheme.glassBorder),
                       ),

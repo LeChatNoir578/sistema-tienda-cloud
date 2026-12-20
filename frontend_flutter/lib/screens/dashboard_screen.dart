@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
 
 import 'package:flutter/material.dart';
@@ -814,7 +815,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ? PopupMenuButton<String>(
                   tooltip: 'Administración',
                   padding: EdgeInsets.zero,
-                  color: const Color(0xF21C1C1E),
+                  color: const Color(0xF21C3D42),
                   elevation: 8,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -1185,7 +1186,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: const Color(0xCC1C1C1E),
+              color: const Color(0xCC334B51),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppTheme.glassBorder),
             ),
@@ -1624,7 +1625,7 @@ class _ActionTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 10.3,
                         height: 1.25,
-                        color: Colors.white.withValues(alpha: 0.60),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.60),
                       ),
                     ),
                   ],
@@ -1635,7 +1636,7 @@ class _ActionTile extends StatelessWidget {
                 Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 12,
-                  color: Colors.white.withValues(alpha: 0.45),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.45),
                 ),
               ],
             ],

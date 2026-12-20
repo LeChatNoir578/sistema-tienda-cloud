@@ -4,25 +4,28 @@
   "art_style": "clean_crystal_glass_atmosphere",
   "scene_description": "Lunar Stillness: negro azulado profundo a azul pizarra con acentos arena lunar, paneles cristal limpios.",
   "color_palette": {
-    "velvet_black": "#0D0D0D",
-    "carbon": "#1C1C1E",
-    "bronze_gold": "#B08D57",
-    "soft_white": "#EAEAEA"
+    "black_chasm": "#132E32",
+    "pallasite": "#1C3D42",
+    "pallasite_light": "#334B51",
+    "jablon": "#526A6F",
+    "weathered_pebble": "#788D93",
+    "cautious_blue": "#D6DEE5",
+    "calming_space": "#A8B7BF"
   },
   "glassmorphism_calibration": {
     "luminance": "low",
-    "background_scrim_overlay": "rgba(13, 13, 13, 0.15)",
-    "glass_tint_color": "#1C1C1E",
+    "background_scrim_overlay": "rgba(19, 46, 50, 0.15)",
+    "glass_tint_color": "#1C3D42",
     "glass_opacity_start": 0.95,
     "glass_opacity_end": 0.92,
     "blur_sigma_x": 0.0,
     "blur_sigma_y": 0.0,
-    "border_color": "rgba(176, 141, 87, 0.20)",
+    "border_color": "rgba(82, 106, 111, 0.60)",
     "border_width": 1.2,
-    "text_primary": "#B08D57",
-    "text_secondary": "#EAEAEA",
-    "accent_button": "#B08D57",
-    "accent_highlight": "#EAEAEA"
+    "text_primary": "#D6DEE5",
+    "text_secondary": "#A8B7BF",
+    "accent_button": "#D6DEE5",
+    "accent_highlight": "#A8B7BF"
   },
   "asset_path": "assets/images/fondo_login.jpg"
 }

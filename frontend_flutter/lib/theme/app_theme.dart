@@ -1,90 +1,91 @@
 import 'package:flutter/material.dart';
 
-/// Paleta **Dark Luxury** del Sistema de Tienda Cloud + crystal glass.
+import 'app_colors.dart';
+
+/// Tema global del Sistema de Tienda Cloud.
 ///
-/// Los nombres históricos se conservan para no romper widgets, pero ahora
-/// apuntan al negro mate / carbón / dorado bronce de alto contraste.
+/// Los nombres históricos se conservan para no romper widgets, pero todos
+/// apuntan a la paleta **Black Chasm & Cautious Blue** de [AppColors].
 class AppTheme {
   AppTheme._();
 
-  // Fondo y superficies globales.
-  static const Color velvetBlack = Color(0xFF0D0D0D); // negro profundo mate
-  static const Color velvetSurface = Color(0xFF1C1C1E); // gris carbón oscuro
-  static const Color deepEmerald = Color(0xFF0D0D0D);
-  static const Color deepEmeraldBright = Color(0xFF1C1C1E);
+  // Fondo y superficies.
+  static const Color velvetBlack = AppColors.blackChasm;
+  static const Color velvetSurface = AppColors.pallasite;
+  static const Color deepEmerald = AppColors.blackChasm;
+  static const Color deepEmeraldBright = AppColors.pallasite;
 
-  // Crystal Glass.
-  static const Color glassSurface = Color(0xFF1C1C1E);
-  static const double glassOpacity = 0.60;
-  static const Color glassBorder = Color(0x33B08D57); // #B08D57 al 20%
+  static const Color glassSurface = AppColors.pallasite;
+  static const double glassOpacity = 0.90;
+  static const Color glassBorder = AppColors.jablon;
 
-  // Acentos Dark Luxury.
-  static const Color sand = Color(0xFFB08D57); // dorado bronce
-  static const Color sandLight = Color(0xFFEAEAEA); // blanco suave
-  static const Color slateSecondary = Color(0xFF2A2A2D);
-  static const Color borderMuted = Color(0xFFB08D57);
-  static const Color silverMuted = Color(0xFFB08D57);
-  static const Color roseMuted = Color(0xFFEAEAEA);
+  // Acentos.
+  static const Color sand = AppColors.cautiousBlue;
+  static const Color sandLight = AppColors.cautiousBlue;
+  static const Color slateSecondary = AppColors.pallasiteLight;
+  static const Color borderMuted = AppColors.jablon;
+  static const Color silverMuted = AppColors.calmingSpace;
+  static const Color roseMuted = AppColors.calmingSpace;
 
-  // Zona Deudores / Importes / Encargos.
-  static const Color debtorSurface = Color(0xFF09221F); // esmeralda nocturno
-  static const Color debtorText = Color(0xFFD0E2E5); // azul hielo / plata
+  // Zona Fiado / Importes / Encargos.
+  static const Color debtorSurface = AppColors.pallasiteLight;
+  static const Color debtorText = AppColors.cautiousBlue;
 
-  // Nombres usados por el resto de la app.
-  static const Color emerald = sand;
-  static const Color emeraldGlow = sand;
-  static const Color accent = sand;
-  static const Color accentBlue = sand;
-  static const Color ivory = sandLight;
-  static const Color mint = sand;
-  static const Color amber = sand;
-  static const Color terracotta = sand;
-  static const Color terracottaLight = Color(0xFFE38A78);
-  static const Color warning = sand;
-  static const Color success = sand;
-  static const Color danger = Color(0xFFE38A78); // sólo errores/destructivo
-  static const Color deepSurface = glassSurface;
+  // Alias usados por el resto de la app.
+  static const Color emerald = AppColors.cautiousBlue;
+  static const Color emeraldGlow = AppColors.cautiousBlue;
+  static const Color accent = AppColors.cautiousBlue;
+  static const Color accentBlue = AppColors.cautiousBlue;
+  static const Color ivory = AppColors.cautiousBlue;
+  static const Color mint = AppColors.calmingSpace;
+  static const Color amber = AppColors.weatheredPebble;
+  static const Color terracotta = AppColors.pallasiteLight;
+  static const Color terracottaLight = AppColors.danger;
+  static const Color warning = AppColors.weatheredPebble;
+  static const Color success = AppColors.cautiousBlue;
+  static const Color danger = AppColors.danger;
+  static const Color deepSurface = AppColors.pallasite;
 
-  /// Degradado diagonal principal: negro mate → carbón.
+  /// Degradado diagonal principal: Black Chasm → Pallasite.
   static const LinearGradient atmosphereGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [velvetBlack, velvetSurface],
+    colors: [AppColors.blackChasm, AppColors.pallasite],
   );
 
-  /// Resplandor radial dorado arriba a la izquierda.
+  /// Resplandor radial arriba a la izquierda.
   static final RadialGradient glowTopLeft = RadialGradient(
     center: const Alignment(-0.9, -0.95),
     radius: 1.2,
     colors: [
-      sand.withValues(alpha: 0.10),
-      sand.withValues(alpha: 0.04),
+      AppColors.cautiousBlue.withValues(alpha: 0.07),
+      AppColors.pallasiteLight.withValues(alpha: 0.18),
       Colors.transparent,
     ],
     stops: const [0.0, 0.45, 1.0],
   );
 
-  /// Resplandor radial dorado abajo a la derecha.
+  /// Resplandor radial abajo a la derecha.
   static final RadialGradient glowBottomRight = RadialGradient(
     center: const Alignment(0.95, 1.0),
     radius: 1.25,
     colors: [
-      sand.withValues(alpha: 0.07),
-      sand.withValues(alpha: 0.03),
+      AppColors.jablon.withValues(alpha: 0.28),
+      AppColors.pallasite.withValues(alpha: 0.20),
       Colors.transparent,
     ],
     stops: const [0.0, 0.5, 1.0],
   );
 
-  /// Viñeta oscura para dar profundidad.
+  /// Viñeta oscura para profundidad.
   static const LinearGradient vignette = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [Color(0x00000000), Color(0x33000000), Color(0x80000000)],
+    colors: [Color(0x00000000), Color(0x2E000000), Color(0x73000000)],
     stops: [0.0, 0.6, 1.0],
   );
 
-  /// Color semántico según existencias.
+  /// Color semántico según existencias (informativo).
   static Color stockColor(int cantidad) {
     if (cantidad <= 0) {
       return danger;
@@ -98,16 +99,16 @@ class AppTheme {
   static ThemeData dark() {
     final scheme =
         ColorScheme.fromSeed(
-          seedColor: sand,
+          seedColor: AppColors.cautiousBlue,
           brightness: Brightness.dark,
         ).copyWith(
-          primary: sand,
-          secondary: sandLight,
-          surface: glassSurface,
-          error: danger,
-          onPrimary: velvetBlack,
-          onSecondary: velvetBlack,
-          onSurface: sandLight,
+          primary: AppColors.cautiousBlue,
+          secondary: AppColors.calmingSpace,
+          surface: AppColors.pallasite,
+          error: AppColors.danger,
+          onPrimary: AppColors.onLight,
+          onSecondary: AppColors.onLight,
+          onSurface: AppColors.cautiousBlue,
         );
 
     final base = ThemeData(
@@ -118,30 +119,43 @@ class AppTheme {
     );
 
     return base.copyWith(
-      textTheme: base.textTheme.apply(bodyColor: sandLight, displayColor: sand),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(color: sand),
+      textTheme: base.textTheme.apply(
+        bodyColor: AppColors.cautiousBlue,
+        displayColor: AppColors.cautiousBlue,
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: AppColors.cautiousBlue,
+      ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: sand,
-        selectionColor: sand.withValues(alpha: 0.32),
-        selectionHandleColor: sand,
+        cursorColor: AppColors.cautiousBlue,
+        selectionColor: AppColors.cautiousBlue.withValues(alpha: 0.30),
+        selectionHandleColor: AppColors.cautiousBlue,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: const Color(0xF21C1C1E),
-        contentTextStyle: const TextStyle(color: sandLight, fontSize: 14.5),
+        backgroundColor: const Color(0xF21C3D42),
+        contentTextStyle: const TextStyle(
+          color: AppColors.cautiousBlue,
+          fontSize: 14.5,
+        ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: glassBorder),
+          side: const BorderSide(color: AppColors.jablon),
         ),
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: const Color(0xF21C1C1E),
+          color: const Color(0xF21C3D42),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: glassBorder),
+          border: Border.all(color: AppColors.jablon),
         ),
-        textStyle: const TextStyle(color: sandLight, fontSize: 12.5),
+        textStyle: const TextStyle(
+          color: AppColors.cautiousBlue,
+          fontSize: 12.5,
+        ),
       ),
+      dialogTheme: const DialogThemeData(backgroundColor: AppColors.pallasite),
+      popupMenuTheme: const PopupMenuThemeData(color: AppColors.pallasite),
     );
   }
 }

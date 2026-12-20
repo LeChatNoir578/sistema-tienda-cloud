@@ -252,9 +252,9 @@ class _PagarDeudorDialogState extends State<PagarDeudorDialog> {
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xCC1C1C1E),
+                    color: const Color(0xCC334B51),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0x33B08D57)),
+                    border: Border.all(color: const Color(0x99526A6F)),
                   ),
                   child: Row(
                     children: [

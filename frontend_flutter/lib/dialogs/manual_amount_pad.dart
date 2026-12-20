@@ -220,7 +220,7 @@ class _Tecla extends StatelessWidget {
           height: 54,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: const Color(0xFF1C1C1E),
+            color: const Color(0xFF1C3D42),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppTheme.glassBorder),
           ),

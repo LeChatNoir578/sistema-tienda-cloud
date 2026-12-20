@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 import 'package:flutter/services.dart';
 
 import '../config/screen_theme.dart';
@@ -553,7 +554,7 @@ class _ModoTab extends StatelessWidget {
               Icon(
                 icon,
                 size: 18,
-                color: selected ? Colors.white : AppTheme.mint,
+                color: selected ? AppColors.cautiousBlue : AppTheme.mint,
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -564,7 +565,7 @@ class _ModoTab extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: selected ? Colors.white : AppTheme.ivory,
+                    color: selected ? AppColors.cautiousBlue : AppTheme.ivory,
                   ),
                 ),
               ),

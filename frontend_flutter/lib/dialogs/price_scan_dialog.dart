@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../theme/app_colors.dart';
 
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -337,7 +338,10 @@ class _PriceScanDialogState extends State<PriceScanDialog>
             children: [
               _buildEncabezado(),
               const SizedBox(height: 14),
-              Divider(color: Colors.white.withValues(alpha: 0.12), height: 1),
+              Divider(
+                color: AppColors.cautiousBlue.withValues(alpha: 0.12),
+                height: 1,
+              ),
               const SizedBox(height: 14),
               Flexible(child: SingleChildScrollView(child: _buildContenido())),
             ],
@@ -375,7 +379,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                 'Apunta la cámara al código de barras',
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.68),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.68),
                 ),
               ),
             ],
@@ -423,7 +427,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    const ColoredBox(color: Color(0xFF0D0D0D)),
+                    const ColoredBox(color: Color(0xFF132E32)),
                     MobileScanner(
                       key: ValueKey('scanner-$_scannerSession'),
                       controller: _controller,
@@ -471,7 +475,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                 Icon(
                   Icons.info_outline_rounded,
                   size: 16,
-                  color: Colors.white.withValues(alpha: 0.65),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.65),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -481,7 +485,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.35,
-                      color: Colors.white.withValues(alpha: 0.70),
+                      color: AppColors.cautiousBlue.withValues(alpha: 0.70),
                     ),
                   ),
                 ),
@@ -532,7 +536,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
             style: TextStyle(
               fontSize: 13.5,
               height: 1.4,
-              color: Colors.white.withValues(alpha: 0.78),
+              color: AppColors.cautiousBlue.withValues(alpha: 0.78),
             ),
           ),
           const SizedBox(height: 16),
@@ -585,7 +589,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12.5,
-              color: Colors.white.withValues(alpha: 0.68),
+              color: AppColors.cautiousBlue.withValues(alpha: 0.68),
             ),
           ),
         ],
@@ -646,7 +650,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.1,
-                  color: Colors.white.withValues(alpha: 0.62),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.62),
                 ),
               ),
               const SizedBox(height: 2),
@@ -660,7 +664,10 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                 ),
               ),
               const SizedBox(height: 14),
-              Divider(color: Colors.white.withValues(alpha: 0.14), height: 1),
+              Divider(
+                color: AppColors.cautiousBlue.withValues(alpha: 0.14),
+                height: 1,
+              ),
               const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -668,7 +675,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                   Icon(
                     Icons.notes_rounded,
                     size: 17,
-                    color: Colors.white.withValues(alpha: 0.65),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.65),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -677,7 +684,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                       style: TextStyle(
                         fontSize: 13.5,
                         height: 1.4,
-                        color: Colors.white.withValues(alpha: 0.86),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.86),
                       ),
                     ),
                   ),
@@ -764,9 +771,9 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                 height: 46,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xCC1C1C1E),
+                  color: const Color(0xCC334B51),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0x33B08D57)),
+                  border: Border.all(color: const Color(0x99526A6F)),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -843,7 +850,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
             style: TextStyle(
               fontSize: 13.5,
               height: 1.4,
-              color: Colors.white.withValues(alpha: 0.78),
+              color: AppColors.cautiousBlue.withValues(alpha: 0.78),
             ),
           ),
           const SizedBox(height: 18),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../theme/app_colors.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -716,7 +717,10 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             children: [
               _buildEncabezado(),
               const SizedBox(height: 12),
-              Divider(color: Colors.white.withValues(alpha: 0.12), height: 1),
+              Divider(
+                color: AppColors.cautiousBlue.withValues(alpha: 0.12),
+                height: 1,
+              ),
               const SizedBox(height: 12),
               Expanded(
                 child: _factura == null
@@ -765,7 +769,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.68),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.68),
                 ),
               ),
             ],
@@ -777,8 +781,10 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             child: GlassChip(
               label: '${_cuenta.unidades} u.',
               icon: Icons.shopping_cart_outlined,
-              color: _cuenta.vacia ? Colors.white : AppTheme.accent,
-              textColor: _cuenta.vacia ? Colors.white70 : AppTheme.accent,
+              color: _cuenta.vacia ? AppColors.cautiousBlue : AppTheme.accent,
+              textColor: _cuenta.vacia
+                  ? AppColors.calmingSpace
+                  : AppTheme.accent,
               fontSize: 12,
             ),
           ),
@@ -875,7 +881,10 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                     ),
                     Text(
                       'Cada código se suma a la cuenta',
-                      style: TextStyle(fontSize: 10, color: Colors.white60),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: AppColors.calmingSpace,
+                      ),
                     ),
                   ],
                 ),
@@ -925,7 +934,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
   Widget _buildAviso() {
     final sinAviso = _aviso == null;
-    final color = sinAviso ? Colors.white : _tonoColor;
+    final color = sinAviso ? AppColors.cautiousBlue : _tonoColor;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
@@ -957,8 +966,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                     height: 1.35,
                     fontWeight: sinAviso ? FontWeight.w400 : FontWeight.w600,
                     color: sinAviso
-                        ? Colors.white.withValues(alpha: 0.66)
-                        : Colors.white,
+                        ? AppColors.cautiousBlue.withValues(alpha: 0.66)
+                        : AppColors.cautiousBlue,
                   ),
                 ),
               ),
@@ -1017,7 +1026,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 10,
-                        color: Colors.white.withValues(alpha: 0.58),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.58),
                       ),
                     ),
                   ],
@@ -1101,7 +1110,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.0,
-                          color: Colors.white.withValues(alpha: 0.62),
+                          color: AppColors.cautiousBlue.withValues(alpha: 0.62),
                         ),
                       ),
                     ),
@@ -1340,9 +1349,9 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                     height: 36,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xCC1C1C1E),
+                      color: const Color(0xCC334B51),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0x33B08D57)),
+                      border: Border.all(color: const Color(0x99526A6F)),
                     ),
                     child: Text(
                       '${item.cantidad}',
@@ -1431,7 +1440,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 style: TextStyle(
                   fontSize: 13.5,
                   height: 1.35,
-                  color: Colors.white.withValues(alpha: 0.76),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.76),
                 ),
               ),
               const SizedBox(height: 16),
@@ -1449,7 +1458,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.2,
-                  color: Colors.white.withValues(alpha: 0.62),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.62),
                 ),
               ),
               const SizedBox(height: 2),
@@ -1467,7 +1476,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 '${factura.items.length} renglones · $unidades unidades',
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.64),
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.64),
                 ),
               ),
               const SizedBox(height: 14),
@@ -1537,7 +1546,7 @@ class _FilaPago extends StatelessWidget {
   const _FilaPago({
     required this.etiqueta,
     required this.valor,
-    this.color = Colors.white,
+    this.color = AppColors.cautiousBlue,
   });
 
   final String etiqueta;
@@ -1553,7 +1562,7 @@ class _FilaPago extends StatelessWidget {
             etiqueta,
             style: TextStyle(
               fontSize: 13,
-              color: Colors.white.withValues(alpha: 0.72),
+              color: AppColors.cautiousBlue.withValues(alpha: 0.72),
             ),
           ),
         ),

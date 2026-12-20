@@ -332,7 +332,7 @@ class _EmpleadoCard extends StatelessWidget {
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xCC1C1C1E), Color(0xB31C1C1E)],
+        colors: [Color(0xCC334B51), Color(0xB31F3B40)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -319,7 +319,7 @@ class _BotonLigero extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xCC1C1C1E), Color(0xB31C1C1E)],
+          colors: [Color(0xCC334B51), Color(0xB31F3B40)],
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(

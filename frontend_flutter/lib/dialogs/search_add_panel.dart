@@ -438,9 +438,9 @@ class _ResultadoCard extends StatelessWidget {
                     height: 36,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xCC1C1C1E),
+                      color: const Color(0xCC334B51),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0x33B08D57)),
+                      border: Border.all(color: const Color(0x99526A6F)),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,

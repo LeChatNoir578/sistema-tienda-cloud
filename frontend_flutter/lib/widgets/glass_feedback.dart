@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 
 import '../theme/app_theme.dart';
+import 'curved_lines_loader.dart';
 import 'glass_container.dart';
 
 /// Caja de error translúcida y consistente en toda la app.
@@ -27,7 +29,10 @@ class GlassErrorBox extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+              style: const TextStyle(
+                color: AppColors.cautiousBlue,
+                fontSize: 12.5,
+              ),
             ),
           ),
         ],
@@ -77,7 +82,7 @@ class GlassEmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
-                color: Colors.white.withValues(alpha: 0.62),
+                color: AppColors.cautiousBlue.withValues(alpha: 0.62),
                 height: 1.4,
               ),
             ),
@@ -101,18 +106,17 @@ class GlassLoading extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(
-            width: 34,
-            height: 34,
-            child: CircularProgressIndicator(strokeWidth: 2.6),
-          ),
+          // Pantalla de carga ligera (líneas curvas con pulsos suaves).
+          const CurvedLinesLoader(),
           if (message != null) ...[
             const SizedBox(height: 14),
             Text(
               message!,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.70),
-                fontSize: 13,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.cautiousBlue,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],

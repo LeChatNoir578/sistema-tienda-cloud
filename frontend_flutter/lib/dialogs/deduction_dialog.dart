@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 import 'package:flutter/services.dart';
 
 import '../config/screen_theme.dart';
@@ -348,7 +349,7 @@ class _MotivoChip extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              color: selected ? Colors.white : AppTheme.ivory,
+              color: selected ? AppColors.cautiousBlue : AppTheme.ivory,
               fontSize: 13.5,
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
             ),

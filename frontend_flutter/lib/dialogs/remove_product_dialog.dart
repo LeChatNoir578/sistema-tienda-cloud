@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 import 'package:flutter/services.dart';
 
 import '../config/screen_theme.dart';
@@ -258,7 +259,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                             'Busca, ajusta stock o elimina del inventario',
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: Colors.white70,
+                              color: AppColors.calmingSpace,
                             ),
                           ),
                         ],
@@ -274,7 +275,10 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                Divider(color: Colors.white.withValues(alpha: 0.12), height: 1),
+                Divider(
+                  color: AppColors.cautiousBlue.withValues(alpha: 0.12),
+                  height: 1,
+                ),
                 const SizedBox(height: 16),
                 GlassTextField(
                   controller: _busqueda,
@@ -410,7 +414,9 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                                   'movimientos se conserva.',
                                   style: TextStyle(
                                     fontSize: 11.5,
-                                    color: Colors.white.withValues(alpha: 0.65),
+                                    color: AppColors.cautiousBlue.withValues(
+                                      alpha: 0.65,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 10),
@@ -457,7 +463,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                   'stock y borrado.',
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: Colors.white.withValues(alpha: 0.50),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.50),
                   ),
                 ),
               ],
@@ -514,7 +520,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
           onTap: _ocupado ? null : () => _seleccionar(producto),
           borderColor: selected
               ? AppTheme.accent.withValues(alpha: 0.75)
-              : Colors.white.withValues(alpha: 0.16),
+              : AppColors.cautiousBlue.withValues(alpha: 0.16),
           gradient: selected
               ? LinearGradient(
                   begin: Alignment.topLeft,
@@ -531,7 +537,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                 icon: Icons.inventory_2_outlined,
                 size: 38,
                 iconSize: 18,
-                color: selected ? AppTheme.accent : Colors.white,
+                color: selected ? AppTheme.accent : AppColors.cautiousBlue,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -555,7 +561,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: Colors.white.withValues(alpha: 0.60),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.60),
                       ),
                     ),
                   ],
@@ -578,7 +584,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                       producto.codigoBarras!,
                       style: TextStyle(
                         fontSize: 9.5,
-                        color: Colors.white.withValues(alpha: 0.45),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.45),
                       ),
                     ),
                 ],

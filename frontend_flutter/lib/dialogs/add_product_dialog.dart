@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 import 'package:flutter/services.dart';
 
 import '../config/screen_theme.dart';
@@ -223,7 +224,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                               'Registra una entrada al inventario',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: Colors.white70,
+                                color: AppColors.calmingSpace,
                               ),
                             ),
                           ],
@@ -240,7 +241,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   ),
                   const SizedBox(height: 18),
                   Divider(
-                    color: Colors.white.withValues(alpha: 0.12),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.12),
                     height: 1,
                   ),
                   const SizedBox(height: 18),
@@ -281,7 +282,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
                             style: TextStyle(
                               fontSize: 11.5,
                               height: 1.35,
-                              color: Colors.white.withValues(alpha: 0.70),
+                              color: AppColors.cautiousBlue.withValues(
+                                alpha: 0.70,
+                              ),
                             ),
                           ),
                         ),
@@ -386,7 +389,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                     'Si escribes "Clave: Valor" en cada línea se guardan como '
                     'mapa; de lo contrario se guarda como texto libre.',
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.55),
+                      color: AppColors.cautiousBlue.withValues(alpha: 0.55),
                       fontSize: 11.5,
                     ),
                   ),

@@ -50,11 +50,11 @@ class ProductCard extends StatelessWidget {
       // Tarjeta repetida en lista: sin BackdropFilter ni sombra (GPU).
       blur: 0,
       showShadow: false,
-      borderColor: const Color(0x33B08D57),
+      borderColor: const Color(0x99526A6F),
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xCC1C1C1E), Color(0xB31C1C1E)],
+        colors: [Color(0xCC334B51), Color(0xB31F3B40)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -275,12 +275,12 @@ class _CategoryBadge extends StatelessWidget {
     return PopupMenuButton<String>(
       tooltip: 'Cambiar categoría',
       // Fondo sólido translúcido: sin BackdropFilter para no perder fluidez.
-      color: const Color(0xF21C1C1E),
+      color: const Color(0xF21C3D42),
       elevation: 8,
       constraints: const BoxConstraints(minWidth: 210, maxWidth: 300),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0x33B08D57)),
+        side: const BorderSide(color: Color(0x99526A6F)),
       ),
       onSelected: (valor) {
         if (valor == '__crear__') {

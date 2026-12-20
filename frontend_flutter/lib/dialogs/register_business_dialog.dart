@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 
 import '../config/screen_theme.dart';
 import '../services/api_service.dart';
@@ -147,7 +148,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                               'Tu inventario y tus ventas quedan separados',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: Colors.white70,
+                                color: AppColors.calmingSpace,
                               ),
                             ),
                           ],
@@ -164,7 +165,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   ),
                   const SizedBox(height: 18),
                   Divider(
-                    color: Colors.white.withValues(alpha: 0.12),
+                    color: AppColors.cautiousBlue.withValues(alpha: 0.12),
                     height: 1,
                   ),
                   const SizedBox(height: 18),
@@ -250,7 +251,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                       Icon(
                         Icons.info_outline_rounded,
                         size: 17,
-                        color: Colors.white.withValues(alpha: 0.58),
+                        color: AppColors.cautiousBlue.withValues(alpha: 0.58),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -261,7 +262,9 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                           style: TextStyle(
                             fontSize: 11.5,
                             height: 1.4,
-                            color: Colors.white.withValues(alpha: 0.58),
+                            color: AppColors.cautiousBlue.withValues(
+                              alpha: 0.58,
+                            ),
                           ),
                         ),
                       ),

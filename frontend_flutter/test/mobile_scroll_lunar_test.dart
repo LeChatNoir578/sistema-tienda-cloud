@@ -26,6 +26,7 @@ import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
+import 'package:sistema_tienda_cloud/widgets/curved_lines_loader.dart';
 import 'package:sistema_tienda_cloud/widgets/scan_button.dart';
 
 Future<void> _pump(WidgetTester tester, Widget child) async {
@@ -164,15 +165,24 @@ void main() {
     },
   );
 
-  testWidgets('Dark Luxury palette constants', (tester) async {
-    expect(AppTheme.velvetBlack, const Color(0xFF0D0D0D));
-    expect(AppTheme.velvetSurface, const Color(0xFF1C1C1E));
-    expect(AppTheme.glassSurface, const Color(0xFF1C1C1E));
-    expect(AppTheme.sand, const Color(0xFFB08D57));
-    expect(AppTheme.sandLight, const Color(0xFFEAEAEA));
-    expect(AppTheme.debtorSurface, const Color(0xFF09221F));
-    expect(AppTheme.debtorText, const Color(0xFFD0E2E5));
-    expect(AppTheme.glassBorder, const Color(0x33B08D57));
+  testWidgets('Black Chasm & Cautious Blue palette constants', (tester) async {
+    expect(AppTheme.velvetBlack, const Color(0xFF132E32));
+    expect(AppTheme.velvetSurface, const Color(0xFF1C3D42));
+    expect(AppTheme.glassSurface, const Color(0xFF1C3D42));
+    expect(AppTheme.sand, const Color(0xFFD6DEE5));
+    expect(AppTheme.sandLight, const Color(0xFFD6DEE5));
+    expect(AppTheme.mint, const Color(0xFFA8B7BF));
+    expect(AppTheme.debtorSurface, const Color(0xFF334B51));
+    expect(AppTheme.debtorText, const Color(0xFFD6DEE5));
+    expect(AppTheme.glassBorder, const Color(0xFF526A6F));
+  });
+
+  testWidgets('CurvedLinesLoader se anima sin excepciones', (tester) async {
+    await _pump(tester, const CurvedLinesLoader());
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CurvedLinesLoader), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Moon icon replaces storefront in dashboard + login headers', (

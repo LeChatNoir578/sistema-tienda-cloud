@@ -1,4 +1,5 @@
 import 'dart:ui';
+import '../theme/app_colors.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -94,7 +95,7 @@ class GlassContainer extends StatelessWidget {
           borderRadius: radius,
           onTap: onTap,
           splashColor: AppTheme.accent.withValues(alpha: 0.10),
-          highlightColor: Colors.white.withValues(alpha: 0.05),
+          highlightColor: AppColors.cautiousBlue.withValues(alpha: 0.05),
           child: glass,
         ),
       );
@@ -215,7 +216,7 @@ class GlassIconButton extends StatelessWidget {
           customBorder: shape,
           onTap: onPressed,
           splashColor: AppTheme.accent.withValues(alpha: 0.18),
-          highlightColor: Colors.white.withValues(alpha: 0.06),
+          highlightColor: AppColors.cautiousBlue.withValues(alpha: 0.06),
           child: GlassIcon(
             icon: icon,
             size: size,

@@ -40,58 +40,58 @@ class ScreenTheme {
   final List<Color> fallbackColors;
 
   static const ScreenTheme loginFallback = ScreenTheme(
-    id: 'lunar_stillness_login',
+    id: 'black_chasm_login',
     assetPath: 'assets/images/fondo_login.jpg',
-    scrimOverlay: Color(0x260D0D0D),
-    glassTintColor: Color(0xFF1C1C1E), // #1C1C1E
+    scrimOverlay: Color(0x26132E32),
+    glassTintColor: Color(0xFF1C3D42), // Pallasite Blue
     glassOpacityStart: 0.95,
     glassOpacityEnd: 0.92,
     blurSigmaX: 0.0,
     blurSigmaY: 0.0,
-    borderColor: Color(0x33B08D57), // #B08D57 al 20%
+    borderColor: Color(0x99526A6F), // Jabłoński Grey
     borderWidth: 1.2,
-    textPrimary: Color(0xFFB08D57), // dorado bronce
-    textSecondary: Color(0xFFEAEAEA),
-    accentButton: Color(0xFFB08D57),
-    accentHighlight: Color(0xFFEAEAEA),
-    fallbackColors: [Color(0xFF0D0D0D), Color(0xFF1C1C1E)],
+    textPrimary: Color(0xFFD6DEE5), // Cautious Blue
+    textSecondary: Color(0xFFA8B7BF), // Calming Space
+    accentButton: Color(0xFFD6DEE5),
+    accentHighlight: Color(0xFFA8B7BF),
+    fallbackColors: [Color(0xFF132E32), Color(0xFF1C3D42)],
   );
 
   static const ScreenTheme dashboardFallback = ScreenTheme(
-    id: 'lunar_stillness_dashboard',
+    id: 'black_chasm_dashboard',
     assetPath: 'assets/images/fondo_paisaje.jpg',
-    scrimOverlay: Color(0x1F0D0D0D),
-    glassTintColor: Color(0xFF1C1C1E),
+    scrimOverlay: Color(0x1F132E32),
+    glassTintColor: Color(0xFF1C3D42),
     glassOpacityStart: 0.95,
     glassOpacityEnd: 0.92,
     blurSigmaX: 0.0,
     blurSigmaY: 0.0,
-    borderColor: Color(0x33B08D57),
+    borderColor: Color(0x99526A6F),
     borderWidth: 1.2,
-    textPrimary: Color(0xFFB08D57),
-    textSecondary: Color(0xFFEAEAEA),
-    accentButton: Color(0xFFB08D57),
-    accentHighlight: Color(0xFFEAEAEA),
-    fallbackColors: [Color(0xFF0D0D0D), Color(0xFF1C1C1E)],
+    textPrimary: Color(0xFFD6DEE5),
+    textSecondary: Color(0xFFA8B7BF), // Calming Space
+    accentButton: Color(0xFFD6DEE5),
+    accentHighlight: Color(0xFFA8B7BF),
+    fallbackColors: [Color(0xFF132E32), Color(0xFF1C3D42)],
   );
 
   /// Calibración más oscura y contrastada para leer cifras grandes.
   static const ScreenTheme reportsFallback = ScreenTheme(
-    id: 'lunar_stillness_reportes',
+    id: 'black_chasm_reportes',
     assetPath: 'assets/images/fondo_paisaje.jpg',
-    scrimOverlay: Color(0x400D0D0D),
-    glassTintColor: Color(0xFF1C1C1E),
+    scrimOverlay: Color(0x40132E32),
+    glassTintColor: Color(0xFF1C3D42),
     glassOpacityStart: 0.95,
     glassOpacityEnd: 0.92,
     blurSigmaX: 0.0,
     blurSigmaY: 0.0,
-    borderColor: Color(0x33B08D57),
+    borderColor: Color(0x99526A6F),
     borderWidth: 1.2,
-    textPrimary: Color(0xFFB08D57),
-    textSecondary: Color(0xFFEAEAEA),
-    accentButton: Color(0xFFB08D57),
-    accentHighlight: Color(0xFFEAEAEA),
-    fallbackColors: [Color(0xFF0D0D0D), Color(0xFF1C1C1E)],
+    textPrimary: Color(0xFFD6DEE5),
+    textSecondary: Color(0xFFA8B7BF), // Calming Space
+    accentButton: Color(0xFFD6DEE5),
+    accentHighlight: Color(0xFFA8B7BF),
+    fallbackColors: [Color(0xFF132E32), Color(0xFF1C3D42)],
   );
 
   LinearGradient get fallbackGradient => LinearGradient(

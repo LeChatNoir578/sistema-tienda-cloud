@@ -62,7 +62,7 @@ void main() {
     );
     expect(theme.assetPath, 'assets/images/fondo_paisaje.jpg');
     expect(theme.blurSigmaX, 0.0); // sin BackdropFilter (rendimiento móvil)
-    expect(theme.glassTintColor, const Color(0xFF1C1C1E)); // carbón
+    expect(theme.glassTintColor, const Color(0xFF1C3D42)); // Pallasite
   });
 
   testWidgets('La app muestra la pantalla de login', (tester) async {

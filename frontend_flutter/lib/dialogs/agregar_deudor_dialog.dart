@@ -468,9 +468,9 @@ class _ItemChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xCC1C1C1E),
+        color: const Color(0xCC334B51),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0x33B08D57)),
+        border: Border.all(color: const Color(0x99526A6F)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

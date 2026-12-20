@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 
 import '../theme/app_theme.dart';
 import 'glass_container.dart';
@@ -53,7 +54,7 @@ class ScanButton extends StatelessWidget {
                 icon: Icons.qr_code_scanner_rounded,
                 size: compact ? 34 : 38,
                 iconSize: compact ? 18 : 20,
-                color: Colors.white,
+                color: AppColors.cautiousBlue,
               ),
               SizedBox(width: compact ? 8 : 10),
               Text(
