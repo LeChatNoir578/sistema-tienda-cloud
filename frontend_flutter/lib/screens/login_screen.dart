@@ -105,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
       tienda: resultado.tienda,
       role: resultado.role,
       employeeName: resultado.employeeName,
-      businessMode: resultado.businessMode,
+      businessMode: resultado.businessMode ?? 'retail',
     );
     if (!mounted) {
       return;
@@ -144,7 +144,8 @@ class _LoginScreenState extends State<LoginScreen> {
         tienda: resultado.tienda,
         role: resultado.role,
         employeeName: resultado.employeeName,
-        businessMode: resultado.businessMode,
+        // El backend es la verdad absoluta: si no manda modo, es retail.
+        businessMode: resultado.businessMode ?? 'retail',
       );
       if (!mounted) {
         return;

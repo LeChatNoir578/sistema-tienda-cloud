@@ -120,6 +120,16 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
     _tick?.cancel();
     _reintento?.cancel();
 
+    // El modo real del backend manda sobre cualquier caché vieja.
+    if (ApiConfig.isAuthenticated && ApiConfig.role != 'superadmin') {
+      try {
+        final modo = await _api.getModoNegocio();
+        await ApiConfig.setBusinessMode(modo);
+      } catch (_) {
+        // Sin conexión se conserva el modo guardado.
+      }
+    }
+
     // Sube en segundo plano lo que quedó pendiente del modo offline.
     unawaited(OfflineQueue.instance.sync(_api));
 

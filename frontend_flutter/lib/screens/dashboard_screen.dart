@@ -870,11 +870,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           item('cortes', Icons.bar_chart_rounded, 'Ganancias / Cortes'),
           item('empleados', Icons.badge_outlined, 'Empleados'),
           item('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
-          item(
-            'modo',
-            Icons.swap_horiz_rounded,
-            'Cambiar Modo Tienda / Comida',
-          ),
+          item('modo', Icons.swap_horiz_rounded, 'Cambiar a Modo Comida'),
         ],
         item('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
         item('salir', Icons.logout_rounded, 'Cerrar sesión'),

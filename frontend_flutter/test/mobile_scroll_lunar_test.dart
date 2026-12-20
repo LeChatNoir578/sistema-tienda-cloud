@@ -2087,4 +2087,70 @@ void main() {
     expect(compartido, contains('Ana: \$20.00'));
     expect(compartido, contains('Caja: sobran \$10.00'));
   });
+
+  test('Cerrar sesión borra business_mode y el login lo sobrescribe', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.setBusinessMode('food');
+    expect(ApiConfig.businessMode, 'food');
+
+    // Logout: vuelve a retail y elimina la clave persistida.
+    await ApiConfig.clearSession();
+    expect(ApiConfig.businessMode, 'retail');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('business_mode'), isNull);
+
+    // Una caché vieja en "food" no sobrevive a un login que dice retail.
+    await ApiConfig.setBusinessMode('food');
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'X',
+      businessMode: 'retail',
+    );
+    expect(ApiConfig.businessMode, 'retail');
+    addTearDown(ApiConfig.clearSession);
+  });
+
+  testWidgets('Modo Comida ofrece volver a Modo Tienda en Ajustes', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Taquería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'food',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/menu-items') || path.endsWith('/open-orders')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: FoodScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Cambiar a Modo Tienda (Abarrotes)'), findsOneWidget);
+  });
 }

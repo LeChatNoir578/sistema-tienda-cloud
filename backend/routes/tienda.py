@@ -61,3 +61,59 @@ async def cambiar_tienda(
         "nombre": tienda.get("nombre", "Mi Tienda"),
         "business_mode": tienda.get("business_mode", "retail"),
     }
+
+
+# Alias solicitado por el panel: PATCH /stores/mode
+router_stores = APIRouter(prefix="/stores", tags=["Mi Tienda"])
+
+
+async def _actualizar_modo(payload: StoreConfigUpdate, tienda_id: str) -> dict:
+    if not ObjectId.is_valid(tienda_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    tienda = await get_db().negocios.find_one_and_update(
+        {"_id": ObjectId(tienda_id)},
+        {"$set": {"business_mode": payload.business_mode}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    return {
+        "id": str(tienda["_id"]),
+        "nombre": tienda.get("nombre", "Mi Tienda"),
+        "business_mode": tienda.get("business_mode", "retail"),
+    }
+
+
+@router_stores.patch("/mode")
+async def cambiar_modo_tienda(
+    payload: StoreConfigUpdate,
+    tienda_id: str = Depends(get_current_tienda),
+    _dueno: dict = Depends(require_owner),
+) -> dict:
+    """Cambia entre Modo Tienda y Modo Comida (solo dueño)."""
+    return await _actualizar_modo(payload, tienda_id)
+
+
+@router_stores.get("/mode")
+async def ver_modo_tienda(tienda_id: str = Depends(get_current_tienda)) -> dict:
+    """Modo actual guardado en la tienda."""
+    if not ObjectId.is_valid(tienda_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    tienda = await get_db().negocios.find_one(
+        {"_id": ObjectId(tienda_id)}, {"nombre": 1, "business_mode": 1}
+    )
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    return {
+        "id": str(tienda["_id"]),
+        "nombre": tienda.get("nombre", "Mi Tienda"),
+        "business_mode": tienda.get("business_mode", "retail"),
+    }

@@ -167,15 +167,23 @@ async def login(credentials: LoginRequest) -> TokenResponse:
 async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
     """Devuelve el perfil del usuario autenticado."""
     data = doc_to_api(usuario) or {}
+    role = rol_efectivo(usuario)
     tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
+    business_mode = None
+    if role != "superadmin" and ObjectId.is_valid(tienda_id):
+        tienda = await get_db().negocios.find_one(
+            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+        )
+        business_mode = (tienda or {}).get("business_mode", "retail")
     return UsuarioOut(
         id=data["id"],
         username=data["username"],
         nombre_tienda=data.get("nombre_tienda", "Mi Tienda"),
         rol=data.get("rol", "vendedor"),
         tienda_id=data.get("tienda_id"),
-        role=rol_efectivo(usuario),
+        role=role,
         store_id=tienda_id,
         employee_name=nombre_empleado(usuario),
+        business_mode=business_mode,
         creado_en=data.get("creado_en"),
     )

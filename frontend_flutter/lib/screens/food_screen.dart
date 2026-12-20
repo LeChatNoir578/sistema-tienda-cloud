@@ -560,6 +560,11 @@ class _FoodScreenState extends State<FoodScreen> {
                   Icons.backup_outlined,
                   'Respaldo de datos',
                 ),
+                _ajusteItem(
+                  'modo',
+                  Icons.swap_horiz_rounded,
+                  'Cambiar a Modo Tienda (Abarrotes)',
+                ),
               ],
               _ajusteItem(
                 'guia',

@@ -1178,11 +1178,20 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
+  /// Modo real guardado en el backend (fuente de verdad).
+  Future<String> getModoNegocio() async {
+    final data = await _request('GET', '/stores/mode');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del servidor.');
+    }
+    return (data['business_mode'] ?? 'retail').toString();
+  }
+
   /// Cambia el modo del negocio (retail/food). Solo el dueño.
   Future<String> cambiarModoNegocio(String modo) async {
     final data = await _request(
       'PATCH',
-      '/store',
+      '/stores/mode',
       body: {'business_mode': modo},
     );
     if (data is! Map) {

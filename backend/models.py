@@ -106,6 +106,7 @@ class UsuarioOut(BaseModel):
     role: Optional[str] = None
     store_id: Optional[str] = None
     employee_name: Optional[str] = None
+    business_mode: Optional[str] = None
     creado_en: Optional[datetime] = None
 
 
