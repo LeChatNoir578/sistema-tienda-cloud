@@ -2446,6 +2446,10 @@ void main() {
     expect(r.items[1].producto.nombre, 'Coca-Cola 600ml');
     expect(r.total, 2 * 15 + 20);
 
+    // Plural y tamaño ("600" contra "600ml").
+    final talla = parseVoiceOrder('una coca 600', productos);
+    expect(talla.items.single.producto.nombre, 'Coca-Cola 600ml');
+
     final media = parseVoiceOrder('media docena de huevos', productos);
     expect(media.items.single.cantidad, 6);
     expect(media.items.single.producto.nombre, 'Huevo blanco');

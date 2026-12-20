@@ -19,12 +19,16 @@ class VoiceOrderPanel extends StatefulWidget {
     required this.onAgregar,
     required this.onMontoManual,
     required this.onCrearProducto,
+    this.onBuscarEnLinea,
   });
 
   final List<Producto> productos;
   final void Function(List<VoiceCartItem> items) onAgregar;
   final void Function(String texto) onMontoManual;
-  final void Function(String texto) onCrearProducto;
+  final Future<bool> Function(String texto) onCrearProducto;
+
+  /// Búsqueda de respaldo cuando el catálogo local no lo tiene (opcional).
+  final Future<Producto?> Function(String query)? onBuscarEnLinea;
 
   @override
   State<VoiceOrderPanel> createState() => _VoiceOrderPanelState();
@@ -95,13 +99,48 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
     }
   }
 
-  void _procesar(String texto) {
+  Future<void> _procesar(String texto) async {
     if (texto.trim().isEmpty) {
       return;
     }
-    setState(() {
-      _resultado = parseVoiceOrder(texto, widget.productos);
-    });
+    final resultado = parseVoiceOrder(texto, widget.productos);
+    setState(() => _resultado = resultado);
+
+    // Lo que no está en el catálogo local se intenta buscar en línea
+    // (si hay conexión); si aparece, se mueve a la lista de detectados.
+    final buscar = widget.onBuscarEnLinea;
+    if (buscar == null || resultado.noEncontrados.isEmpty) {
+      return;
+    }
+    for (final faltante in resultado.noEncontrados.toList()) {
+      try {
+        final producto = await buscar(faltante.texto);
+        if (!mounted) {
+          return;
+        }
+        if (producto == null) {
+          continue;
+        }
+        setState(() {
+          resultado.noEncontrados.remove(faltante);
+          final existente = resultado.items.indexWhere(
+            (item) => item.producto.id == producto.id,
+          );
+          if (existente >= 0) {
+            resultado.items[existente].cantidad += faltante.cantidad;
+          } else {
+            resultado.items.add(
+              VoiceCartItem(
+                producto: producto,
+                cantidad: faltante.cantidad,
+              ),
+            );
+          }
+        });
+      } catch (_) {
+        // Sin conexión: queda como no encontrado.
+      }
+    }
   }
 
   @override
@@ -205,7 +244,14 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
               _FilaNoEncontrada(
                 faltante: faltante,
                 onMonto: () => widget.onMontoManual(faltante.texto),
-                onCrear: () => widget.onCrearProducto(faltante.texto),
+                onCrear: () async {
+                  final creado = await widget.onCrearProducto(faltante.texto);
+                  if (creado && mounted) {
+                    setState(() {
+                      resultado.noEncontrados.remove(faltante);
+                    });
+                  }
+                },
               ),
             const SizedBox(height: 6),
             GlassButton(

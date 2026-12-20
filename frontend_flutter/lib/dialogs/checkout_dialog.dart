@@ -528,8 +528,8 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     });
   }
 
-  /// Da de alta un producto dictado y lo agrega a la cuenta.
-  Future<void> _crearDesdeDictado(String texto) async {
+  /// Da de alta un producto dictado (formulario completo) y lo agrega.
+  Future<bool> _crearDesdeDictado(String texto) async {
     final creado = await AddProductDialog.show(
       context,
       api: widget.api,
@@ -537,7 +537,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       initialNombre: texto,
     );
     if (!mounted || creado == null) {
-      return;
+      return false;
     }
     setState(() {
       _catalogo.add(creado);
@@ -545,6 +545,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       _aviso = '${creado.nombre} registrado y agregado a la cuenta.';
       _tono = _Tono.ok;
     });
+    return true;
   }
 
   /// Agrega un monto tecleado a mano como renglón libre de la cuenta.
@@ -976,6 +977,12 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 onAgregar: _agregarDictado,
                 onMontoManual: _usarMontoManual,
                 onCrearProducto: _crearDesdeDictado,
+                onBuscarEnLinea: (query) async {
+                  final encontrados = await widget.api.getProductos(
+                    q: query,
+                  );
+                  return encontrados.isEmpty ? null : encontrados.first;
+                },
               )
             else
               HidScannerListener(

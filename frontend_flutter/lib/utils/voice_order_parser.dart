@@ -108,16 +108,19 @@ Producto? buscarProductoDictado(String query, List<Producto> productos) {
       return producto;
     }
 
-    // Similitud simple por palabras (exacta o por prefijo: "huevos"~"huevo").
+    // Similitud por palabras: exacta, plural o por prefijo
+    // ("huevos"~"huevo", "600"~"600ml").
     final tokensQ = q.split(' ').toSet();
     final tokensN = nombre.split(' ').toSet();
     var comunes = 0;
     for (final tq in tokensQ) {
       for (final tn in tokensN) {
-        if (tq == tn ||
-            (tq.length >= 4 &&
-                tn.length >= 4 &&
-                (tq.startsWith(tn) || tn.startsWith(tq)))) {
+        final a = _raizToken(tq);
+        final b = _raizToken(tn);
+        if (a == b ||
+            (a.length >= 3 &&
+                b.length >= 3 &&
+                (a.startsWith(b) || b.startsWith(a)))) {
           comunes += 1;
           break;
         }
@@ -132,6 +135,14 @@ Producto? buscarProductoDictado(String query, List<Producto> productos) {
   }
 
   return mejorPuntaje >= 0.5 ? mejor : null;
+}
+
+/// Quita una "s" final para comparar singular/plural ("huevos" -> "huevo").
+String _raizToken(String token) {
+  if (token.length > 3 && token.endsWith('s')) {
+    return token.substring(0, token.length - 1);
+  }
+  return token;
 }
 
 /// Interpreta una frase dictada ("dos doritos y una coca") contra el catálogo.
