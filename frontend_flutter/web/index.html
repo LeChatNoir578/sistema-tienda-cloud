@@ -42,6 +42,10 @@
     body { overflow: hidden; }
   </style>
   <script>
+    // Web Speech API: unifica webkitSpeechRecognition (Safari/Chrome).
+    window.SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
     // Bip corto de caja registradora sin depender de archivos externos.
     window.__scanBeep = function () {
       try {

@@ -522,6 +522,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       api: _api,
       theme: _theme,
       cuenta: _cuenta,
+      // Catálogo local para la pistola escáner (sin ir al servidor).
+      catalogo: _productos,
     );
     if (!mounted) {
       return;

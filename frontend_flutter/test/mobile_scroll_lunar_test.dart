@@ -28,7 +28,10 @@ import 'package:sistema_tienda_cloud/services/api_service.dart';
 import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/config/app_settings.dart';
 import 'package:sistema_tienda_cloud/l10n/app_strings.dart';
+import 'package:sistema_tienda_cloud/utils/barcode.dart';
 import 'package:sistema_tienda_cloud/utils/formatters.dart';
+import 'package:sistema_tienda_cloud/utils/voice_order_parser.dart';
+import 'package:sistema_tienda_cloud/widgets/hid_scanner_listener.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
@@ -2361,5 +2364,102 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.byType(AdminScreen), findsOneWidget);
+  });
+
+  test('El catálogo local encuentra por variantes del código de barras', () {
+    final productos = [
+      Producto.fromJson({
+        'id': 'p1',
+        'nombre': 'Refresco',
+        'codigo_barras': '036000291452',
+        'cantidad': 5,
+        'precio_venta': 10,
+      }),
+    ];
+    expect(searchLocalCatalog(productos, '0036000291452')?.nombre, 'Refresco');
+    expect(
+      searchLocalCatalog(productos, ' 036000 291452 ')?.nombre,
+      'Refresco',
+    );
+    expect(searchLocalCatalog(productos, '9999999999999'), isNull);
+  });
+
+  testWidgets('Pistola HID: el código llega al listener y limpia el buffer', (
+    tester,
+  ) async {
+    final leidos = <String>[];
+    await _pump(
+      tester,
+      Scaffold(
+        body: HidScannerListener(
+          onScanned: leidos.add,
+          child: const SizedBox(height: 40),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final campo = find.byType(TextField);
+    expect(campo, findsOneWidget);
+    await tester.enterText(campo, '7501055300011');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+
+    expect(leidos, ['7501055300011']);
+    final controller = tester.widget<TextField>(campo).controller!;
+    expect(controller.text, isEmpty);
+  });
+
+  test('Parser de voz: cantidades, separadores y coincidencia flexible', () {
+    final productos = [
+      Producto.fromJson({
+        'id': 'p1',
+        'nombre': 'Doritos Nacho',
+        'cantidad': 10,
+        'precio_venta': 15,
+      }),
+      Producto.fromJson({
+        'id': 'p2',
+        'nombre': 'Coca-Cola 600ml',
+        'cantidad': 10,
+        'precio_venta': 20,
+      }),
+      Producto.fromJson({
+        'id': 'p3',
+        'nombre': 'Sabritas',
+        'cantidad': 10,
+        'precio_venta': 18,
+      }),
+      Producto.fromJson({
+        'id': 'p4',
+        'nombre': 'Huevo blanco',
+        'cantidad': 10,
+        'precio_venta': 40,
+      }),
+    ];
+
+    final r = parseVoiceOrder('dos doritos y una coca', productos);
+    expect(r.items.length, 2);
+    expect(r.items[0].cantidad, 2);
+    expect(r.items[0].producto.nombre, 'Doritos Nacho');
+    expect(r.items[1].cantidad, 1);
+    expect(r.items[1].producto.nombre, 'Coca-Cola 600ml');
+    expect(r.total, 2 * 15 + 20);
+
+    final media = parseVoiceOrder('media docena de huevos', productos);
+    expect(media.items.single.cantidad, 6);
+    expect(media.items.single.producto.nombre, 'Huevo blanco');
+
+    final digitos = parseVoiceOrder('3 sabritas, 2 doritos', productos);
+    expect(digitos.items.length, 2);
+    expect(digitos.items.first.cantidad, 3);
+
+    final ingles = parseVoiceOrder('two cocas and one sabritas', productos);
+    expect(ingles.items.length, 2);
+
+    final noEsta = parseVoiceOrder('un unicornio', productos);
+    expect(noEsta.items, isEmpty);
+    expect(noEsta.noEncontrados.single.texto, 'unicornio');
+    expect(noEsta.noEncontrados.single.cantidad, 1);
   });
 }

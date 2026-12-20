@@ -13,11 +13,13 @@ import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/barcode.dart';
+import '../utils/voice_order_parser.dart';
 import '../utils/formatters.dart';
 import '../utils/scan_feedback.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import '../widgets/hid_scanner_listener.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/scanner_view.dart';
 import 'add_product_dialog.dart';
@@ -25,6 +27,7 @@ import 'cantidad_dialog.dart';
 import 'deduction_dialog.dart';
 import 'free_item_dialog.dart';
 import 'manual_amount_pad.dart';
+import 'voice_order_panel.dart';
 import 'search_add_panel.dart';
 import '../services/offline_queue.dart';
 
@@ -51,17 +54,22 @@ class CheckoutDialog extends StatefulWidget {
     required this.api,
     required this.theme,
     required this.cuenta,
+    this.catalogo = const <Producto>[],
   });
 
   final ApiService api;
   final ScreenTheme theme;
   final Cuenta cuenta;
 
+  /// Catálogo local en memoria para la pistola escáner (sin ir al servidor).
+  final List<Producto> catalogo;
+
   static Future<CheckoutResult?> show(
     BuildContext context, {
     required ApiService api,
     required ScreenTheme theme,
     required Cuenta cuenta,
+    List<Producto> catalogo = const <Producto>[],
   }) {
     return showDialog<CheckoutResult>(
       context: context,
@@ -69,7 +77,12 @@ class CheckoutDialog extends StatefulWidget {
       barrierColor: Colors.black.withValues(alpha: 0.66),
       builder: (_) => GlassThemeScope(
         theme: theme,
-        child: CheckoutDialog(api: api, theme: theme, cuenta: cuenta),
+        child: CheckoutDialog(
+          api: api,
+          theme: theme,
+          cuenta: cuenta,
+          catalogo: catalogo,
+        ),
       ),
     );
   }
@@ -95,6 +108,12 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
   /// Método de captura activo: 'search', 'scanner' o 'manual'.
   String _metodo = 'scanner';
+
+  /// Copia mutable del catálogo local (se amplía al dar de alta códigos).
+  late List<Producto> _catalogo;
+
+  /// Concepto precargado para la calculadora (dictado no encontrado).
+  String? _conceptoManual;
 
   /// Último código leído por la cámara (para el badge de estado).
   String? _ultimoCodigo;
@@ -149,6 +168,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = createStoreScannerController();
+    _catalogo = [...widget.catalogo];
   }
 
   @override
@@ -205,7 +225,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     final ahora = DateTime.now();
     final anterior = _ultimaLectura[codigo];
     if (anterior != null &&
-        ahora.difference(anterior) < const Duration(milliseconds: 2200)) {
+        ahora.difference(anterior) < const Duration(milliseconds: 1500)) {
       return;
     }
     _ultimaLectura[codigo] = ahora;
@@ -420,6 +440,110 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       _cuenta.quitar(item);
       _aviso = '${item.producto.nombre} eliminado de la cuenta.';
       _tono = _Tono.info;
+    });
+  }
+
+  /// Código recibido de la pistola escáner (teclado HID).
+  Future<void> _onHidScanned(String raw) async {
+    final codigo = cleanBarcode(raw);
+    if (codigo.isEmpty) {
+      return;
+    }
+    final producto = searchLocalCatalog(_catalogo, codigo);
+    if (producto == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Código no registrado: $codigo'),
+            action: SnackBarAction(
+              label: 'Dar de alta',
+              onPressed: () => _darDeAltaCodigo(codigo),
+            ),
+          ),
+        );
+      return;
+    }
+    if (producto.faltaPrecio) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${producto.nombre} no tiene precio. Edítalo primero.'),
+        ),
+      );
+      return;
+    }
+    _cuenta.agregar(producto);
+    setState(() {
+      _error = null;
+      _aviso =
+          '${producto.nombre} agregado · ${formatMoney(_cuenta.total)} en total.';
+      _tono = _Tono.ok;
+    });
+    scanFeedback();
+  }
+
+  /// Da de alta el código leído por la pistola y lo agrega a la cuenta.
+  Future<void> _darDeAltaCodigo(String codigo) async {
+    final creado = await AddProductDialog.show(
+      context,
+      api: widget.api,
+      theme: widget.theme,
+      initialCodigo: codigo,
+    );
+    if (!mounted || creado == null) {
+      return;
+    }
+    setState(() {
+      _catalogo.add(creado);
+      _cuenta.agregar(creado);
+      _aviso = '${creado.nombre} registrado y agregado a la cuenta.';
+      _tono = _Tono.ok;
+    });
+  }
+
+  /// Agrega a la cuenta los productos detectados por dictado.
+  void _agregarDictado(List<VoiceCartItem> items) {
+    setState(() {
+      _error = null;
+      for (final item in items) {
+        _cuenta.agregar(
+          item.producto,
+          cantidad: item.cantidad,
+          metodo: 'search',
+        );
+      }
+      _aviso =
+          '${items.length} producto(s) dictado(s) agregados · '
+          '${formatMoney(_cuenta.total)} en total.';
+      _tono = _Tono.ok;
+    });
+    scanFeedback();
+  }
+
+  /// Pasa un texto dictado no encontrado a la calculadora manual.
+  void _usarMontoManual(String texto) {
+    setState(() {
+      _conceptoManual = texto;
+      _metodo = 'manual';
+    });
+  }
+
+  /// Da de alta un producto dictado y lo agrega a la cuenta.
+  Future<void> _crearDesdeDictado(String texto) async {
+    final creado = await AddProductDialog.show(
+      context,
+      api: widget.api,
+      theme: widget.theme,
+      initialNombre: texto,
+    );
+    if (!mounted || creado == null) {
+      return;
+    }
+    setState(() {
+      _catalogo.add(creado);
+      _cuenta.agregar(creado);
+      _aviso = '${creado.nombre} registrado y agregado a la cuenta.';
+      _tono = _Tono.ok;
     });
   }
 
@@ -842,9 +966,23 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 onCuentaCambiada: () => setState(() {}),
               )
             else if (_metodo == 'manual')
-              ManualAmountPad(onAdd: _agregarMontoManual)
+              ManualAmountPad(
+                initialConcept: _conceptoManual,
+                onAdd: _agregarMontoManual,
+              )
+            else if (_metodo == 'dictar')
+              VoiceOrderPanel(
+                productos: _catalogo,
+                onAgregar: _agregarDictado,
+                onMontoManual: _usarMontoManual,
+                onCrearProducto: _crearDesdeDictado,
+              )
             else
-              _buildEscaner(alto: altoScanner),
+              HidScannerListener(
+                enabled: !_cobrando && _factura == null,
+                onScanned: _onHidScanned,
+                child: _buildEscaner(alto: altoScanner),
+              ),
           ],
         );
 

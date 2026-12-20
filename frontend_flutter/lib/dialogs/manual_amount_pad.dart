@@ -14,7 +14,10 @@ import '../widgets/glass_container.dart';
 /// Permite sumar varios precios (`15 + 22 + 8`) antes de agregar el total
 /// a la cuenta como un renglón libre (sin descontar inventario).
 class ManualAmountPad extends StatefulWidget {
-  const ManualAmountPad({super.key, required this.onAdd});
+  const ManualAmountPad({super.key, required this.onAdd, this.initialConcept});
+
+  /// Concepto precargado (ej. texto dictado no encontrado).
+  final String? initialConcept;
 
   /// Recibe el monto total y el concepto (nunca vacío).
   final void Function(double monto, String concepto) onAdd;
@@ -24,8 +27,8 @@ class ManualAmountPad extends StatefulWidget {
 }
 
 class _ManualAmountPadState extends State<ManualAmountPad> {
-  final TextEditingController _concepto = TextEditingController(
-    text: 'Venta rápida',
+  late final TextEditingController _concepto = TextEditingController(
+    text: widget.initialConcept ?? 'Venta rápida',
   );
 
   String _entrada = '';

@@ -1,4 +1,6 @@
 // Utilidades para lectura de códigos de barras comerciales.
+
+import '../models/producto.dart';
 //
 // - Limpia espacios en blanco y caracteres de separación.
 // - Valida el dígito verificador de EAN-13, EAN-8, UPC-A y UPC-E.
@@ -154,4 +156,30 @@ String? _upcEaUpcA(String s) {
     upcA = '$ns${body.substring(0, 5)}0000$d6$check';
   }
   return upcA.length == 12 ? upcA : null;
+}
+
+/// Busca un producto en el catálogo local por código de barras.
+///
+/// Compara todas las variantes normalizadas (UPC-A/EAN-13, ceros iniciales,
+/// espacios) de lo escaneado contra las de cada producto guardado.
+Producto? searchLocalCatalog(List<Producto> productos, String codigo) {
+  final escaneadas = barcodeVariants(
+    codigo,
+  ).map((v) => v.toLowerCase()).toSet();
+  if (escaneadas.isEmpty) {
+    return null;
+  }
+  for (final producto in productos) {
+    final guardado = cleanBarcode(producto.codigoBarras ?? '');
+    if (guardado.isEmpty) {
+      continue;
+    }
+    final propias = barcodeVariants(
+      guardado,
+    ).map((v) => v.toLowerCase()).toSet();
+    if (escaneadas.intersection(propias).isNotEmpty) {
+      return producto;
+    }
+  }
+  return null;
 }

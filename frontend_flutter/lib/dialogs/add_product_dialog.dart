@@ -14,13 +14,22 @@ import '../widgets/category_dropdown.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import '../widgets/mic_button.dart';
 import 'create_category_dialog.dart';
 
 /// Modal Crystal Glass para registrar un producto nuevo.
 class AddProductDialog extends StatefulWidget {
-  const AddProductDialog({super.key, required this.api, this.initialCodigo});
+  const AddProductDialog({
+    super.key,
+    required this.api,
+    this.initialCodigo,
+    this.initialNombre,
+  });
 
   final ApiService api;
+
+  /// Nombre precargado (ej. dictado de voz).
+  final String? initialNombre;
 
   /// Código de barras detectado por el escáner que se prellena en el formulario.
   final String? initialCodigo;
@@ -31,6 +40,7 @@ class AddProductDialog extends StatefulWidget {
     required ApiService api,
     ScreenTheme? theme,
     String? initialCodigo,
+    String? initialNombre,
   }) {
     final resolved =
         theme ??
@@ -42,7 +52,11 @@ class AddProductDialog extends StatefulWidget {
       barrierColor: Colors.black.withValues(alpha: 0.55),
       builder: (_) => GlassThemeScope(
         theme: resolved,
-        child: AddProductDialog(api: api, initialCodigo: initialCodigo),
+        child: AddProductDialog(
+          api: api,
+          initialCodigo: initialCodigo,
+          initialNombre: initialNombre,
+        ),
       ),
     );
   }
@@ -67,6 +81,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
   void initState() {
     super.initState();
     _codigo = TextEditingController(text: widget.initialCodigo ?? '');
+    if ((widget.initialNombre ?? '').isNotEmpty) {
+      _nombre.text = widget.initialNombre!;
+    }
   }
 
   @override
@@ -251,6 +268,15 @@ class _AddProductDialogState extends State<AddProductDialog> {
                     icon: Icons.inventory_2_outlined,
                     textInputAction: TextInputAction.next,
                     autofocus: true,
+                    suffix: MicButton(
+                      onText: (texto) {
+                        if (texto.trim().isEmpty) return;
+                        _nombre.text = texto.trim();
+                        _nombre.selection = TextSelection.collapsed(
+                          offset: _nombre.text.length,
+                        );
+                      },
+                    ),
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) {
                         return 'Escribe el nombre del producto';

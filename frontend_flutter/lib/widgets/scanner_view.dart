@@ -168,6 +168,11 @@ class _ScannerViewState extends State<ScannerView> {
                   ),
                   // Ventana de escaneo iluminada + línea guía central.
                   _ScanOverlay(rect: scanWindow, active: widget.flash),
+                  // Línea láser animada dentro de la ventana de escaneo.
+                  Positioned.fromRect(
+                    rect: scanWindow,
+                    child: const IgnorePointer(child: _LaserLine()),
+                  ),
                   // Badge de estado arriba del visor.
                   Positioned(
                     top: 8,
@@ -317,16 +322,6 @@ class _ScanOverlayPainter extends CustomPainter {
       ..drawLine(r.bottomLeft, r.bottomLeft.translate(0, -len), corner)
       ..drawLine(r.bottomRight, r.bottomRight.translate(-len, 0), corner)
       ..drawLine(r.bottomRight, r.bottomRight.translate(0, -len), corner);
-
-    // Línea guía central.
-    final guide = Paint()
-      ..color = AppTheme.terracottaLight
-      ..strokeWidth = active ? 3 : 2;
-    canvas.drawLine(
-      Offset(r.left + 8, r.center.dy),
-      Offset(r.right - 8, r.center.dy),
-      guide,
-    );
   }
 
   @override
@@ -464,6 +459,59 @@ class _StatusBadge extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Línea horizontal con vaivén suave (2 px) y su propio RepaintBoundary.
+class _LaserLine extends StatefulWidget {
+  const _LaserLine();
+
+  @override
+  State<_LaserLine> createState() => _LaserLineState();
+}
+
+class _LaserLineState extends State<_LaserLine>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _control;
+
+  @override
+  void initState() {
+    super.initState();
+    _control = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _control.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _control,
+        builder: (context, _) => Align(
+          alignment: Alignment(0, _control.value * 2 - 1),
+          child: Container(
+            height: 2,
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  AppTheme.sand.withValues(alpha: 0),
+                  AppTheme.sand,
+                  AppTheme.sand.withValues(alpha: 0),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

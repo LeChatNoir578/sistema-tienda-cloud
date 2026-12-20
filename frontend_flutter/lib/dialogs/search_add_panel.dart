@@ -506,7 +506,7 @@ class MethodSelector extends StatelessWidget {
     required this.onChanged,
   });
 
-  /// 'search', 'scanner' o 'manual'.
+  /// 'search', 'scanner', 'manual' o 'dictar'.
   final String selected;
   final ValueChanged<String> onChanged;
 
@@ -547,6 +547,15 @@ class MethodSelector extends StatelessWidget {
               onTap: () => onChanged('manual'),
             ),
           ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _MetodoTab(
+              label: 'Dictar',
+              icon: Icons.mic_rounded,
+              selected: selected == 'dictar',
+              onTap: () => onChanged('dictar'),
+            ),
+          ),
         ],
       ),
     );
@@ -581,25 +590,23 @@ class _MetodoTab extends StatelessWidget {
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(11),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                size: 18,
+                size: 17,
                 color: selected ? AppTheme.sand : AppTheme.mint,
               ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: selected ? AppTheme.sand : AppTheme.ivory,
-                  ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? AppTheme.sand : AppTheme.ivory,
                 ),
               ),
             ],
