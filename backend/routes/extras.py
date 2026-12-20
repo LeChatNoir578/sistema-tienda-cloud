@@ -8,6 +8,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from ..database import get_db
+from ..idempotencia import duplicado, recordar, respuesta_previa
 from ..dependencies import (
     get_current_tienda,
     get_current_user,
@@ -61,6 +62,12 @@ async def crear_importe(
     Si el envase se prestó (`is_borrowed`), el dinero a regresar se guarda
     automáticamente en ``0.0``.
     """
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("doc_id"):
+        doc = await get_db().deposits.find_one({"_id": previa["doc_id"]})
+        if doc is not None:
+            return duplicado(DepositoOut(**doc_to_api(doc), duplicate=True))
+
     creado_por, rol = identidad_usuario(usuario)
     documento = {
         "tienda_id": tienda_id,
@@ -71,9 +78,17 @@ async def crear_importe(
         "created_at": _ahora(),
         "created_by": creado_por,
         "created_by_role": rol,
+        "client_tx_id": payload.client_tx_id,
     }
     resultado = await get_db().deposits.insert_one(documento)
     documento["_id"] = resultado.inserted_id
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "create_deposit",
+        coleccion="deposits",
+        doc_id=resultado.inserted_id,
+    )
     return DepositoOut(**doc_to_api(documento))
 
 
@@ -128,6 +143,12 @@ async def crear_encargo(
     usuario: dict = Depends(get_current_user),
 ) -> EncargoOut:
     """Guarda un pedido especial con nombre y descripción."""
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("doc_id"):
+        doc = await get_db().orders.find_one({"_id": previa["doc_id"]})
+        if doc is not None:
+            return duplicado(EncargoOut(**doc_to_api(doc), duplicate=True))
+
     creado_por, rol = identidad_usuario(usuario)
     documento = {
         "tienda_id": tienda_id,
@@ -136,9 +157,17 @@ async def crear_encargo(
         "created_at": _ahora(),
         "created_by": creado_por,
         "created_by_role": rol,
+        "client_tx_id": payload.client_tx_id,
     }
     resultado = await get_db().orders.insert_one(documento)
     documento["_id"] = resultado.inserted_id
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "create_order",
+        coleccion="orders",
+        doc_id=resultado.inserted_id,
+    )
     return EncargoOut(**doc_to_api(documento))
 
 

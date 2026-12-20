@@ -20,6 +20,7 @@ import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../services/category_service.dart';
+import '../services/offline_queue.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/category_dropdown.dart';
@@ -59,6 +60,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   List<Producto> _productos = [];
   Timer? _debounce;
+  Timer? _syncTimer;
   int _requestId = 0;
 
   bool _cargando = true;
@@ -80,6 +82,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _tienda = ApiConfig.tienda ?? 'Mi Tienda';
     // Catálogo de categorías: caché local + refresco en segundo plano.
     unawaited(CategoryService.instance.ensureLoaded(_api));
+    // Sube lo pendiente al abrir y reintenta cada 30 s si no hay conexión.
+    unawaited(OfflineQueue.instance.init(_api));
+    _syncTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (OfflineQueue.instance.pendientes.value > 0) {
+        unawaited(OfflineQueue.instance.sync(_api));
+      }
+    });
     _cargarTema();
     _cargar();
   }
@@ -97,6 +106,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _syncTimer?.cancel();
     _searchController.dispose();
     _inventoryScroll.dispose();
     _api.dispose();
@@ -1162,6 +1172,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  /// Aviso de movimientos sin subir con acción de sincronizar.
+  Widget _buildPendientesBanner() {
+    return ValueListenableBuilder<int>(
+      valueListenable: OfflineQueue.instance.pendientes,
+      builder: (context, pendientes, _) {
+        if (pendientes == 0) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xCC1C1C1E),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.glassBorder),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.cloud_off_rounded,
+                  size: 16,
+                  color: AppTheme.sand,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$pendientes movimiento${pendientes == 1 ? '' : 's'} sin subir',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.sandLight,
+                    ),
+                  ),
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: OfflineQueue.instance.sincronizando,
+                  builder: (context, sincronizando, _) => TextButton(
+                    onPressed: sincronizando
+                        ? null
+                        : () => unawaited(OfflineQueue.instance.sync(_api)),
+                    child: Text(sincronizando ? 'Subiendo...' : 'Sincronizar'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildProductsPanel({
     bool dense = false,
     bool scrollWithPage = false,
@@ -1271,6 +1335,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           SizedBox(height: dense ? 6 : 10),
           SizedBox(height: dense ? 6 : 10),
+          _buildPendientesBanner(),
           LayoutBuilder(
             builder: (context, constraints) {
               final compact = constraints.maxWidth < 460;

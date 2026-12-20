@@ -15,6 +15,7 @@ from ..dependencies import (
 )
 from ..models import FacturaCreate, FacturaOut
 from ..serializers import doc_to_api
+from ..idempotencia import duplicado, recordar, respuesta_previa
 from ..ventas_service import registrar_cobro
 
 logger = logging.getLogger("sistema_tienda.facturas")
@@ -68,6 +69,12 @@ async def crear_factura(
     conserva para clientes anteriores y también deja el registro en
     ``ventas_cuentas``.
     """
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("doc_id"):
+        doc = await get_db().ventas_cuentas.find_one({"_id": previa["doc_id"]})
+        if doc is not None:
+            return duplicado(FacturaOut(**doc_to_api(doc), duplicate=True))
+
     creado_por, rol = identidad_usuario(usuario)
     documento = await registrar_cobro(
         payload.items,
@@ -77,5 +84,13 @@ async def crear_factura(
         entry_method="scanner",
         created_by=creado_por,
         created_by_role=rol,
+        client_tx_id=payload.client_tx_id,
+    )
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "create_invoice",
+        coleccion="ventas_cuentas",
+        doc_id=documento["_id"],
     )
     return FacturaOut(**doc_to_api(documento))

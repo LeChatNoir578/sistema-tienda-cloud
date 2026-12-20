@@ -819,6 +819,21 @@ class ApiService {
         .toList();
   }
 
+  /// Sube operaciones pendientes del modo offline (idempotente).
+  Future<Map<String, dynamic>> sincronizarLote(
+    List<Map<String, dynamic>> operaciones,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/sync/batch',
+      body: {'operations': operaciones},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al sincronizar.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
   Future<ResumenReportes> getResumenReportes() async {
     final data = await _request('GET', '/reportes/resumen');
     if (data is! Map) {

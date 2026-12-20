@@ -6,6 +6,7 @@ import '../services/category_service.dart';
 import '../utils/categorias.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
+import '../services/offline_queue.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/category_dropdown.dart';
@@ -132,6 +133,31 @@ class _AddProductDialogState extends State<AddProductDialog> {
       }
       Navigator.of(context).pop(creado);
     } on ApiException catch (error) {
+      // Sin conexión o servidor dormido: se guarda para subir al reconectar.
+      if (error.statusCode == 408 || error.statusCode == 503) {
+        await OfflineQueue.instance.enqueue('create_product', {
+          'nombre': _nombre.text.trim(),
+          'codigo_barras': _codigo.text.trim().isEmpty
+              ? null
+              : _codigo.text.trim(),
+          'cantidad': cantidad,
+          'precio_venta': precio,
+          'categoria': _categoria.trim().isEmpty
+              ? kCategoriaGeneral
+              : _categoria.trim(),
+          'especificaciones': parseEspecificaciones(_especificaciones.text),
+        });
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sin conexión: guardado. Se enviará al reconectar.'),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       if (!mounted) {
         return;
       }

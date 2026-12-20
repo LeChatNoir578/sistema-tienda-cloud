@@ -24,6 +24,7 @@ import 'deduction_dialog.dart';
 import 'free_item_dialog.dart';
 import 'manual_amount_pad.dart';
 import 'search_add_panel.dart';
+import '../services/offline_queue.dart';
 
 /// Resultado de la ventana de cobro.
 class CheckoutResult {
@@ -592,6 +593,32 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       });
       unawaited(HapticFeedback.heavyImpact());
     } on ApiException catch (error) {
+      // Sin conexión / servidor dormido: la venta se guarda para subirla.
+      if (error.statusCode == 408 || error.statusCode == 503) {
+        await OfflineQueue.instance.enqueue('create_invoice', {
+          'items': items.map((item) => item.toJson()).toList(),
+          if (_cuenta.deducciones.isNotEmpty)
+            'deductions': _cuenta.deducciones
+                .map((resta) => resta.toJson())
+                .toList(),
+          if (recibido > 0) 'monto_recibido': recibido,
+          'entry_method': _cuenta.entryMethod ?? 'search',
+        });
+        if (!mounted) {
+          return;
+        }
+        _cuenta.limpiar();
+        _montoController.clear();
+        setState(() {
+          _cobrando = false;
+          _aviso =
+              'Sin conexión: venta guardada. Se enviará al reconectar '
+              '(${OfflineQueue.instance.pendientes.value} pendientes).';
+          _tono = _Tono.ok;
+          _sesion += 1;
+        });
+        return;
+      }
       if (!mounted) {
         return;
       }

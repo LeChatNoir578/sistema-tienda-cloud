@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../config/screen_theme.dart';
 import '../models/deudor.dart';
 import '../services/api_service.dart';
+import '../services/offline_queue.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
@@ -164,6 +165,25 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
       }
       Navigator.of(context).pop(resultado);
     } on ApiException catch (error) {
+      // Sin conexión o servidor dormido: se guarda para subir al reconectar.
+      if (error.statusCode == 408 || error.statusCode == 503) {
+        await OfflineQueue.instance.enqueue('create_debtor', {
+          'name': _nombre.text.trim(),
+          if (_motivo.text.trim().isNotEmpty) 'reason': _motivo.text.trim(),
+          'items': _items.map((item) => item.toJson()).toList(),
+          'total_debt': total,
+        });
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sin conexión: guardado. Se enviará al reconectar.'),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       if (!mounted) {
         return;
       }

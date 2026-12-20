@@ -12,6 +12,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from ..database import get_db
+from ..idempotencia import duplicado, recordar, respuesta_previa
 from ..dependencies import (
     get_current_tienda,
     get_current_user,
@@ -58,7 +59,7 @@ def _monto_de_items(items: list[dict[str, Any]]) -> float:
     return _redondear(sum(item["quantity"] * item["price"] for item in items))
 
 
-def _deudor_out(documento: dict[str, Any]) -> DeudorOut:
+def _deudor_out(documento: dict[str, Any], duplicate: bool = False) -> DeudorOut:
     data = doc_to_api(documento) or {}
     return DeudorOut(
         id=data.get("id", ""),
@@ -72,6 +73,7 @@ def _deudor_out(documento: dict[str, Any]) -> DeudorOut:
         ultimo_movimiento_por=data.get("ultimo_movimiento_por"),
         created_at=data.get("created_at"),
         updated_at=data.get("updated_at"),
+        duplicate=duplicate,
     )
 
 
@@ -156,6 +158,13 @@ async def crear_deudor(
     """Crea la cuenta o suma a la persona existente (mismo nombre, sin mayúsculas)."""
     db = get_db()
     ahora = _ahora()
+
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("doc_id"):
+        doc = await db.debtors.find_one({"_id": previa["doc_id"]})
+        if doc is not None:
+            return duplicado(_deudor_out(doc, duplicate=True))
+
     items = _items_para_guardar(payload.items)
     monto = (
         _redondear(payload.total_debt)
@@ -189,6 +198,13 @@ async def crear_deudor(
         return_document=ReturnDocument.AFTER,
     )
     if existente is not None:
+        await recordar(
+            tienda_id,
+            payload.client_tx_id,
+            "create_debtor",
+            coleccion="debtors",
+            doc_id=existente["_id"],
+        )
         return _deudor_out(existente)
 
     documento = {
@@ -218,9 +234,23 @@ async def crear_deudor(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="No se pudo guardar la cuenta. Intenta de nuevo.",
             ) from None
+        await recordar(
+            tienda_id,
+            payload.client_tx_id,
+            "create_debtor",
+            coleccion="debtors",
+            doc_id=actualizado["_id"],
+        )
         return _deudor_out(actualizado)
 
     documento["_id"] = resultado.inserted_id
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "create_debtor",
+        coleccion="debtors",
+        doc_id=resultado.inserted_id,
+    )
     return _deudor_out(documento)
 
 
@@ -232,6 +262,12 @@ async def cargar_deuda(
 ) -> DeudorOut:
     """Agrega productos o un monto extra a la deuda de una persona."""
     oid: ObjectId = object_id_or_400(debtor_id)
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("doc_id"):
+        doc = await get_db().debtors.find_one({"_id": previa["doc_id"]})
+        if doc is not None:
+            return duplicado(_deudor_out(doc, duplicate=True))
+
     items = _items_para_guardar(payload.items)
     monto = (
         _redondear(payload.amount)
@@ -263,6 +299,13 @@ async def cargar_deuda(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Deudor no encontrado",
         )
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "charge_debtor",
+        coleccion="debtors",
+        doc_id=actualizado["_id"],
+    )
     return _deudor_out(actualizado)
 
 
@@ -276,6 +319,11 @@ async def pagar_deuda(
     """Aplica un abono; si cubre la deuda, la cuenta se liquida y se elimina."""
     db = get_db()
     oid: ObjectId = object_id_or_400(debtor_id)
+
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("resultado"):
+        return duplicado(DeudorPagoOut(**previa["resultado"], duplicate=True))
+
     deudor = await db.debtors.find_one({"_id": oid, "tienda_id": tienda_id})
     if deudor is None:
         raise HTTPException(
@@ -334,6 +382,16 @@ async def pagar_deuda(
             await db.debtors.find_one({"_id": oid, "tienda_id": tienda_id}) or {}
         )
 
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "pay_debtor",
+        resultado={
+            "status": estado,
+            "abonado": aplicado,
+            "remaining": nuevo_saldo,
+        },
+    )
     return DeudorPagoOut(
         status=estado,
         abonado=aplicado,

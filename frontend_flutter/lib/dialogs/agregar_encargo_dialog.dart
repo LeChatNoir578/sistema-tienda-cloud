@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/screen_theme.dart';
 import '../models/extra.dart';
 import '../services/api_service.dart';
+import '../services/offline_queue.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
@@ -72,6 +73,23 @@ class _AgregarEncargoDialogState extends State<AgregarEncargoDialog> {
       }
       Navigator.of(context).pop(creado);
     } on ApiException catch (error) {
+      // Sin conexión o servidor dormido: se guarda para subir al reconectar.
+      if (error.statusCode == 408 || error.statusCode == 503) {
+        await OfflineQueue.instance.enqueue('create_order', {
+          'name': _nombre.text.trim(),
+          'description': _descripcion.text.trim(),
+        });
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sin conexión: guardado. Se enviará al reconectar.'),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       if (!mounted) {
         return;
       }

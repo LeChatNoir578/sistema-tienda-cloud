@@ -175,6 +175,7 @@ class EmpleadoOut(BaseModel):
 # ---------------------------------------------------------------------------
 class ProductoCreate(BaseModel):
     nombre: str = Field(min_length=1, max_length=160)
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     codigo_barras: Optional[str] = Field(default=None, max_length=80)
     cantidad: int = Field(default=1, ge=0, le=10_000_000)
     precio_venta: float = Field(default=0.0, ge=0, le=100_000_000)
@@ -223,6 +224,7 @@ class ProductoCreate(BaseModel):
 
 
 class ProductoOut(BaseModel):
+    duplicate: bool = False
     model_config = ConfigDict(populate_by_name=True)
 
     id: str
@@ -247,6 +249,7 @@ class ProductoExpressRequest(BaseModel):
 
     codigo_barras: str = Field(alias="barcode", min_length=1, max_length=80)
     nombre: str = Field(alias="name", min_length=1, max_length=160)
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     especificaciones: str = Field(default="", alias="specifications", max_length=500)
     categoria: Optional[str] = Field(
         default=None, alias="category", max_length=80
@@ -413,11 +416,13 @@ class FacturaItem(BaseModel):
 
 
 class FacturaCreate(BaseModel):
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     items: list[FacturaItem] = Field(min_length=1, max_length=200)
     deductions: list[Deduccion] = Field(default_factory=list, max_length=50)
 
 
 class FacturaOut(BaseModel):
+    duplicate: bool = False
     id: str
     folio: str
     items: list[FacturaItem]
@@ -436,6 +441,7 @@ class VentaCobroRequest(BaseModel):
 
     items: list[FacturaItem] = Field(min_length=1, max_length=200)
     deductions: list[Deduccion] = Field(default_factory=list, max_length=50)
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     monto_recibido: Optional[float] = Field(
         default=None, ge=0, le=100_000_000
     )
@@ -451,6 +457,7 @@ class VentaItemOut(FacturaItem):
 
 
 class VentaOut(BaseModel):
+    duplicate: bool = False
     id: str
     folio: str
     items: list[VentaItemOut]
@@ -545,6 +552,7 @@ class DeudorItem(BaseModel):
 class DeudorCreate(BaseModel):
     """Nueva cuenta de fiado (o suma a una existente con el mismo nombre)."""
 
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     name: str = Field(min_length=1, max_length=120)
     reason: Optional[str] = Field(default=None, max_length=300)
     items: list[DeudorItem] = Field(default_factory=list, max_length=100)
@@ -569,6 +577,7 @@ class DeudorCreate(BaseModel):
 class DeudorCargo(BaseModel):
     """Más productos o monto extra para una cuenta de fiado existente."""
 
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     items: list[DeudorItem] = Field(default_factory=list, max_length=100)
     amount: Optional[float] = Field(default=None, ge=0, le=100_000_000)
     reason: Optional[str] = Field(default=None, max_length=300)
@@ -579,11 +588,13 @@ class DeudorPago(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     amount: float = Field(gt=0, le=100_000_000)
     registrar_en_corte: bool = Field(default=False, alias="registrarEnCorte")
 
 
 class DeudorPagoOut(BaseModel):
+    duplicate: bool = False
     status: Literal["partial", "paid_off"]
     abonado: float
     remaining: float
@@ -593,6 +604,7 @@ class DeudorPagoOut(BaseModel):
 
 
 class DeudorOut(BaseModel):
+    duplicate: bool = False
     id: str
     name: str
     reason: Optional[str] = None
@@ -617,6 +629,7 @@ class DeudorListOut(BaseModel):
 class DepositoCreate(BaseModel):
     """Envase que se deja o se presta y el dinero a regresar."""
 
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     name: str = Field(min_length=1, max_length=120)
     bottles_count: int = Field(default=1, ge=1, le=100_000)
     is_borrowed: bool = False
@@ -632,6 +645,7 @@ class DepositoCreate(BaseModel):
 
 
 class DepositoOut(BaseModel):
+    duplicate: bool = False
     id: str
     name: str
     bottles_count: int
@@ -643,6 +657,7 @@ class DepositoOut(BaseModel):
 class EncargoCreate(BaseModel):
     """Pedido especial que deja una persona."""
 
+    client_tx_id: Optional[str] = Field(default=None, max_length=80)
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1, max_length=1000)
 
@@ -664,7 +679,38 @@ class EncargoCreate(BaseModel):
 
 
 class EncargoOut(BaseModel):
+    duplicate: bool = False
     id: str
     name: str
     description: str
     created_at: Optional[datetime] = None
+
+
+# ---------------------------------------------------------------------------
+# Sincronización offline en lote
+# ---------------------------------------------------------------------------
+class SyncOperation(BaseModel):
+    """Una operación capturada en el teléfono mientras no había conexión."""
+
+    client_tx_id: str = Field(min_length=3, max_length=80)
+    type: str = Field(min_length=3, max_length=60)
+    payload: dict = Field(default_factory=dict)
+
+
+class SyncBatchRequest(BaseModel):
+    operations: list[SyncOperation] = Field(min_length=1, max_length=50)
+
+
+class SyncOperationResult(BaseModel):
+    client_tx_id: str
+    type: str
+    status: Literal["ok", "duplicate", "error"]
+    detail: Optional[str] = None
+    data: Optional[dict] = None
+
+
+class SyncBatchOut(BaseModel):
+    results: list[SyncOperationResult] = Field(default_factory=list)
+    ok: int = 0
+    duplicates: int = 0
+    errors: int = 0

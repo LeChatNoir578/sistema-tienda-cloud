@@ -9,6 +9,7 @@ import '../config/screen_theme.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
 import '../services/category_service.dart';
+import '../services/offline_queue.dart';
 import '../theme/app_theme.dart';
 import '../utils/barcode.dart';
 import '../utils/categorias.dart';
@@ -375,6 +376,31 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
         });
       }
     } on ApiException catch (error) {
+      // Sin conexión: se guarda la operación y se sigue escaneando.
+      if (error.statusCode == 408 || error.statusCode == 503) {
+        await OfflineQueue.instance.enqueue('create_product_express', {
+          'barcode': codigo,
+          'name': nombre,
+          if (_especificaciones.text.trim().isNotEmpty)
+            'specifications': _especificaciones.text.trim(),
+          'category': _categoria,
+        });
+        if (!mounted) {
+          return;
+        }
+        _inventarioCambiado = true;
+        _nombre.clear();
+        _especificaciones.clear();
+        setState(() {
+          _codigoNuevo = null;
+          _sesion += 1;
+          _categoria = kCategoriaGeneral;
+          _categoriaTocada = false;
+        });
+        _mostrarBanner('Sin conexión: guardado para subir al reconectar');
+        await _iniciarCamara();
+        return;
+      }
       if (!mounted) {
         return;
       }

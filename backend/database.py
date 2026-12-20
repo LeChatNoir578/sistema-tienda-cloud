@@ -164,6 +164,27 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_backups_tienda_fecha",
     )
 
+    # Idempotencia offline: un client_tx_id por tienda (único).
+    await db.sync_tx.create_index(
+        [("tienda_id", ASCENDING), ("client_tx_id", ASCENDING)],
+        unique=True,
+        name="ux_sync_tx_tienda_client",
+    )
+    # Índices sparse donde también se guarda client_tx_id en el documento.
+    for coleccion in (
+        "productos",
+        "ventas_cuentas",
+        "facturas",
+        "debtors",
+        "deposits",
+        "orders",
+    ):
+        await db[coleccion].create_index(
+            "client_tx_id",
+            name=f"ix_{coleccion}_client_tx_id",
+            sparse=True,
+        )
+
     await db.facturas.create_index(
         [("tienda_id", ASCENDING), ("folio", ASCENDING)],
         unique=True,

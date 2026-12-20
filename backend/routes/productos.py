@@ -13,6 +13,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from ..database import get_db
+from ..idempotencia import duplicado, recordar, respuesta_previa
 from ..dependencies import (
     get_current_tienda,
     get_current_user,
@@ -284,12 +285,29 @@ async def alta_express(
     productos = get_db().productos
     ahora = _now()
 
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("doc_id"):
+        doc = await productos.find_one({"_id": previa["doc_id"]})
+        if doc is not None:
+            return duplicado(
+                ProductoExpressOut(
+                    **doc_to_api(doc), action="incremented", duplicate=True
+                )
+            )
+
     existente = await _buscar_por_codigo(payload.codigo_barras, tienda_id)
     if existente is not None:
         actualizado = await _incrementar_existente(
             productos, existente, tienda_id, ahora, payload.nombre
         )
         if actualizado is not None:
+            await recordar(
+                tienda_id,
+                payload.client_tx_id,
+                "create_product_express",
+                coleccion="productos",
+                doc_id=actualizado["_id"],
+            )
             return ProductoExpressOut(
                 **doc_to_api(actualizado), action="incremented"
             )
@@ -308,6 +326,7 @@ async def alta_express(
         "busqueda": _texto_busqueda(
             payload.nombre, payload.codigo_barras, categoria, especificaciones
         ),
+        "client_tx_id": payload.client_tx_id,
         "actualizado_en": ahora,
     }
 
@@ -340,6 +359,13 @@ async def alta_express(
         tipo="entrada",
         cantidad=1,
         tienda_id=tienda_id,
+    )
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "create_product_express",
+        coleccion="productos",
+        doc_id=resultado.inserted_id,
     )
     return ProductoExpressOut(**doc_to_api(documento), action="created")
 
@@ -396,6 +422,12 @@ async def crear_producto(
     tienda_id: str = Depends(get_current_tienda),
 ) -> ProductoOut:
     """Crea un producto y registra la entrada inicial de inventario."""
+    previa = await respuesta_previa(tienda_id, payload.client_tx_id)
+    if previa and previa.get("doc_id"):
+        doc = await get_db().productos.find_one({"_id": previa["doc_id"]})
+        if doc is not None:
+            return duplicado(ProductoOut(**doc_to_api(doc), duplicate=True))
+
     ahora = _now()
     precio = round(float(payload.precio_venta), 2)
     documento = {
@@ -408,6 +440,7 @@ async def crear_producto(
         "especificaciones": payload.especificaciones,
         "needs_completion": (precio <= 0) and not payload.is_free_item,
         "is_free_item": payload.is_free_item,
+        "client_tx_id": payload.client_tx_id,
         "busqueda": _texto_busqueda(
             payload.nombre,
             payload.codigo_barras,
@@ -435,6 +468,13 @@ async def crear_producto(
             tienda_id=tienda_id,
         )
 
+    await recordar(
+        tienda_id,
+        payload.client_tx_id,
+        "create_product",
+        coleccion="productos",
+        doc_id=resultado.inserted_id,
+    )
     return ProductoOut(**doc_to_api(documento))
 
 

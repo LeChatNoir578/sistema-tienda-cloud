@@ -65,6 +65,7 @@ async def registrar_cobro(
     entry_method: str = "scanner",
     created_by: str = "",
     created_by_role: str = "",
+    client_tx_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Descuenta stock y guarda la cuenta completa en ``ventas_cuentas``.
 
@@ -164,6 +165,7 @@ async def registrar_cobro(
             "entry_method": entry_method,
             "created_by": created_by,
             "created_by_role": created_by_role,
+            "client_tx_id": client_tx_id,
         }
         resultado = await db.ventas_cuentas.insert_one(documento)
         documento["_id"] = resultado.inserted_id

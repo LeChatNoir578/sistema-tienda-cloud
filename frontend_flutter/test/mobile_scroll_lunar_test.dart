@@ -39,9 +39,15 @@ Future<void> _pump(WidgetTester tester, Widget child) async {
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
   testWidgets(
     'Mobile dashboard scrolls to search + scan without overflow errors',
     (tester) async {
+      await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+      addTearDown(ApiConfig.clearSession);
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
