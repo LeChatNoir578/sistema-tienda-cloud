@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
@@ -205,7 +206,9 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
     }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(mensaje)));
+      ..showSnackBar(
+        SnackBar(content: Text(AppSettings.traducirLibre(mensaje))),
+      );
   }
 
   @override

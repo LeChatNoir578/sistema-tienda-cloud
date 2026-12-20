@@ -244,7 +244,9 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
     }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(mensaje)));
+      ..showSnackBar(
+        SnackBar(content: Text(AppSettings.traducirLibre(mensaje))),
+      );
   }
 
   Future<void> _abrirAgregar({Deudor? deudor}) async {

@@ -2,6 +2,7 @@ import 'dart:async';
 import '../theme/app_colors.dart';
 
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -983,9 +984,11 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  _aviso ??
-                      'Apunta la cámara al código de barras. Puedes escanear '
-                          'varios productos seguidos.',
+                  AppSettings.traducirLibre(
+                    _aviso ??
+                        'Apunta la cámara al código de barras. Puedes '
+                            'escanear varios productos seguidos.',
+                  ),
                   style: TextStyle(
                     fontSize: 11.8,
                     height: 1.35,

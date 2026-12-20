@@ -118,7 +118,9 @@ class _FoodScreenState extends State<FoodScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(mensaje)));
+      ..showSnackBar(
+        SnackBar(content: Text(AppSettings.traducirLibre(mensaje))),
+      );
   }
 
   Future<void> _cargar() async {

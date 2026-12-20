@@ -30,6 +30,26 @@ class AppSettings {
   /// Traduce una clave al idioma actual.
   static String t(String key) => AppStrings.of(key, language);
 
+  /// Traduce un mensaje libre (alertas) por texto exacto o prefijo.
+  ///
+  /// Si no hay traducción devuelve el texto original (español).
+  static String traducirLibre(String texto) {
+    if (language == 'es' || texto.trim().isEmpty) {
+      return texto;
+    }
+    final exacto = AppStrings.alertas[texto];
+    if (exacto != null) {
+      return exacto[language] ?? texto;
+    }
+    for (final entrada in AppStrings.alertaPrefijos.entries) {
+      if (texto.startsWith(entrada.key)) {
+        final traducido = entrada.value[language] ?? entrada.key;
+        return traducido + texto.substring(entrada.key.length);
+      }
+    }
+    return texto;
+  }
+
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();

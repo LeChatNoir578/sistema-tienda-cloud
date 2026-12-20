@@ -637,9 +637,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(message),
+          content: Text(AppSettings.traducirLibre(message)),
           action: actionLabel != null && onAction != null
-              ? SnackBarAction(label: actionLabel, onPressed: onAction)
+              ? SnackBarAction(
+                  label: AppSettings.traducirLibre(actionLabel),
+                  onPressed: onAction,
+                )
               : null,
         ),
       );
@@ -1148,7 +1151,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Sin internet · Guardado en este cel ($pendientes)',
+                    AppSettings.t(
+                      'sin_internet_guardado',
+                    ).replaceAll('{n}', '$pendientes'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -1171,7 +1176,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               return;
                             }
                             if (restantes == 0) {
-                              _snack('Todo quedó guardado en la nube');
+                              _snack(AppSettings.t('todo_guardado_nube'));
                             } else {
                               _snack(
                                 'Aún no hay internet. '
@@ -1179,7 +1184,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               );
                             }
                           },
-                    child: Text(sincronizando ? 'Subiendo...' : 'Subir ahora'),
+                    child: Text(
+                      sincronizando ? '...' : AppSettings.t('subir_ahora'),
+                    ),
                   ),
                 ),
               ],

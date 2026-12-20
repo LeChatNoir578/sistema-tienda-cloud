@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import '../theme/app_colors.dart';
 
 import '../config/api_config.dart';
@@ -176,7 +177,9 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(mensaje)));
+      ..showSnackBar(
+        SnackBar(content: Text(AppSettings.traducirLibre(mensaje))),
+      );
   }
 
   @override

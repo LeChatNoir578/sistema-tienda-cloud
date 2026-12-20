@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 
 import '../config/screen_theme.dart';
@@ -78,7 +79,9 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(mensaje)));
+      ..showSnackBar(
+        SnackBar(content: Text(AppSettings.traducirLibre(mensaje))),
+      );
   }
 
   Future<void> _agregar() async {

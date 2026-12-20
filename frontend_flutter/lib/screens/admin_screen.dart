@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 
 import '../config/api_config.dart';
@@ -167,7 +168,9 @@ class _AdminScreenState extends State<AdminScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(mensaje)));
+      ..showSnackBar(
+        SnackBar(content: Text(AppSettings.traducirLibre(mensaje))),
+      );
   }
 
   Future<void> _cambiarEstado(AdminStore tienda, String nuevo) async {

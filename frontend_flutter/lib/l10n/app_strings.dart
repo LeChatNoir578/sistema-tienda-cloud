@@ -145,6 +145,9 @@ class AppStrings {
       'ultimo_respaldo': 'Último respaldo guardado: {fecha}',
       'sin_respaldos': 'Sin respaldos guardados en la nube.',
       'de': 'de',
+      'sin_internet_guardado': 'Sin internet · Guardado en este cel ({n})',
+      'subir_ahora': 'Subir ahora',
+      'todo_guardado_nube': 'Todo quedó guardado en la nube',
     },
     'en': <String, String>{
       'app_nombre': 'Store System',
@@ -264,6 +267,9 @@ class AppStrings {
       'ultimo_respaldo': 'Last saved backup: {fecha}',
       'sin_respaldos': 'No backups saved in the cloud.',
       'de': 'of',
+      'sin_internet_guardado': 'No internet · Saved on this phone ({n})',
+      'subir_ahora': 'Upload now',
+      'todo_guardado_nube': 'Everything is saved in the cloud',
     },
     'ur': <String, String>{
       'app_nombre': 'سسٹم دکان',
@@ -383,6 +389,137 @@ class AppStrings {
       'ultimo_respaldo': 'آخری محفوظ بیک اپ: {fecha}',
       'sin_respaldos': 'کلاؤڈ میں کوئی بیک اپ محفوظ نہیں۔',
       'de': 'میں سے',
+      'sin_internet_guardado': 'انٹرنیٹ نہیں · اس فون میں محفوظ ({n})',
+      'subir_ahora': 'ابھی اپ لوڈ کریں',
+      'todo_guardado_nube': 'سب کچھ کلاؤڈ میں محفوظ ہو گیا',
     },
   };
+
+  /// Mensajes de alerta (SnackBar / cajas de error) por texto en español.
+  static const Map<String, Map<String, String>>
+  alertas = <String, Map<String, String>>{
+    'Tu sesión expiró. Inicia sesión de nuevo.': <String, String>{
+      'en': 'Your session expired. Please log in again.',
+      'ur': 'آپ کا سیشن ختم ہو گیا۔ دوبارہ لاگ اِن کریں۔',
+    },
+    'Usuario o contraseña incorrectos': <String, String>{
+      'en': 'Wrong username or password',
+      'ur': 'صارف نام یا پاس ورڈ غلط ہے',
+    },
+    'Sin internet. Revisa tu conexión e intenta de nuevo.': <String, String>{
+      'en': 'No internet. Check your connection and try again.',
+      'ur': 'انٹرنیٹ نہیں۔ کنکشن چیک کریں اور دوبارہ کوشش کریں۔',
+    },
+    'El internet está lento. Lo intentamos de nuevo.': <String, String>{
+      'en': 'The internet is slow. Trying again.',
+      'ur': 'انٹرنیٹ سست ہے۔ دوبارہ کوشش کرتے ہیں۔',
+    },
+    'No se pudo iniciar sesión. Intenta de nuevo en unos segundos.':
+        <String, String>{
+          'en': 'Could not log in. Try again in a few seconds.',
+          'ur': 'لاگ اِن نہیں ہو سکا۔ کچھ سیکنڈ بعد دوبارہ کوشش کریں۔',
+        },
+    'Escribe el nombre del producto.': <String, String>{
+      'en': 'Enter the product name.',
+      'ur': 'پروڈکٹ کا نام لکھیں۔',
+    },
+    'El precio debe ser un número mayor o igual a 0.': <String, String>{
+      'en': 'Price must be a number greater than or equal to 0.',
+      'ur': 'قیمت 0 یا اس سے بڑی تعداد ہونی چاہیے۔',
+    },
+    'La cantidad debe ser un entero mayor o igual a 0.': <String, String>{
+      'en': 'Quantity must be a whole number greater than or equal to 0.',
+      'ur': 'تعداد 0 یا اس سے بڑی پوری تعداد ہونی چاہیے۔',
+    },
+    'La cantidad a quitar debe ser mayor que 0.': <String, String>{
+      'en': 'The quantity to remove must be greater than 0.',
+      'ur': 'ہٹانے کی تعداد 0 سے زیادہ ہونی چاہیے۔',
+    },
+    'El efectivo recibido no cubre el total de la cuenta.': <String, String>{
+      'en': 'The cash received does not cover the total.',
+      'ur': 'موصول نقدی کل رقم کے لیے کافی نہیں۔',
+    },
+    'No se pudo cobrar. Revisa tu conexión e intenta de nuevo.':
+        <String, String>{
+          'en': 'Could not charge. Check your connection and try again.',
+          'ur': 'وصولی نہیں ہو سکی۔ کنکشن چیک کریں اور دوبارہ کوشش کریں۔',
+        },
+    'No se pudo cargar el inventario.': <String, String>{
+      'en': 'Could not load the inventory.',
+      'ur': 'اسٹاک لوڈ نہیں ہو سکا۔',
+    },
+    'No se pudo buscar en el inventario.': <String, String>{
+      'en': 'Could not search the inventory.',
+      'ur': 'اسٹاک میں تلاش نہیں ہو سکی۔',
+    },
+    'No se pudo ajustar el stock.': <String, String>{
+      'en': 'Could not adjust the stock.',
+      'ur': 'اسٹاک ایڈجسٹ نہیں ہو سکا۔',
+    },
+    'No se pudo cambiar la categoría.': <String, String>{
+      'en': 'Could not change the category.',
+      'ur': 'زمرہ تبدیل نہیں ہو سکا۔',
+    },
+    'No se pudo cargar el corte.': <String, String>{
+      'en': 'Could not load the report.',
+      'ur': 'رپورٹ لوڈ نہیں ہو سکی۔',
+    },
+    'No se pudo cargar el menú. Revisa tu internet.': <String, String>{
+      'en': 'Could not load the menu. Check your internet.',
+      'ur': 'مینو لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کریں۔',
+    },
+    'No se pudo cargar la lista de empleados.': <String, String>{
+      'en': 'Could not load the employee list.',
+      'ur': 'ملازمین کی فہرست لوڈ نہیں ہو سکی۔',
+    },
+    'No se pudieron cargar los errores.': <String, String>{
+      'en': 'Could not load the errors.',
+      'ur': 'خرابیاں لوڈ نہیں ہو سکیں۔',
+    },
+    'No se pudo abrir WhatsApp en este dispositivo.': <String, String>{
+      'en': 'Could not open WhatsApp on this device.',
+      'ur': 'اس ڈیوائس پر واٹس ایپ نہیں کھل سکی۔',
+    },
+    'Indica cuánto debe (mayor a 0).': <String, String>{
+      'en': 'Enter how much is owed (greater than 0).',
+      'ur': 'بتائیں کتنا واجب ہے (0 سے زیادہ)۔',
+    },
+    'Escribe la mesa o el nombre.': <String, String>{
+      'en': 'Enter the table or name.',
+      'ur': 'میز یا نام لکھیں۔',
+    },
+    'Cuenta nueva. Escanea el primer producto.': <String, String>{
+      'en': 'New tab. Scan the first product.',
+      'ur': 'نیا کھاتہ۔ پہلی پروڈکٹ اسکین کریں۔',
+    },
+    'No se pudo cambiar el plan.': <String, String>{
+      'en': 'Could not change the plan.',
+      'ur': 'پلان تبدیل نہیں ہو سکا۔',
+    },
+    'No se pudo cambiar el modo.': <String, String>{
+      'en': 'Could not change the mode.',
+      'ur': 'موڈ تبدیل نہیں ہو سکا۔',
+    },
+    'No se pudo cargar la actividad.': <String, String>{
+      'en': 'Could not load the activity.',
+      'ur': 'سرگرمی لوڈ نہیں ہو سکی۔',
+    },
+    'Lo recibido no cubre el total.': <String, String>{
+      'en': 'The amount received does not cover the total.',
+      'ur': 'موصول رقم کل کے لیے کافی نہیں۔',
+    },
+    'Guardado sin conexión.': <String, String>{
+      'en': 'Saved offline.',
+      'ur': 'آف لائن محفوظ ہو گیا۔',
+    },
+  };
+
+  /// Prefijos dinámicos: "Movido a Coca-Cola", "Código 123 no registrado".
+  static const Map<String, Map<String, String>> alertaPrefijos =
+      <String, Map<String, String>>{
+        'Movido a ': <String, String>{'en': 'Moved to ', 'ur': 'منتقل ہوا: '},
+        'Código ': <String, String>{'en': 'Code ', 'ur': 'کوڈ '},
+        'Buscando ': <String, String>{'en': 'Searching ', 'ur': 'تلاش: '},
+        'No hay ': <String, String>{'en': 'There are no ', 'ur': 'کوئی نہیں: '},
+      };
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import '../theme/app_colors.dart';
 
 import '../theme/app_theme.dart';
@@ -28,7 +29,7 @@ class GlassErrorBox extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              message,
+              AppSettings.traducirLibre(message),
               style: const TextStyle(
                 color: AppColors.cautiousBlue,
                 fontSize: 12.5,

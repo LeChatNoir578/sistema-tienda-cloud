@@ -2254,4 +2254,37 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Productos'), findsWidgets);
   });
+
+  test('Las alertas se traducen por texto y por prefijo', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(() => AppSettings.configure(language: 'es'));
+
+    await AppSettings.configure(language: 'en');
+    expect(
+      AppSettings.traducirLibre('Tu sesión expiró. Inicia sesión de nuevo.'),
+      'Your session expired. Please log in again.',
+    );
+    expect(
+      AppSettings.traducirLibre('Movido a Coca-Cola'),
+      'Moved to Coca-Cola',
+    );
+    // Sin traducción conocida se conserva el original.
+    expect(
+      AppSettings.traducirLibre('Mensaje no traducido'),
+      'Mensaje no traducido',
+    );
+
+    await AppSettings.configure(language: 'ur');
+    expect(
+      AppSettings.traducirLibre(
+        'Sin internet. Revisa tu conexión e intenta de nuevo.',
+      ),
+      'انٹرنیٹ نہیں۔ کنکشن چیک کریں اور دوبارہ کوشش کریں۔',
+    );
+    await AppSettings.configure(language: 'es');
+    expect(
+      AppSettings.traducirLibre('Movido a Coca-Cola'),
+      'Movido a Coca-Cola',
+    );
+  });
 }
