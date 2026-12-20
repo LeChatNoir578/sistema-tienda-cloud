@@ -727,9 +727,34 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                     ? _buildContenido()
                     : _buildExito(_factura!),
               ),
+              if (_factura == null) ...[
+                const SizedBox(height: 8),
+                _buildBarraCobro(),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// Botón principal fijo abajo con el monto en grande.
+  Widget _buildBarraCobro() {
+    return GlassContainer(
+      padding: const EdgeInsets.all(8),
+      borderRadius: 18,
+      blur: 0,
+      showShadow: false,
+      child: GlassButton(
+        label: _cuenta.vacia
+            ? 'COBRAR'
+            : 'COBRAR ${formatMoney(_cuenta.total)}',
+        icon: Icons.payments_rounded,
+        primary: true,
+        fontSize: 18,
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        loading: _cobrando,
+        onPressed: _cuenta.vacia || _cobrando || !_montoValido ? null : _cobrar,
       ),
     );
   }
@@ -1141,16 +1166,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             const SizedBox(height: 10),
             GlassErrorBox(message: _error!),
           ],
-          const SizedBox(height: 12),
-          GlassButton(
-            label: 'Confirmar / Cobrar Venta',
-            icon: Icons.payments_rounded,
-            primary: true,
-            loading: _cobrando,
-            onPressed: _cuenta.vacia || _cobrando || !_montoValido
-                ? null
-                : _cobrar,
-          ),
         ],
       ),
     );
@@ -1163,7 +1178,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
       mainAxisSize: MainAxisSize.min,
       children: [
         GlassButton(
-          label: '+ Producto Libre / Granel',
+          label: '+ Monto rápido / Granel',
           icon: Icons.shopping_bag_outlined,
           primary: true,
           fontSize: 16,

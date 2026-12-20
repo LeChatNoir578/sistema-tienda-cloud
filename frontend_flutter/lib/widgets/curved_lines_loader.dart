@@ -101,23 +101,9 @@ class _CurvedLinesPainter extends CustomPainter {
     final h = size.height;
     final path = Path()..moveTo(w * 0.76, h * 0.12);
     // Giro superior hacia la izquierda.
-    path.cubicTo(
-      w * 0.30,
-      h * 0.02,
-      w * 0.22,
-      h * 0.48,
-      w * 0.50,
-      h * 0.50,
-    );
+    path.cubicTo(w * 0.30, h * 0.02, w * 0.22, h * 0.48, w * 0.50, h * 0.50);
     // Giro inferior hacia la derecha.
-    path.cubicTo(
-      w * 0.78,
-      h * 0.52,
-      w * 0.70,
-      h * 0.98,
-      w * 0.24,
-      h * 0.88,
-    );
+    path.cubicTo(w * 0.78, h * 0.52, w * 0.70, h * 0.98, w * 0.24, h * 0.88);
     return path;
   }
 

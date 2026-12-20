@@ -54,8 +54,7 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
   bool _saliendo = false;
 
   bool get _puedeEntrarOffline =>
-      ApiConfig.isAuthenticated ||
-      OfflineQueue.instance.pendientes.value > 0;
+      ApiConfig.isAuthenticated || OfflineQueue.instance.pendientes.value > 0;
 
   @override
   void initState() {
@@ -291,9 +290,7 @@ class _BotonSplash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = filled
-        ? const Color(0xFFB08D57)
-        : const Color(0xFF1C1C1E);
+    final color = filled ? const Color(0xFFB08D57) : const Color(0xFF1C1C1E);
     final textColor = filled
         ? const Color(0xFF0D0D0D)
         : const Color(0xFFB08D57);

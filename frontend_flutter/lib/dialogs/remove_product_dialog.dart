@@ -436,7 +436,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: GlassButton(
-                                        label: 'Sí, eliminar',
+                                        label: 'Sí, borrar',
                                         icon: Icons.delete_forever_rounded,
                                         tint: AppTheme.danger,
                                         loading: _ocupado,

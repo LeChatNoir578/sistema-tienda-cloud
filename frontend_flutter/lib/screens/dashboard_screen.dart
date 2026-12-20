@@ -13,6 +13,7 @@ import '../dialogs/checkout_dialog.dart';
 import '../dialogs/create_category_dialog.dart';
 import '../dialogs/edit_product_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
+import '../dialogs/onboarding_dialog.dart';
 import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
 import '../models/cuenta.dart';
@@ -53,6 +54,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   late final ApiService _api;
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   final Set<String> _ajustando = <String>{};
   final Cuenta _cuenta = Cuenta();
 
@@ -92,6 +94,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     _cargarTema();
     _cargar();
+    // Guía de 3 tarjetas solo la primera vez.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        OnboardingDialog.mostrarSiEsPrimeraVez(context);
+      }
+    });
   }
 
   Future<void> _cargarTema() async {
@@ -109,6 +117,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _debounce?.cancel();
     _syncTimer?.cancel();
     _searchController.dispose();
+    _searchFocus.dispose();
     _inventoryScroll.dispose();
     _api.dispose();
     super.dispose();
@@ -191,7 +200,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return;
       }
       final habiaProductos = _productos.isNotEmpty;
-      final mensaje = 'No se pudo cargar el inventario. Revisa la API.';
+      final mensaje = 'No se pudo cargar la lista. Revisa tu internet.';
       setState(() {
         _error = mensaje;
         _cargando = false;
@@ -713,218 +722,160 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return GlassContainer(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       borderRadius: 20,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // La barra completa (marca + cortes + cuenta + respaldo + salir)
-          // necesita ~900 px; debajo se apila en dos filas.
-          final compact = constraints.maxWidth < 900;
-
-          final brand = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const GlassIcon(
-                icon: Icons.nightlight_round, // luna creciente
-                size: 46,
-                iconSize: 22,
-                color: AppTheme.sand, // arena lunar #D8BCA8
-              ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _tienda,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                        color: AppTheme.ivory,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Quién está en turno: "Dueño" o "Cajero: Ana".
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.sand.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: AppTheme.sand.withValues(alpha: 0.40),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.badge_outlined,
-                                  size: 10,
-                                  color: AppTheme.sand,
-                                ),
-                                const SizedBox(width: 3),
-                                Flexible(
-                                  child: Text(
-                                    ApiConfig.isOwner
-                                        ? 'Dueño'
-                                        : 'Cajero: ${ApiConfig.employeeName}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppTheme.sand,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-
-          final cuentaChip = Tooltip(
-            message: 'Abrir cuenta de cobro',
-            child: _buildCuentaChip(compact: compact),
-          );
-
-          final logout = GlassIconButton(
-            icon: Icons.logout_rounded,
-            tooltip: 'Cerrar sesión',
-            onPressed: _saliendo ? null : _cerrarSesion,
-          );
-
-          // Un solo botón de administración agrupa Respaldo y Empleados
-          // (menos ancho en móvil, sin BackdropFilter).
-          final adminMenu = ApiConfig.isOwner
-              ? PopupMenuButton<String>(
-                  tooltip: 'Administración',
-                  padding: EdgeInsets.zero,
-                  color: const Color(0xF21C3D42),
-                  elevation: 8,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: AppTheme.glassBorder),
-                  ),
-                  onSelected: (valor) {
-                    if (valor == 'empleados') {
-                      _abrirEmpleados();
-                    } else if (valor == 'respaldo') {
-                      _abrirRespaldo();
-                    }
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem<String>(
-                      value: 'empleados',
-                      height: 44,
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.badge_outlined,
-                            size: 18,
-                            color: AppTheme.sand,
-                          ),
-                          SizedBox(width: 8),
-                          Text('Empleados', style: TextStyle(fontSize: 14)),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'respaldo',
-                      height: 44,
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.backup_outlined,
-                            size: 18,
-                            color: AppTheme.sand,
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Respaldo de Datos',
-                            style: TextStyle(fontSize: 14),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  child: GlassIcon(
-                    icon: Icons.settings_outlined,
-                    size: 44,
-                    iconSize: 22,
-                    color: AppTheme.sand,
-                  ),
-                )
-              : null;
-
-          // Botón grande de acceso a la segunda pantalla de cortes.
-          // El cajero no puede ver cortes ni totales (solo el dueño).
-          final reportes = ApiConfig.isOwner
-              ? SizedBox(
-                  height: 56,
-                  child: GlassButton(
-                    label: 'Ver Ganancias / Cortes',
-                    icon: Icons.bar_chart_rounded,
-                    primary: true,
-                    expanded: false,
-                    onPressed: _saliendo ? null : _abrirReportes,
-                  ),
-                )
-              : const SizedBox.shrink();
-
-          if (compact) {
-            return Column(
+      blur: 0,
+      child: Row(
+        children: [
+          Expanded(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    Expanded(child: brand),
-                    const SizedBox(width: 8),
-                    cuentaChip,
-                    if (adminMenu != null) ...[
-                      const SizedBox(width: 8),
-                      adminMenu,
-                    ],
-                    const SizedBox(width: 8),
-                    logout,
-                  ],
+                const GlassIcon(
+                  icon: Icons.nightlight_round, // luna creciente
+                  size: 46,
+                  iconSize: 22,
+                  color: AppTheme.sand,
                 ),
-                const SizedBox(height: 10),
-                SizedBox(width: double.infinity, child: reportes),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _tienda,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                          color: AppTheme.ivory,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Quién está en turno: "Dueño" o "Cajero: Ana".
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.sand.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: AppTheme.sand.withValues(alpha: 0.40),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.badge_outlined,
+                                    size: 10,
+                                    color: AppTheme.sand,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Flexible(
+                                    child: Text(
+                                      ApiConfig.isOwner
+                                          ? 'Dueño'
+                                          : 'Cajero: ${ApiConfig.employeeName}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.sand,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ],
-            );
-          }
-
-          return Row(
-            children: [
-              Expanded(child: brand),
-              const SizedBox(width: 16),
-              reportes,
-              const SizedBox(width: 10),
-              cuentaChip,
-              if (adminMenu != null) ...[const SizedBox(width: 10), adminMenu],
-              const SizedBox(width: 10),
-              logout,
-            ],
-          );
-        },
+            ),
+          ),
+          const SizedBox(width: 10),
+          Tooltip(message: 'Abrir cuenta de cobro', child: _buildCuentaChip()),
+          const SizedBox(width: 8),
+          _buildAjustesMenu(),
+        ],
       ),
     );
+  }
+
+  /// Menú único de ajustes: cortes, empleados, respaldo, guía y salir.
+  Widget _buildAjustesMenu() {
+    PopupMenuItem<String> item(String valor, IconData icono, String texto) {
+      return PopupMenuItem<String>(
+        value: valor,
+        height: 46,
+        child: Row(
+          children: [
+            Icon(icono, size: 19, color: AppTheme.sand),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(texto, style: const TextStyle(fontSize: 14.5)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return PopupMenuButton<String>(
+      tooltip: 'Ajustes',
+      color: const Color(0xF21C3D42),
+      elevation: 8,
+      padding: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppTheme.glassBorder),
+      ),
+      onSelected: (valor) async {
+        switch (valor) {
+          case 'cortes':
+            await _abrirReportes();
+          case 'empleados':
+            await _abrirEmpleados();
+          case 'respaldo':
+            await _abrirRespaldo();
+          case 'guia':
+            await _abrirGuiaRapida();
+          case 'salir':
+            await _cerrarSesion();
+        }
+      },
+      itemBuilder: (context) => [
+        if (ApiConfig.isOwner) ...[
+          item('cortes', Icons.bar_chart_rounded, 'Ganancias / Cortes'),
+          item('empleados', Icons.badge_outlined, 'Empleados'),
+          item('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
+        ],
+        item('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
+        item('salir', Icons.logout_rounded, 'Cerrar sesión'),
+      ],
+      child: const GlassIcon(
+        icon: Icons.settings_outlined,
+        size: 46,
+        iconSize: 23,
+        color: AppTheme.sand,
+      ),
+    );
+  }
+
+  /// Repite la guía de 3 tarjetas cuando se pida desde Ajustes.
+  Future<void> _abrirGuiaRapida() async {
+    await OnboardingDialog.show(context);
   }
 
   Widget _buildCuentaChip({bool compact = false}) {
@@ -991,186 +942,156 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildActionPanel({bool horizontal = false, bool dense = false}) {
-    final altaRapida = _ActionTile(
-      icon: Icons.bolt_rounded,
-      title: 'Alta Rápida (Escáner)',
-      subtitle: 'Código + nombre, sin precio',
-      accent: AppTheme.emeraldGlow,
-      onTap: _abrirAltaRapida,
-      vertical: horizontal,
-      dense: dense,
-    );
-    final agregar = _ActionTile(
-      icon: Icons.add_rounded,
-      title: 'Agregar producto',
-      subtitle: 'Entrada de inventario',
-      accent: AppTheme.mint,
-      onTap: _abrirAgregar,
-      vertical: horizontal,
-      dense: dense,
-    );
-    // Borrar productos es exclusivo del dueño; el cajero conserva editar.
-    final quitar = ApiConfig.isOwner
-        ? _ActionTile(
-            icon: Icons.remove_rounded,
-            title: 'Quitar producto',
-            subtitle: 'Ajustar stock o eliminar',
-            accent: AppTheme.amber,
-            onTap: _abrirQuitar,
-            vertical: horizontal,
-            dense: dense,
-          )
-        : null;
-    final cobrar = _ActionTile(
-      icon: Icons.payments_rounded,
-      title: 'Cobrar',
-      subtitle: _cuenta.vacia
-          ? 'Cuenta y escáner continuo'
-          : '${_cuenta.renglones} art. · ${formatMoney(_cuenta.total)}',
-      accent: AppTheme.emeraldGlow,
-      onTap: _abrirCobrar,
-      vertical: horizontal,
-      dense: dense,
-    );
-    final fiado = _ActionTile(
-      icon: Icons.account_balance_wallet_outlined,
-      title: 'Fiado / Deudores',
-      subtitle: 'Quién debe y sus abonos',
-      accent: AppTheme.sand,
-      onTap: _abrirDeudores,
-      vertical: horizontal,
-      dense: dense,
-    );
-
+    // Regla de 3 toques: sólo las 3 acciones del día a día.
     return GlassContainer(
-      padding: EdgeInsets.all(dense ? 10 : 16),
+      padding: EdgeInsets.all(dense ? 10 : 14),
       borderRadius: 20,
+      blur: 0,
       child: Column(
         mainAxisSize: horizontal ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!horizontal && !dense) ...[
-            Row(
-              children: [
-                const GlassIcon(
-                  icon: Icons.touch_app_outlined,
-                  size: 38,
-                  iconSize: 18,
-                  color: AppTheme.emeraldGlow,
+          _BotonGigante(
+            icon: Icons.payments_rounded,
+            label: 'COBRAR',
+            detalle: _cuenta.vacia
+                ? 'Cobra y suma productos'
+                : '${_cuenta.renglones} art. · ${formatMoney(_cuenta.total)}',
+            primary: true,
+            onTap: _abrirCobrar,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _BotonGigante(
+                  icon: Icons.menu_book_rounded,
+                  label: 'FIADO / LIBRETA',
+                  detalle: 'Deudores · envases',
+                  onTap: _abrirDeudores,
                 ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Acciones rápidas',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ivory,
-                        ),
-                      ),
-                      SizedBox(height: 1),
-                      Text(
-                        'Todo se guarda en Atlas',
-                        style: TextStyle(fontSize: 11, color: AppTheme.mint),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-          ],
-          if (horizontal)
-            Column(
-              children: [
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: altaRapida),
-                      const SizedBox(width: 10),
-                      Expanded(child: agregar),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (quitar != null) ...[
-                        Expanded(child: quitar),
-                        const SizedBox(width: 10),
-                      ],
-                      Expanded(child: cobrar),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                fiado,
-              ],
-            )
-          else ...[
-            altaRapida,
-            const SizedBox(height: 12),
-            agregar,
-            const SizedBox(height: 12),
-            if (quitar != null) ...[quitar, const SizedBox(height: 12)],
-            cobrar,
-            const SizedBox(height: 12),
-            fiado,
-            if (!dense) ...[
-              const Spacer(),
-              const SizedBox(height: 14),
-              GlassContainer(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                borderRadius: 14,
-                showShadow: false,
-                child: Row(
-                  children: [
-                    GlassIcon(
-                      icon: Icons.analytics_outlined,
-                      size: 36,
-                      iconSize: 17,
-                      color: AppTheme.stockColor(_totalUnidades > 0 ? 1 : 0),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$_totalUnidades unidades',
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.ivory,
-                            ),
-                          ),
-                          Text(
-                            'en ${_productos.length} productos',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.mint,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _BotonGigante(
+                  icon: Icons.inventory_2_rounded,
+                  label: 'PRODUCTOS',
+                  detalle: 'Buscar · alta · stock',
+                  onTap: _abrirProductosMenu,
                 ),
               ),
             ],
+          ),
+          if (!horizontal && !dense) ...[
+            const Spacer(),
+            const SizedBox(height: 14),
+            GlassContainer(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              borderRadius: 14,
+              blur: 0,
+              showShadow: false,
+              child: Row(
+                children: [
+                  GlassIcon(
+                    icon: Icons.analytics_outlined,
+                    size: 36,
+                    iconSize: 17,
+                    color: AppTheme.stockColor(_totalUnidades > 0 ? 1 : 0),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$_totalUnidades unidades',
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ivory,
+                          ),
+                        ),
+                        const Text(
+                          'en todo tu negocio',
+                          style: TextStyle(fontSize: 11, color: AppTheme.mint),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ],
       ),
     );
+  }
+
+  /// Menú simple de "Productos": buscar, agregar, alta rápida o quitar.
+  Future<void> _abrirProductosMenu() async {
+    final opcion = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => GlassThemeScope(
+        theme: _theme,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: GlassContainer(
+            padding: const EdgeInsets.all(16),
+            borderRadius: 22,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Productos',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _OpcionProducto(
+                  icon: Icons.search_rounded,
+                  label: 'Buscar en mis productos',
+                  onTap: () => Navigator.of(context).pop('buscar'),
+                ),
+                _OpcionProducto(
+                  icon: Icons.add_rounded,
+                  label: 'Agregar producto',
+                  onTap: () => Navigator.of(context).pop('agregar'),
+                ),
+                _OpcionProducto(
+                  icon: Icons.bolt_rounded,
+                  label: 'Alta rápida con escáner',
+                  onTap: () => Navigator.of(context).pop('alta'),
+                ),
+                if (ApiConfig.isOwner)
+                  _OpcionProducto(
+                    icon: Icons.remove_rounded,
+                    label: 'Quitar o ajustar producto',
+                    onTap: () => Navigator.of(context).pop('quitar'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    switch (opcion) {
+      case 'buscar':
+        _searchFocus.requestFocus();
+      case 'agregar':
+        await _abrirAgregar();
+      case 'alta':
+        await _abrirAltaRapida();
+      case 'quitar':
+        await _abrirQuitar();
+    }
   }
 
   /// Aviso de movimientos sin subir con acción de sincronizar.
@@ -1200,7 +1121,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '$pendientes movimiento${pendientes == 1 ? '' : 's'} sin subir',
+                    'Sin internet · Guardado en este cel ($pendientes)',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -1215,8 +1136,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   builder: (context, sincronizando, _) => TextButton(
                     onPressed: sincronizando
                         ? null
-                        : () => unawaited(OfflineQueue.instance.sync(_api)),
-                    child: Text(sincronizando ? 'Subiendo...' : 'Sincronizar'),
+                        : () async {
+                            final restantes = await OfflineQueue.instance.sync(
+                              _api,
+                            );
+                            if (!context.mounted) {
+                              return;
+                            }
+                            if (restantes == 0) {
+                              _snack('Todo quedó guardado en la nube');
+                            } else {
+                              _snack(
+                                'Aún no hay internet. '
+                                'Lo intentamos de nuevo en un momento.',
+                              );
+                            }
+                          },
+                    child: Text(sincronizando ? 'Subiendo...' : 'Subir ahora'),
                   ),
                 ),
               ],
@@ -1252,7 +1188,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Inventario',
+                        'Productos',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -1346,6 +1282,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Expanded(
                     child: GlassTextField(
                       controller: _searchController,
+                      focusNode: _searchFocus,
                       hint: compact
                           ? 'Buscar producto...'
                           : 'Buscar por nombre, código o categoría...',
@@ -1421,11 +1358,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final buscando = _searchController.text.trim().isNotEmpty;
       final estado = GlassEmptyState(
         icon: buscando ? Icons.search_off_rounded : Icons.inventory_2_outlined,
-        title: buscando ? 'Sin resultados' : 'Inventario vacío',
+        title: buscando ? 'Sin resultados' : 'Sin productos',
         message: buscando
             ? 'No hay productos que coincidan con '
                   '"${_searchController.text.trim()}".'
-            : 'Agrega tu primer producto para comenzar a controlar el stock.',
+            : 'Aún no hay productos. Agrega el primero para empezar a vender.',
         action: buscando
             ? SizedBox(
                 width: 190,
@@ -1517,131 +1454,130 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
-class _ActionTile extends StatelessWidget {
-  const _ActionTile({
+/// Botón grande y evidente para las acciones principales.
+class _BotonGigante extends StatelessWidget {
+  const _BotonGigante({
     required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.accent,
+    required this.label,
     required this.onTap,
-    this.vertical = false,
-    this.dense = false,
+    this.detalle,
+    this.primary = false,
   });
 
   final IconData icon;
-  final String title;
-  final String subtitle;
-  final Color accent;
+  final String label;
+  final String? detalle;
   final VoidCallback onTap;
-  final bool vertical;
-  final bool dense;
+  final bool primary;
 
   @override
   Widget build(BuildContext context) {
-    final gradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [accent.withValues(alpha: 0.20), accent.withValues(alpha: 0.05)],
-    );
-
-    if (vertical) {
-      return GlassContainer(
-        onTap: onTap,
-        padding: EdgeInsets.symmetric(
-          horizontal: dense ? 6 : 10,
-          vertical: dense ? 8 : 12,
-        ),
-        borderRadius: 16,
-        showShadow: false,
-        blur: 0,
-        borderColor: accent.withValues(alpha: 0.38),
-        gradient: gradient,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final color = primary ? AppTheme.velvetBlack : AppTheme.ivory;
+    return GlassContainer(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      borderRadius: 16,
+      blur: 0,
+      showShadow: false,
+      borderColor: AppTheme.glassBorder,
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: primary
+            ? const [AppColors.cautiousBlue, AppColors.cautiousBlue]
+            : const [Color(0xCC334B51), Color(0xB31F3B40)],
+      ),
+      child: ConstrainedBox(
+        // Zona táctil mínima de 64 px en la acción principal.
+        constraints: BoxConstraints(minHeight: primary ? 52 : 44),
+        child: Row(
           children: [
-            GlassIcon(
-              icon: icon,
-              size: dense ? 34 : 42,
-              iconSize: dense ? 17 : 21,
-              color: accent,
-            ),
-            SizedBox(height: dense ? 6 : 8),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              maxLines: dense ? 1 : 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: dense ? 11.5 : 12.5,
-                fontWeight: FontWeight.w800,
-                height: 1.12,
+            Icon(icon, size: primary ? 30 : 24, color: color),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: primary ? 19 : 14.5,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.3,
+                      color: color,
+                    ),
+                  ),
+                  if (detalle != null) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      detalle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: primary ? 12.5 : 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: primary
+                            ? AppTheme.velvetBlack.withValues(alpha: 0.7)
+                            : AppTheme.mint,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],
         ),
-      );
-    }
+      ),
+    );
+  }
+}
 
-    return GlassContainer(
-      onTap: onTap,
-      padding: const EdgeInsets.all(13),
-      borderRadius: 16,
-      showShadow: false,
-      blur: 0,
-      borderColor: accent.withValues(alpha: 0.38),
-      gradient: gradient,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final narrow = constraints.maxWidth < 210;
-          return Row(
-            children: [
-              GlassIcon(
-                icon: icon,
-                size: narrow ? 38 : 46,
-                iconSize: narrow ? 19 : 23,
-                color: accent,
-              ),
-              SizedBox(width: narrow ? 9 : 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.3,
-                        height: 1.25,
-                        color: AppColors.cautiousBlue.withValues(alpha: 0.60),
-                      ),
-                    ),
-                  ],
+/// Opción grande del menú de Productos.
+class _OpcionProducto extends StatelessWidget {
+  const _OpcionProducto({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GlassContainer(
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        borderRadius: 14,
+        blur: 0,
+        showShadow: false,
+        borderColor: AppTheme.glassBorder,
+        gradient: const LinearGradient(
+          colors: [Color(0xCC334B51), Color(0xB31F3B40)],
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 24, color: AppTheme.sand),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ivory,
                 ),
               ),
-              if (!narrow) ...[
-                const SizedBox(width: 6),
-                Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 12,
-                  color: AppColors.cautiousBlue.withValues(alpha: 0.45),
-                ),
-              ],
-            ],
-          );
-        },
+            ),
+            const Icon(Icons.chevron_right_rounded, color: AppTheme.mint),
+          ],
+        ),
       ),
     );
   }

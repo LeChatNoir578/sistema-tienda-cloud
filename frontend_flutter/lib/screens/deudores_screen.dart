@@ -13,6 +13,7 @@ import '../models/extra.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/whatsapp.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
@@ -306,7 +307,7 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text(
-              'Eliminar',
+              'Sí, borrar',
               style: TextStyle(color: AppTheme.terracottaLight),
             ),
           ),
@@ -562,9 +563,9 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
     if (_resumen.deudores.isEmpty) {
       return GlassEmptyState(
         icon: Icons.account_balance_wallet_outlined,
-        title: 'Sin cuentas pendientes',
+        title: 'Aún no hay deudores anotados',
         message:
-            'Cuando alguien saque fiado, registra qué se llevó y cuánto debe.',
+            'Toca el botón de arriba para agregar el primero: anota qué se llevó y cuánto debe.',
         action: SizedBox(
           width: 210,
           child: GlassButton(
@@ -650,8 +651,9 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
     if (_depositos.isEmpty) {
       return GlassEmptyState(
         icon: Icons.local_drink_outlined,
-        title: 'Sin envases pendientes',
-        message: 'Registra los envases que te dejaron o prestaste.',
+        title: 'Aún no hay envases anotados',
+        message:
+            'Toca el botón de arriba para agregar el primero: envases que te dejaron o prestaste.',
         action: SizedBox(
           width: 210,
           child: GlassButton(
@@ -726,8 +728,9 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
     if (_encargos.isEmpty) {
       return GlassEmptyState(
         icon: Icons.receipt_long_outlined,
-        title: 'Sin encargos',
-        message: 'Anota lo que te piden para tenerlo listo al entregarlo.',
+        title: 'Aún no hay encargos',
+        message:
+            'Toca el botón de arriba para agregar el primero: lo que te piden, listo al entregar.',
         action: SizedBox(
           width: 210,
           child: GlassButton(
@@ -1031,6 +1034,19 @@ class _DeudorCard extends StatelessWidget {
                       ),
                     ],
                   ],
+                ),
+              ),
+              GlassIconButton(
+                icon: Icons.chat_rounded,
+                size: 36,
+                iconSize: 18,
+                color: AppTheme.mint,
+                tooltip: 'Recordar por WhatsApp',
+                onPressed: () => abrirWhatsApp(
+                  'Hola ${deudor.nombre}, te recuerdo tu saldo pendiente de '
+                  '${formatMoney(deudor.totalDeuda)}'
+                  '${ApiConfig.tienda == null ? '' : ' en ${ApiConfig.tienda}'}. '
+                  '¡Gracias!',
                 ),
               ),
               if (puedeEliminar)

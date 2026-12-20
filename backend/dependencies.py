@@ -73,8 +73,8 @@ async def get_current_user(
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=(
-                        "Tu tienda está en solo lectura. "
-                        "Contacta a soporte para reactivarla."
+                        "Solo lectura (no se puede cobrar). "
+                        "Contacta a soporte."
                     ),
                 )
     return usuario

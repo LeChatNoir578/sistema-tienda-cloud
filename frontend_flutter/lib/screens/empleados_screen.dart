@@ -145,7 +145,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text(
-              'Eliminar',
+              'Sí, borrar',
               style: TextStyle(color: AppTheme.terracottaLight),
             ),
           ),

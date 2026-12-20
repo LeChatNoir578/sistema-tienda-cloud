@@ -137,17 +137,17 @@ class ApiService {
     } on TimeoutException {
       throw ApiException(
         408,
-        'La API tardó demasiado en responder. Verifica el servidor.',
+        'El internet está lento. Lo intentamos de nuevo.',
       );
     } on http.ClientException {
       throw ApiException(
         503,
-        'No se pudo conectar con la API. Revisa la URL del servidor.',
+        'Sin internet. Revisa tu conexión e intenta de nuevo.',
       );
     } catch (_) {
       throw ApiException(
         503,
-        'No se pudo conectar con la API. Revisa la URL y tu conexión.',
+        'Sin internet. Revisa tu conexión e intenta de nuevo.',
       );
     }
 
@@ -833,7 +833,8 @@ class ApiService {
       body: {
         'plan': plan,
         'payment_status': ?paymentStatus,
-        if (paidUntil != null) 'paid_until': paidUntil.toUtc().toIso8601String(),
+        if (paidUntil != null)
+          'paid_until': paidUntil.toUtc().toIso8601String(),
       },
     );
     if (data is! Map) {

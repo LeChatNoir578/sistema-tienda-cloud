@@ -42,7 +42,10 @@ Future<void> _pump(WidgetTester tester, Widget child) async {
 
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    // Por defecto la guía ya se vio; su prueba la desactiva explícitamente.
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
   });
 
   testWidgets(
@@ -228,7 +231,9 @@ void main() {
       }
       return http.Response('{}', 404);
     });
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -336,7 +341,9 @@ void main() {
   testWidgets('CreateCategoryDialog persists name in the category cache', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -391,7 +398,9 @@ void main() {
   testWidgets('AddProductDialog sends the selected dynamic category', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -471,7 +480,9 @@ void main() {
   testWidgets('Inventory category badge moves a product with ONE request', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
     CategoryService.instance.categorias.value = const [
@@ -634,7 +645,9 @@ void main() {
   testWidgets('SearchAddPanel: cantidad manual agrega varias unidades', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -737,7 +750,9 @@ void main() {
   testWidgets('Editing a product keeps the inventory scroll position', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -852,7 +867,9 @@ void main() {
   testWidgets('Deudores: resumen, abono parcial con saldo en vivo y recarga', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -981,7 +998,9 @@ void main() {
   testWidgets('Importes y Encargos: listas, alta y marcar entregado local', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -1241,7 +1260,9 @@ void main() {
   testWidgets('Respaldo: descarga JSON/CSV y guarda copia en la nube', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
     addTearDown(ApiConfig.clearSession);
 
@@ -1364,7 +1385,9 @@ void main() {
   testWidgets('Cajero: sin cortes, respaldo ni quitar; con cobrar y fiado', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(
       token: 'test-token',
       tienda: 'Test',
@@ -1386,15 +1409,18 @@ void main() {
     expect(find.text('Ver Ganancias / Cortes'), findsNothing);
     expect(find.text('Quitar producto'), findsNothing);
     expect(find.byIcon(Icons.backup_outlined), findsNothing);
-    expect(find.byIcon(Icons.settings_outlined), findsNothing);
+    // El engrane existe para todos, pero el menú no ofrece acciones de dueño.
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     // Disponible para el cajero.
-    expect(find.text('Cobrar'), findsWidgets);
-    expect(find.textContaining('Alta R'), findsWidgets);
-    expect(find.text('Fiado / Deudores'), findsWidgets);
+    expect(find.text('COBRAR'), findsOneWidget);
+    expect(find.text('FIADO / LIBRETA'), findsOneWidget);
+    expect(find.text('PRODUCTOS'), findsOneWidget);
   });
 
   testWidgets('Empleados: lista, activa/desactiva y elimina', (tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(
       token: 'test-token',
       tienda: 'Test',
@@ -1491,7 +1517,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.delete_outline_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Eliminar'));
+    await tester.tap(find.text('Sí, borrar'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -1502,7 +1528,9 @@ void main() {
   testWidgets('Panel admin: tiendas, suspender, actividad y errores', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
     await ApiConfig.saveSession(
       token: 'test-token',
       tienda: 'Administrador',
@@ -1651,5 +1679,39 @@ void main() {
     }
     expect(find.text('Falla de prueba'), findsOneWidget);
     expect(find.textContaining('/api/v1/productos'), findsOneWidget);
+  });
+
+  testWidgets('La guía de 3 tarjetas sale solo la primera vez', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pump(tester, const DashboardScreen());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('1. Cobra fácil'), findsOneWidget);
+    expect(
+      find.textContaining('Busca por nombre, escanea el código'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Siguiente'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('2. Tu fiado seguro'), findsOneWidget);
+
+    await tester.tap(find.text('Saltar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('has_seen_onboarding'), isTrue);
+    expect(find.text('1. Cobra fácil'), findsNothing);
   });
 }

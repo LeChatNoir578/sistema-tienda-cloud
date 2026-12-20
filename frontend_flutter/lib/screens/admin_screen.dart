@@ -208,13 +208,11 @@ class _AdminScreenState extends State<AdminScreen> {
         final index = _tiendas.indexWhere((t) => t.id == tienda.id);
         if (index >= 0) _tiendas[index] = actualizada;
       });
-      _snack(
-        switch (nuevo) {
-          'suspended' => '${tienda.nombre} suspendida.',
-          'read_only' => '${tienda.nombre} en solo lectura.',
-          _ => '${tienda.nombre} reactivada.',
-        },
-      );
+      _snack(switch (nuevo) {
+        'suspended' => '${tienda.nombre} suspendida.',
+        'read_only' => '${tienda.nombre} en solo lectura.',
+        _ => '${tienda.nombre} reactivada.',
+      });
     } on ApiException catch (error) {
       _snack(error.message);
     } finally {
@@ -251,10 +249,9 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _cerrarSesion() async {
     await ApiConfig.clearSession();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      LoginScreen.route(),
-      (route) => false,
-    );
+    Navigator.of(
+      context,
+    ).pushAndRemoveUntil(LoginScreen.route(), (route) => false);
   }
 
   @override
@@ -763,10 +760,7 @@ class _TiendaCard extends StatelessWidget {
           if (tienda.paidUntil != null)
             Text(
               'Pagado hasta: ${formatDate(tienda.paidUntil)}',
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: AppTheme.roseMuted,
-              ),
+              style: const TextStyle(fontSize: 11.5, color: AppTheme.roseMuted),
             ),
           const SizedBox(height: 4),
           Text(
@@ -890,11 +884,7 @@ class _ActividadCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.history_rounded,
-                size: 18,
-                color: AppTheme.sand,
-              ),
+              const Icon(Icons.history_rounded, size: 18, color: AppTheme.sand),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -931,10 +921,7 @@ class _ActividadCard extends StatelessWidget {
               detalle,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppTheme.roseMuted,
-              ),
+              style: const TextStyle(fontSize: 11, color: AppTheme.roseMuted),
             ),
           ],
         ],
@@ -1487,9 +1474,7 @@ class _OpcionChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 13.5,
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-              color: selected
-                  ? AppTheme.velvetBlack
-                  : AppTheme.ivory,
+              color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
             ),
           ),
         ),
