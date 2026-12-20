@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
 import '../config/screen_theme.dart';
+import '../config/app_settings.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
@@ -66,7 +67,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
       return;
     }
     if (_password.text != _confirmar.text) {
-      setState(() => _error = 'Las contraseñas no coinciden.');
+      setState(() => _error = AppSettings.t('pass_no_coinciden'));
       return;
     }
 
@@ -95,7 +96,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
       if (!mounted) {
         return;
       }
-      setState(() => _error = 'No se pudo crear el negocio. Intenta de nuevo.');
+      setState(() => _error = AppSettings.t('no_pudo_crear'));
     } finally {
       if (mounted) {
         setState(() => _guardando = false);
@@ -133,22 +134,22 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         color: AppTheme.accent,
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Crear perfil de negocio',
-                              style: TextStyle(
+                              AppSettings.t('crear_negocio'),
+                              style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
                               ),
                             ),
-                            SizedBox(height: 3),
+                            const SizedBox(height: 3),
                             Text(
-                              'Tu inventario y tus ventas quedan separados',
-                              style: TextStyle(
+                              AppSettings.t('registro_subtitulo'),
+                              style: const TextStyle(
                                 fontSize: 12.5,
                                 color: AppColors.calmingSpace,
                               ),
@@ -158,7 +159,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                       ),
                       GlassIconButton(
                         icon: Icons.close_rounded,
-                        tooltip: 'Cerrar',
+                        tooltip: AppSettings.t('cerrar'),
                         onPressed: _guardando
                             ? null
                             : () => Navigator.of(context).pop(),
@@ -176,7 +177,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                     const SizedBox(height: 14),
                   ],
                   Text(
-                    '¿QUÉ VENDES?',
+                    AppSettings.t('que_vendes'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -190,7 +191,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                       Expanded(
                         child: _ModoOpcion(
                           icon: Icons.storefront_outlined,
-                          label: 'Tienda / Abarrotes',
+                          label: AppSettings.t('modo_tienda_abarrotes'),
                           selected: _modo == 'retail',
                           onTap: () => setState(() => _modo = 'retail'),
                         ),
@@ -199,7 +200,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                       Expanded(
                         child: _ModoOpcion(
                           icon: Icons.restaurant_outlined,
-                          label: 'Comida / Restaurante',
+                          label: AppSettings.t('modo_comida_restaurante'),
                           selected: _modo == 'food',
                           onTap: () => setState(() => _modo = 'food'),
                         ),
@@ -209,13 +210,13 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   const SizedBox(height: 14),
                   GlassTextField(
                     controller: _negocio,
-                    hint: 'Nombre del negocio *',
+                    hint: AppSettings.t('nombre_negocio'),
                     icon: Icons.storefront_outlined,
                     textInputAction: TextInputAction.next,
                     autofocus: true,
                     validator: (value) {
                       if (value == null || value.trim().length < 2) {
-                        return 'Escribe el nombre de tu negocio';
+                        return AppSettings.t('escribe_nombre_negocio');
                       }
                       return null;
                     },
@@ -223,16 +224,16 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   const SizedBox(height: 12),
                   GlassTextField(
                     controller: _usuario,
-                    hint: 'Usuario administrador *',
+                    hint: AppSettings.t('usuario_admin'),
                     icon: Icons.person_outline_rounded,
                     textInputAction: TextInputAction.next,
                     validator: (value) {
                       final texto = value?.trim() ?? '';
                       if (texto.length < 3) {
-                        return 'Usa al menos 3 caracteres';
+                        return AppSettings.t('min3');
                       }
                       if (texto.contains(' ')) {
-                        return 'El usuario no puede tener espacios';
+                        return AppSettings.t('sin_espacios');
                       }
                       return null;
                     },
@@ -240,13 +241,13 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   const SizedBox(height: 12),
                   GlassTextField(
                     controller: _password,
-                    hint: 'Contraseña *',
+                    hint: AppSettings.t('password_req'),
                     icon: Icons.lock_outline_rounded,
                     obscureText: !_verPassword,
                     textInputAction: TextInputAction.next,
                     validator: (value) {
                       if ((value ?? '').length < 6) {
-                        return 'Usa al menos 6 caracteres';
+                        return AppSettings.t('min6');
                       }
                       return null;
                     },
@@ -257,8 +258,8 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                       size: 34,
                       iconSize: 17,
                       tooltip: _verPassword
-                          ? 'Ocultar contraseña'
-                          : 'Mostrar contraseña',
+                          ? AppSettings.t('ocultar_contra')
+                          : AppSettings.t('mostrar_contra'),
                       onPressed: () =>
                           setState(() => _verPassword = !_verPassword),
                     ),
@@ -266,14 +267,14 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   const SizedBox(height: 12),
                   GlassTextField(
                     controller: _confirmar,
-                    hint: 'Confirmar contraseña *',
+                    hint: AppSettings.t('confirmar_password'),
                     icon: Icons.lock_reset_rounded,
                     obscureText: !_verPassword,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _crear(),
                     validator: (value) {
                       if ((value ?? '').isEmpty) {
-                        return 'Confirma tu contraseña';
+                        return AppSettings.t('confirma_tu_contra');
                       }
                       return null;
                     },
@@ -290,9 +291,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Guarda tu usuario y contraseña. Con ellos entrarás '
-                          'solo a este negocio; otros perfiles no verán tu '
-                          'inventario ni tus ventas.',
+                          AppSettings.t('registro_aviso'),
                           style: TextStyle(
                             fontSize: 11.5,
                             height: 1.4,
@@ -306,7 +305,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   ),
                   const SizedBox(height: 20),
                   GlassButton(
-                    label: 'Crear negocio y entrar',
+                    label: AppSettings.t('crear_negocio_entrar'),
                     icon: Icons.rocket_launch_rounded,
                     primary: true,
                     loading: _guardando,
@@ -314,7 +313,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   ),
                   const SizedBox(height: 8),
                   GlassButton(
-                    label: 'Cancelar',
+                    label: AppSettings.t('cancelar'),
                     icon: Icons.close_rounded,
                     onPressed: _guardando
                         ? null

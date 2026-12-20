@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/app_settings.dart';
 import '../config/screen_theme.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
@@ -15,24 +16,12 @@ class OnboardingDialog extends StatefulWidget {
 
   static const String prefsKey = 'has_seen_onboarding';
 
-  static const List<(IconData, String, String)>
-  pasos = <(IconData, String, String)>[
-    (
-      Icons.point_of_sale_rounded,
-      '1. Cobra fácil',
-      'Busca por nombre, escanea el código o escribe el monto con la calculadora.',
-    ),
-    (
-      Icons.menu_book_rounded,
-      '2. Tu fiado seguro',
-      'Anota quién te debe, registra abonos y mándale recordatorio por WhatsApp con un toque.',
-    ),
-    (
-      Icons.cloud_done_rounded,
-      '3. Aunque no haya internet',
-      'Sigue cobrando si falla la red; todo se guarda solo y se sube cuando regrese.',
-    ),
-  ];
+  static const List<(IconData, String, String)> pasos =
+      <(IconData, String, String)>[
+        (Icons.point_of_sale_rounded, 'guia_1_titulo', 'guia_1_texto'),
+        (Icons.menu_book_rounded, 'guia_2_titulo', 'guia_2_texto'),
+        (Icons.cloud_done_rounded, 'guia_3_titulo', 'guia_3_texto'),
+      ];
 
   static Future<void> show(BuildContext context) {
     final theme =
@@ -115,7 +104,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                           ),
                           const SizedBox(height: 22),
                           Text(
-                            title,
+                            AppSettings.t(title),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 23,
@@ -126,7 +115,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            description,
+                            AppSettings.t(description),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 14.5,
@@ -163,7 +152,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                 children: [
                   Expanded(
                     child: GlassButton(
-                      label: 'Saltar',
+                      label: AppSettings.t('saltar'),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ),
@@ -194,7 +183,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                '${_indice + 1} de ${OnboardingDialog.pasos.length} · $_tituloCorto',
+                '${_indice + 1} ${AppSettings.t('de')} ${OnboardingDialog.pasos.length} · ${_tituloCorto()}',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11,
@@ -208,9 +197,9 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
     );
   }
 
-  String get _tituloCorto => switch (_indice) {
-    0 => 'Cobrar',
-    1 => 'Fiado',
-    _ => 'Sin internet',
+  String _tituloCorto() => switch (_indice) {
+    0 => AppSettings.t('cobrar'),
+    1 => AppSettings.t('deudores'),
+    _ => AppSettings.t('sin_conexion_servidor'),
   };
 }

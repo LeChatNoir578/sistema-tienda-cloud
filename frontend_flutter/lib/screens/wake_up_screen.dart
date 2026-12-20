@@ -189,19 +189,19 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
 
   String get _mensaje {
     if (_agotado) {
-      return 'Sin conexión al servidor';
+      return AppSettings.t('sin_conexion_servidor');
     }
     final s = _segundos;
     if (s < 10) {
-      return 'Iniciando sistema...';
+      return AppSettings.t('iniciando_sistema');
     }
     if (s < 25) {
-      return 'Preparando tu tienda...';
+      return AppSettings.t('preparando_tienda');
     }
     if (s < 45) {
-      return 'Conectando con la nube...';
+      return AppSettings.t('conectando_nube');
     }
-    return 'Un momento más, ya casi está listo...';
+    return AppSettings.t('un_momento');
   }
 
   @override
@@ -259,7 +259,7 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _BotonSplash(
-                          label: 'Reintentar',
+                          label: AppSettings.t('reintentar'),
                           icon: Icons.refresh_rounded,
                           filled: true,
                           onTap: _reintentar,
@@ -267,7 +267,7 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
                         if (_puedeEntrarOffline) ...[
                           const SizedBox(width: 12),
                           _BotonSplash(
-                            label: 'Entrar sin conexión',
+                            label: AppSettings.t('entrar_sin_conexion'),
                             icon: Icons.wifi_off_rounded,
                             onTap: _entrarSinConexion,
                           ),
@@ -277,7 +277,7 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
                   ] else if (mostrarOffline) ...[
                     const SizedBox(height: 20),
                     _BotonSplash(
-                      label: 'Entrar sin conexión',
+                      label: AppSettings.t('entrar_sin_conexion'),
                       icon: Icons.wifi_off_rounded,
                       onTap: _entrarSinConexion,
                     ),

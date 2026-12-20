@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../config/app_settings.dart';
 import '../config/screen_theme.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
@@ -174,13 +175,13 @@ class _BackupDialogState extends State<BackupDialog> {
                       color: AppTheme.sand,
                     ),
                     const SizedBox(width: 14),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Respaldo de Datos',
-                            style: TextStyle(
+                            AppSettings.t('respaldo_titulo'),
+                            style: const TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.3,
@@ -189,7 +190,7 @@ class _BackupDialogState extends State<BackupDialog> {
                           ),
                           SizedBox(height: 3),
                           Text(
-                            'Protege inventario, ventas y fiado de tu tienda',
+                            AppSettings.t('respaldo_subtitulo'),
                             style: TextStyle(
                               fontSize: 12.5,
                               color: AppTheme.mint,
@@ -200,7 +201,7 @@ class _BackupDialogState extends State<BackupDialog> {
                     ),
                     GlassIconButton(
                       icon: Icons.close_rounded,
-                      tooltip: 'Cerrar',
+                      tooltip: AppSettings.t('cerrar'),
                       onPressed: _accion != null
                           ? null
                           : () => Navigator.of(context).pop(),
@@ -215,7 +216,7 @@ class _BackupDialogState extends State<BackupDialog> {
                   const SizedBox(height: 14),
                 ],
                 GlassButton(
-                  label: 'Descargar Respaldo Completo (.json)',
+                  label: AppSettings.t('descargar_respaldo'),
                   icon: Icons.download_rounded,
                   primary: true,
                   fontSize: 15,
@@ -225,7 +226,7 @@ class _BackupDialogState extends State<BackupDialog> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'EXCEL / CSV',
+                  AppSettings.t('excel_csv'),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -235,7 +236,7 @@ class _BackupDialogState extends State<BackupDialog> {
                 ),
                 const SizedBox(height: 8),
                 _BotonLigero(
-                  label: 'Exportar Inventario (.csv)',
+                  label: AppSettings.t('exportar_inventario'),
                   icon: Icons.inventory_2_outlined,
                   loading: _accion == 'products',
                   onPressed: _accion == null
@@ -244,7 +245,7 @@ class _BackupDialogState extends State<BackupDialog> {
                 ),
                 const SizedBox(height: 8),
                 _BotonLigero(
-                  label: 'Exportar Ventas (.csv)',
+                  label: AppSettings.t('exportar_ventas'),
                   icon: Icons.receipt_long_outlined,
                   loading: _accion == 'invoices',
                   onPressed: _accion == null
@@ -253,7 +254,7 @@ class _BackupDialogState extends State<BackupDialog> {
                 ),
                 const SizedBox(height: 8),
                 _BotonLigero(
-                  label: 'Exportar Fiado / Deudores (.csv)',
+                  label: AppSettings.t('exportar_fiado'),
                   icon: Icons.account_balance_wallet_outlined,
                   loading: _accion == 'debtors',
                   onPressed: _accion == null
@@ -264,7 +265,7 @@ class _BackupDialogState extends State<BackupDialog> {
                 Divider(color: AppTheme.glassBorder, height: 1),
                 const SizedBox(height: 12),
                 GlassButton(
-                  label: 'Guardar copia en la nube',
+                  label: AppSettings.t('guardar_nube'),
                   icon: Icons.cloud_upload_outlined,
                   fontSize: 14.5,
                   padding: const EdgeInsets.symmetric(vertical: 13),

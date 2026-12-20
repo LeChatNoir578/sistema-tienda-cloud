@@ -290,7 +290,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 autofocus: _usuario.text.isEmpty,
                                 validator: (value) {
                                   if (value == null || value.trim().isEmpty) {
-                                    return 'Escribe tu usuario';
+                                    return AppSettings.t('escribe_usuario');
                                   }
                                   return null;
                                 },
@@ -306,7 +306,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 onSubmitted: (_) => _entrar(),
                                 validator: (value) {
                                   if (value == null || value.isEmpty) {
-                                    return 'Escribe tu contraseña';
+                                    return AppSettings.t('escribe_contra');
                                   }
                                   return null;
                                 },
@@ -317,8 +317,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                   size: 34,
                                   iconSize: 17,
                                   tooltip: _verPassword
-                                      ? 'Ocultar contraseña'
-                                      : 'Mostrar contraseña',
+                                      ? AppSettings.t('ocultar_contra')
+                                      : AppSettings.t('mostrar_contra'),
                                   onPressed: () => setState(
                                     () => _verPassword = !_verPassword,
                                   ),
