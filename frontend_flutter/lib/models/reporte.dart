@@ -130,6 +130,7 @@ class CuentaReciente {
     required this.cambio,
     required this.items,
     this.fecha,
+    this.creadoPor,
   });
 
   final String id;
@@ -142,6 +143,9 @@ class CuentaReciente {
   final double cambio;
   final List<VentaItemDetalle> items;
   final DateTime? fecha;
+
+  /// Quién cobró la venta ("Ana", "Dueño").
+  final String? creadoPor;
 
   factory CuentaReciente.fromJson(Map<String, dynamic> json) {
     final fecha = DateTime.tryParse(_text(json['fecha']))?.toLocal();
@@ -160,6 +164,7 @@ class CuentaReciente {
       total: _double(json['total']),
       montoRecibido: _double(json['monto_recibido']),
       cambio: _double(json['cambio']),
+      creadoPor: json['created_by']?.toString(),
       items: ((json['items'] as List?) ?? const [])
           .whereType<Map>()
           .map(

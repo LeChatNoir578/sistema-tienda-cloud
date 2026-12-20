@@ -25,15 +25,19 @@ class DeudorItem {
 
 /// Abono registrado en la cuenta de un deudor.
 class PagoDeudor {
-  const PagoDeudor({required this.monto, this.fecha});
+  const PagoDeudor({required this.monto, this.fecha, this.creadoPor});
 
   final double monto;
   final DateTime? fecha;
+
+  /// Quién registró el abono ("Ana", "Dueño").
+  final String? creadoPor;
 
   factory PagoDeudor.fromJson(Map<String, dynamic> json) {
     return PagoDeudor(
       monto: (json['amount'] as num?)?.toDouble() ?? 0,
       fecha: DateTime.tryParse((json['date'] ?? '').toString())?.toLocal(),
+      creadoPor: json['created_by']?.toString(),
     );
   }
 }
@@ -47,6 +51,8 @@ class Deudor {
     this.items = const <DeudorItem>[],
     this.totalDeuda = 0,
     this.pagos = const <PagoDeudor>[],
+    this.creadoPor,
+    this.ultimoMovimientoPor,
     this.creadoEn,
     this.actualizadoEn,
   });
@@ -57,6 +63,10 @@ class Deudor {
   final List<DeudorItem> items;
   final double totalDeuda;
   final List<PagoDeudor> pagos;
+
+  /// Quién abrió la cuenta y quién hizo el último movimiento.
+  final String? creadoPor;
+  final String? ultimoMovimientoPor;
   final DateTime? creadoEn;
   final DateTime? actualizadoEn;
 
@@ -73,6 +83,8 @@ class Deudor {
       items: items,
       totalDeuda: totalDeuda ?? this.totalDeuda,
       pagos: pagos ?? this.pagos,
+      creadoPor: creadoPor,
+      ultimoMovimientoPor: ultimoMovimientoPor,
       creadoEn: creadoEn,
       actualizadoEn: actualizadoEn,
     );
@@ -92,6 +104,8 @@ class Deudor {
           .whereType<Map>()
           .map((pago) => PagoDeudor.fromJson(Map<String, dynamic>.from(pago)))
           .toList(),
+      creadoPor: json['created_by']?.toString(),
+      ultimoMovimientoPor: json['ultimo_movimiento_por']?.toString(),
       creadoEn: DateTime.tryParse((json['created_at'] ?? '').toString()),
       actualizadoEn: DateTime.tryParse((json['updated_at'] ?? '').toString()),
     );

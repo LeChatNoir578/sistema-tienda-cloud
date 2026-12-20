@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../utils/navigation.dart';
 import '../dialogs/agregar_deudor_dialog.dart';
@@ -590,6 +591,7 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
           padding: const EdgeInsets.only(bottom: 10),
           child: _DeudorCard(
             deudor: deudor,
+            puedeEliminar: ApiConfig.isOwner,
             onCargar: () => _abrirAgregar(deudor: deudor),
             onPagar: () => _abrirPagar(deudor),
             onEliminar: () => _eliminarDeudor(deudor),
@@ -953,9 +955,13 @@ class _DeudorCard extends StatelessWidget {
     required this.onCargar,
     required this.onPagar,
     required this.onEliminar,
+    this.puedeEliminar = true,
   });
 
   final Deudor deudor;
+
+  /// El cajero no puede borrar cuentas (solo el dueño).
+  final bool puedeEliminar;
   final VoidCallback onCargar;
   final VoidCallback onPagar;
   final VoidCallback onEliminar;
@@ -1006,17 +1012,36 @@ class _DeudorCard extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if ((deudor.creadoPor ?? '').isNotEmpty ||
+                        (deudor.ultimoMovimientoPor ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          if ((deudor.creadoPor ?? '').isNotEmpty)
+                            'Anotó: ${deudor.creadoPor}',
+                          if ((deudor.ultimoMovimientoPor ?? '').isNotEmpty)
+                            'Último: ${deudor.ultimoMovimientoPor}',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: AppTheme.debtorText.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              GlassIconButton(
-                icon: Icons.delete_outline_rounded,
-                size: 36,
-                iconSize: 18,
-                color: AppTheme.roseMuted,
-                tooltip: 'Eliminar cuenta',
-                onPressed: onEliminar,
-              ),
+              if (puedeEliminar)
+                GlassIconButton(
+                  icon: Icons.delete_outline_rounded,
+                  size: 36,
+                  iconSize: 18,
+                  color: AppTheme.roseMuted,
+                  tooltip: 'Eliminar cuenta',
+                  onPressed: onEliminar,
+                ),
             ],
           ),
           if (items.isNotEmpty) ...[

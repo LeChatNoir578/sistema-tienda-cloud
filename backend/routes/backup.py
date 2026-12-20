@@ -13,7 +13,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user
+from ..dependencies import get_current_tienda, get_current_user, require_owner
 from ..models import MensajeOut
 from ..tz import ahora_local, localizar
 
@@ -22,7 +22,7 @@ logger = logging.getLogger("sistema_tienda.backup")
 router = APIRouter(
     prefix="/backup",
     tags=["Respaldo de Datos"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_user), Depends(require_owner)],
 )
 
 # Clave pública -> colección de MongoDB.

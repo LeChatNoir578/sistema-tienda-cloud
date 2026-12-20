@@ -8,7 +8,12 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user, object_id_or_400
+from ..dependencies import (
+    get_current_tienda,
+    get_current_user,
+    identidad_usuario,
+    object_id_or_400,
+)
 from ..models import (
     DepositoCreate,
     DepositoOut,
@@ -49,12 +54,14 @@ async def listar_importes(
 async def crear_importe(
     payload: DepositoCreate,
     tienda_id: str = Depends(get_current_tienda),
+    usuario: dict = Depends(get_current_user),
 ) -> DepositoOut:
     """Registra envases dejados o prestados.
 
     Si el envase se prestó (`is_borrowed`), el dinero a regresar se guarda
     automáticamente en ``0.0``.
     """
+    creado_por, rol = identidad_usuario(usuario)
     documento = {
         "tienda_id": tienda_id,
         "name": payload.name,
@@ -62,6 +69,8 @@ async def crear_importe(
         "is_borrowed": payload.is_borrowed,
         "refund_amount": 0.0 if payload.is_borrowed else round(payload.refund_amount, 2),
         "created_at": _ahora(),
+        "created_by": creado_por,
+        "created_by_role": rol,
     }
     resultado = await get_db().deposits.insert_one(documento)
     documento["_id"] = resultado.inserted_id
@@ -116,13 +125,17 @@ async def listar_encargos(
 async def crear_encargo(
     payload: EncargoCreate,
     tienda_id: str = Depends(get_current_tienda),
+    usuario: dict = Depends(get_current_user),
 ) -> EncargoOut:
     """Guarda un pedido especial con nombre y descripción."""
+    creado_por, rol = identidad_usuario(usuario)
     documento = {
         "tienda_id": tienda_id,
         "name": payload.name,
         "description": payload.description,
         "created_at": _ahora(),
+        "created_by": creado_por,
+        "created_by_role": rol,
     }
     resultado = await get_db().orders.insert_one(documento)
     documento["_id"] = resultado.inserted_id

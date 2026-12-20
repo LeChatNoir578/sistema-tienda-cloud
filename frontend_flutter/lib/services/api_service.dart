@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import '../models/deudor.dart';
+import '../models/empleado.dart';
 import '../models/extra.dart';
 import '../models/producto.dart';
 import '../utils/barcode.dart';
@@ -31,12 +32,18 @@ class LoginResult {
     required this.tokenType,
     required this.tienda,
     this.tiendaId,
+    this.role,
+    this.storeId,
+    this.employeeName,
   });
 
   final String accessToken;
   final String tokenType;
   final String tienda;
   final String? tiendaId;
+  final String? role;
+  final String? storeId;
+  final String? employeeName;
 }
 
 /// Cliente HTTP de la API del Sistema de Tienda Cloud.
@@ -237,6 +244,9 @@ class ApiService {
           tokenType: (data['token_type'] ?? 'bearer').toString(),
           tienda: (data['tienda'] ?? 'Mi Tienda').toString(),
           tiendaId: data['tienda_id']?.toString(),
+          role: data['role']?.toString(),
+          storeId: data['store_id']?.toString(),
+          employeeName: data['employee_name']?.toString(),
         );
       } on ApiException catch (error) {
         final reintentable = error.statusCode == 408 || error.statusCode == 503;
@@ -281,6 +291,9 @@ class ApiService {
       tokenType: (data['token_type'] ?? 'bearer').toString(),
       tienda: (data['tienda'] ?? nombreTienda).toString(),
       tiendaId: data['tienda_id']?.toString(),
+      role: data['role']?.toString() ?? 'owner',
+      storeId: data['store_id']?.toString(),
+      employeeName: data['employee_name']?.toString() ?? 'Dueño',
     );
   }
 
@@ -697,6 +710,72 @@ class ApiService {
       return data['mensaje'].toString();
     }
     return 'Encargo entregado.';
+  }
+
+  // ---------------------------------------------------------------------
+  // Empleados (solo dueño)
+  // ---------------------------------------------------------------------
+  Future<List<Empleado>> getEmpleados() async {
+    final data = await _request('GET', '/employees');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de empleados es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Empleado.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Empleado> crearEmpleado({
+    required String nombre,
+    required String usuario,
+    required String password,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/employees',
+      body: {
+        'name': nombre.trim(),
+        'username': usuario.trim(),
+        'password': password,
+        'role': 'cashier',
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear el empleado.');
+    }
+    return Empleado.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Empleado> actualizarEmpleado(
+    String id, {
+    String? nombre,
+    String? usuario,
+    String? password,
+    bool? activo,
+  }) async {
+    final data = await _request(
+      'PATCH',
+      '/employees/$id',
+      body: {
+        'name': ?nombre,
+        'username': ?usuario,
+        'password': ?password,
+        'active': ?activo,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al actualizar el empleado.');
+    }
+    return Empleado.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarEmpleado(String id) async {
+    final data = await _request('DELETE', '/employees/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Empleado eliminado.';
   }
 
   // ---------------------------------------------------------------------

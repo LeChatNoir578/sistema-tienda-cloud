@@ -10,7 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user
+from ..dependencies import get_current_tienda, get_current_user, require_owner
 from ..models import (
     CuentaRecienteOut,
     DesgloseDiaOut,
@@ -28,7 +28,7 @@ logger = logging.getLogger("sistema_tienda.reportes")
 router = APIRouter(
     prefix="/reportes",
     tags=["Reportes"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_user), Depends(require_owner)],
 )
 
 DIAS_SEMANA = (
@@ -189,6 +189,8 @@ def _cuenta_reciente(documento: dict[str, Any]) -> CuentaRecienteOut:
             documento.get("monto_recibido", documento.get("total", 0))
         ),
         cambio=_redondear(documento.get("cambio", 0)),
+        created_by=documento.get("created_by"),
+        created_by_role=documento.get("created_by_role"),
         items=items,
     )
 

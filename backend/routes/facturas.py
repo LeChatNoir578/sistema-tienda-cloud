@@ -7,7 +7,12 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user, object_id_or_400
+from ..dependencies import (
+    get_current_tienda,
+    get_current_user,
+    identidad_usuario,
+    object_id_or_400,
+)
 from ..models import FacturaCreate, FacturaOut
 from ..serializers import doc_to_api
 from ..ventas_service import registrar_cobro
@@ -63,11 +68,14 @@ async def crear_factura(
     conserva para clientes anteriores y también deja el registro en
     ``ventas_cuentas``.
     """
+    creado_por, rol = identidad_usuario(usuario)
     documento = await registrar_cobro(
         payload.items,
         usuario_id=str(usuario["_id"]),
         tienda_id=tienda_id,
         deductions=payload.deductions,
         entry_method="scanner",
+        created_by=creado_por,
+        created_by_role=rol,
     )
     return FacturaOut(**doc_to_api(documento))

@@ -63,6 +63,8 @@ async def registrar_cobro(
     monto_recibido: Optional[float] = None,
     deductions: Optional[list[Deduccion]] = None,
     entry_method: str = "scanner",
+    created_by: str = "",
+    created_by_role: str = "",
 ) -> dict[str, Any]:
     """Descuenta stock y guarda la cuenta completa en ``ventas_cuentas``.
 
@@ -160,6 +162,8 @@ async def registrar_cobro(
             "unidades": sum(item["cantidad"] for item in items_guardar),
             "usuario_id": usuario_id,
             "entry_method": entry_method,
+            "created_by": created_by,
+            "created_by_role": created_by_role,
         }
         resultado = await db.ventas_cuentas.insert_one(documento)
         documento["_id"] = resultado.inserted_id

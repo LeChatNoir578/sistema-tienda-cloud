@@ -12,7 +12,13 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user, object_id_or_400
+from ..dependencies import (
+    get_current_tienda,
+    get_current_user,
+    identidad_usuario,
+    object_id_or_400,
+    require_owner,
+)
 from ..models import (
     DeudorCargo,
     DeudorCreate,
@@ -61,6 +67,9 @@ def _deudor_out(documento: dict[str, Any]) -> DeudorOut:
         items=[DeudorItem(**item) for item in data.get("items", [])],
         total_debt=_redondear(data.get("total_debt", 0)),
         payments=data.get("payments", []),
+        created_by=data.get("created_by"),
+        created_by_role=data.get("created_by_role"),
+        ultimo_movimiento_por=data.get("ultimo_movimiento_por"),
         created_at=data.get("created_at"),
         updated_at=data.get("updated_at"),
     )
@@ -142,6 +151,7 @@ async def listar_deudores(
 async def crear_deudor(
     payload: DeudorCreate,
     tienda_id: str = Depends(get_current_tienda),
+    usuario: dict = Depends(get_current_user),
 ) -> DeudorOut:
     """Crea la cuenta o suma a la persona existente (mismo nombre, sin mayúsculas)."""
     db = get_db()
@@ -159,9 +169,14 @@ async def crear_deudor(
         )
 
     nombre_lower = payload.name.casefold()
+    creado_por, rol = identidad_usuario(usuario)
     suma: dict[str, Any] = {
         "$inc": {"total_debt": monto},
-        "$set": {"updated_at": ahora},
+        "$set": {
+            "updated_at": ahora,
+            "ultimo_movimiento_por": creado_por,
+            "ultimo_movimiento_rol": rol,
+        },
     }
     if items:
         suma["$push"] = {"items": {"$each": items}}
@@ -186,6 +201,8 @@ async def crear_deudor(
         "payments": [],
         "created_at": ahora,
         "updated_at": ahora,
+        "created_by": creado_por,
+        "created_by_role": rol,
     }
     try:
         resultado = await db.debtors.insert_one(documento)
@@ -266,6 +283,7 @@ async def pagar_deuda(
             detail="Deudor no encontrado",
         )
 
+    creado_por, rol = identidad_usuario(usuario)
     pendiente = _redondear(deudor.get("total_debt", 0))
     # Un abono mayor a la deuda se registra sólo por lo que se debía.
     aplicado = _redondear(min(payload.amount, pendiente))
@@ -279,9 +297,19 @@ async def pagar_deuda(
         actualizado = await db.debtors.find_one_and_update(
             {"_id": oid, "tienda_id": tienda_id},
             {
-                "$set": {"total_debt": nuevo_saldo, "updated_at": ahora},
+                "$set": {
+                    "total_debt": nuevo_saldo,
+                    "updated_at": ahora,
+                    "ultimo_movimiento_por": creado_por,
+                    "ultimo_movimiento_rol": rol,
+                },
                 "$push": {
-                    "payments": {"amount": aplicado, "date": ahora}
+                    "payments": {
+                        "amount": aplicado,
+                        "date": ahora,
+                        "created_by": creado_por,
+                        "created_by_role": rol,
+                    }
                 },
             },
             return_document=ReturnDocument.AFTER,
@@ -318,6 +346,7 @@ async def pagar_deuda(
 async def eliminar_deudor(
     debtor_id: str,
     tienda_id: str = Depends(get_current_tienda),
+    _dueno: dict = Depends(require_owner),
 ) -> MensajeOut:
     """Borra una cuenta de fiado por error."""
     oid: ObjectId = object_id_or_400(debtor_id)

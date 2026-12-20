@@ -13,6 +13,8 @@ class ApiConfig {
   static const String _tokenKey = 'access_token';
   static const String _tiendaKey = 'tienda_nombre';
   static const String _usuarioKey = 'usuario_recordado';
+  static const String _roleKey = 'user_role';
+  static const String _employeeKey = 'employee_name';
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -33,6 +35,8 @@ class ApiConfig {
   static final String _baseUrl = defaultBaseUrl;
   static String? _token;
   static String? _tienda;
+  static String? _role;
+  static String? _employeeName;
   static String _usuario = '';
 
   static String get baseUrl => _baseUrl;
@@ -41,6 +45,14 @@ class ApiConfig {
 
   /// Último usuario que inició sesión (para prellenar el login).
   static String get usuarioGuardado => _usuario;
+
+  /// Rol de la sesión actual: 'owner' o 'cashier'.
+  static String get role => _role ?? 'owner';
+  static bool get isOwner => role == 'owner';
+  static bool get isCashier => role == 'cashier';
+
+  /// Nombre visible de quien está en turno ("Dueño" o el cajero).
+  static String get employeeName => _employeeName ?? 'Dueño';
 
   /// `true` si hay una sesión guardada: la app entra directo al panel.
   static bool get isAuthenticated => (_token ?? '').isNotEmpty;
@@ -61,6 +73,8 @@ class ApiConfig {
       _token = prefs.getString(_tokenKey);
       _tienda = prefs.getString(_tiendaKey);
       _usuario = prefs.getString(_usuarioKey) ?? '';
+      _role = prefs.getString(_roleKey);
+      _employeeName = prefs.getString(_employeeKey);
     } catch (_) {
       // Si el almacenamiento no está disponible se usan los valores por defecto.
     }
@@ -84,13 +98,21 @@ class ApiConfig {
   static Future<void> saveSession({
     required String token,
     required String tienda,
+    String? role,
+    String? employeeName,
   }) async {
     _token = token;
     _tienda = tienda;
+    if (role != null) _role = role;
+    if (employeeName != null) _employeeName = employeeName;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_tokenKey, token);
       await prefs.setString(_tiendaKey, tienda);
+      if (role != null) await prefs.setString(_roleKey, role);
+      if (employeeName != null) {
+        await prefs.setString(_employeeKey, employeeName);
+      }
     } catch (_) {
       // La sesión queda en memoria aunque falle la persistencia.
     }
@@ -100,10 +122,14 @@ class ApiConfig {
   static Future<void> clearSession() async {
     _token = null;
     _tienda = null;
+    _role = null;
+    _employeeName = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_tokenKey);
       await prefs.remove(_tiendaKey);
+      await prefs.remove(_roleKey);
+      await prefs.remove(_employeeKey);
     } catch (_) {
       // Nada que limpiar si el storage no está disponible.
     }

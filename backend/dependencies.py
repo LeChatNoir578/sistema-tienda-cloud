@@ -43,6 +43,61 @@ async def get_current_user(
     usuario = await get_db().usuarios.find_one({"_id": ObjectId(user_id)})
     if usuario is None:
         raise _credentials_error("El usuario ya no existe")
+    if usuario.get("active") is False:
+        raise _credentials_error(
+            "Tu cuenta está desactivada. Pide al dueño que la active."
+        )
+    return usuario
+
+
+ROLES_OWNER = {"owner", "admin", "dueno", "dueño", "propietario"}
+ROLES_CASHIER = {"cashier", "cajero", "vendedor", "empleado", "employee"}
+
+
+def rol_efectivo(usuario: dict[str, Any]) -> str:
+    """Devuelve 'owner' o 'cashier'.
+
+    Las cuentas existentes (sin `role`) se tratan como dueño para no romper
+    el acceso actual.
+    """
+    role = str(usuario.get("role") or "").strip().lower()
+    if role == "owner" or role in ROLES_OWNER:
+        return "owner"
+    if role == "cashier" or role in ROLES_CASHIER:
+        return "cashier"
+    rol = str(usuario.get("rol") or "").strip().lower()
+    if rol in ROLES_OWNER:
+        return "owner"
+    if rol in ROLES_CASHIER:
+        return "cashier"
+    return "owner"
+
+
+def nombre_empleado(usuario: dict[str, Any]) -> str:
+    """Nombre visible: 'Dueño' para el dueño o el nombre del cajero."""
+    if rol_efectivo(usuario) == "owner":
+        return "Dueño"
+    return str(
+        usuario.get("display_name")
+        or usuario.get("username")
+        or "Empleado"
+    )
+
+
+def identidad_usuario(usuario: dict[str, Any]) -> tuple[str, str]:
+    """(nombre, rol) para auditoría `created_by`."""
+    return nombre_empleado(usuario), rol_efectivo(usuario)
+
+
+async def require_owner(
+    usuario: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Restringe la ruta al dueño de la tienda (403 para cajeros)."""
+    if rol_efectivo(usuario) != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo el dueño puede acceder a esta sección",
+        )
     return usuario
 
 

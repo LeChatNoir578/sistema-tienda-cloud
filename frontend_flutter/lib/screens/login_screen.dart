@@ -101,6 +101,8 @@ class _LoginScreenState extends State<LoginScreen> {
     await ApiConfig.saveSession(
       token: resultado.accessToken,
       tienda: resultado.tienda,
+      role: resultado.role,
+      employeeName: resultado.employeeName,
     );
     if (!mounted) {
       return;
@@ -137,6 +139,8 @@ class _LoginScreenState extends State<LoginScreen> {
       await ApiConfig.saveSession(
         token: resultado.accessToken,
         tienda: resultado.tienda,
+        role: resultado.role,
+        employeeName: resultado.employeeName,
       );
       if (!mounted) {
         return;

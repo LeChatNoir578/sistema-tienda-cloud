@@ -10,6 +10,7 @@ import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/models/deudor.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
+import 'package:sistema_tienda_cloud/screens/empleados_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/backup_dialog.dart';
@@ -857,6 +858,7 @@ void main() {
       'items': items,
       'total_debt': debe,
       'payments': [],
+      'created_by': 'Dueño',
       'created_at': '2026-12-18T10:00:00Z',
       'updated_at': '2026-12-18T10:00:00Z',
     };
@@ -914,6 +916,7 @@ void main() {
     expect(find.text('2 personas con cuenta pendiente'), findsOneWidget);
     expect(find.text('Doña María'), findsOneWidget);
     expect(find.text('Paga el sábado'), findsOneWidget);
+    expect(find.textContaining('Anotó: Dueño'), findsWidgets);
     expect(find.text('2× Coca-Cola'), findsOneWidget);
     expect(find.text('\$50.00'), findsOneWidget);
 
@@ -1339,5 +1342,143 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.textContaining('2026-12-19 12:30'), findsOneWidget);
+  });
+
+  testWidgets('Cajero: sin cortes, respaldo ni quitar; con cobrar y fiado', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Test',
+      role: 'cashier',
+      employeeName: 'Ana',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pump(tester, const DashboardScreen());
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Cajero: Ana'), findsOneWidget);
+    // Oculto para el cajero.
+    expect(find.text('Ver Ganancias / Cortes'), findsNothing);
+    expect(find.text('Quitar producto'), findsNothing);
+    expect(find.byIcon(Icons.backup_outlined), findsNothing);
+    expect(find.byIcon(Icons.settings_outlined), findsNothing);
+    // Disponible para el cajero.
+    expect(find.text('Cobrar'), findsWidgets);
+    expect(find.textContaining('Alta R'), findsWidgets);
+    expect(find.text('Fiado / Deudores'), findsWidgets);
+  });
+
+  testWidgets('Empleados: lista, activa/desactiva y elimina', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Test',
+      role: 'owner',
+      employeeName: 'Dueño',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var empleados = <Map<String, dynamic>>[
+      {
+        'id': 'e1',
+        'name': 'Dueño',
+        'username': 'admin',
+        'role': 'owner',
+        'active': true,
+        'created_at': '2026-12-19T10:00:00Z',
+      },
+      {
+        'id': 'e2',
+        'name': 'Ana',
+        'username': 'ana_caja',
+        'role': 'cashier',
+        'active': true,
+        'created_at': '2026-12-19T11:00:00Z',
+      },
+    ];
+    final parches = <Map<String, dynamic>>[];
+    final eliminados = <String>[];
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/employees')) {
+        return http.Response(
+          jsonEncode(empleados),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'PATCH' && path.contains('/employees/')) {
+        final cuerpo = jsonDecode(request.body) as Map<String, dynamic>;
+        parches.add(cuerpo);
+        final id = path.split('/').last;
+        final index = empleados.indexWhere((e) => e['id'] == id);
+        empleados[index] = {
+          ...empleados[index],
+          if (cuerpo['active'] != null) 'active': cuerpo['active'],
+        };
+        return http.Response(
+          jsonEncode(empleados[index]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'DELETE' && path.contains('/employees/')) {
+        final id = path.split('/').last;
+        eliminados.add(id);
+        empleados.removeWhere((e) => e['id'] == id);
+        return http.Response(
+          jsonEncode({'ok': true, 'mensaje': 'Empleado eliminado'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: EmpleadosScreen(api: api),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('Dueño'), findsWidgets);
+    expect(find.text('@ana_caja'), findsOneWidget);
+
+    // Switch de Ana -> PATCH active:false.
+    await tester.tap(find.byType(Switch).first);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(parches.single['active'], isFalse);
+
+    // Eliminar a Ana (con confirmación).
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Eliminar'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(eliminados, ['e2']);
+    expect(find.text('Ana'), findsNothing);
   });
 }

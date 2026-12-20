@@ -955,7 +955,8 @@ class _CuentaTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   '${cuenta.hora} · ${cuenta.unidades} '
-                  '${cuenta.unidades == 1 ? 'artículo' : 'artículos'}',
+                  '${cuenta.unidades == 1 ? 'artículo' : 'artículos'}'
+                  '${(cuenta.creadoPor ?? '').isEmpty ? '' : ' · Cobró: ${cuenta.creadoPor}'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

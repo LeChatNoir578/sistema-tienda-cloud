@@ -290,6 +290,34 @@ async def _seed_categories(db: AsyncIOMotorDatabase) -> None:
         logger.info("Las categorías base ya fueron creadas.")
 
 
+async def _backfill_roles(db: AsyncIOMotorDatabase) -> None:
+    """Cuentas existentes pasan a `owner` (dueño) sin romper su login."""
+    ahora = datetime.now(timezone.utc)
+    try:
+        await db.usuarios.update_many(
+            {"role": {"$exists": False}},
+            {"$set": {"role": "owner", "active": True}},
+        )
+        await db.usuarios.update_many(
+            {"active": {"$exists": False}}, {"$set": {"active": True}}
+        )
+        await db.usuarios.update_many(
+            {"store_id": {"$exists": False}, "tienda_id": {"$exists": True}},
+            {"$set": {"store_id": "$tienda_id"}},
+        )
+        await db.usuarios.update_many(
+            {"display_name": {"$exists": False}},
+            {"$set": {"display_name": "Dueño", "actualizado_en": ahora}},
+        )
+        # Quienes tenían rol de vendedor no deberían quedar como dueño.
+        await db.usuarios.update_many(
+            {"role": "owner", "rol": {"$in": ["vendedor", "cajero", "cashier"]}},
+            {"$set": {"role": "cashier"}},
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudieron normalizar los roles: %s", exc)
+
+
 async def _seed_admin(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
     """Crea admin/admin123 si no existe usuario para el negocio por defecto."""
     existe = await db.usuarios.count_documents(
@@ -326,6 +354,7 @@ async def init_db() -> AsyncIOMotorDatabase:
     await _drop_legacy_indexes(db)
     await _create_indexes(db)
     await _seed_categories(db)
+    await _backfill_roles(db)
     await _seed_admin(db, tienda_id)
     logger.info(
         "MongoDB Atlas conectado (base de datos: %s).", config.MONGODB_DB

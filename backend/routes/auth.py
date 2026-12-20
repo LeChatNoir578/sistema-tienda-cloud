@@ -9,7 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 from ..database import DEFAULT_TENANT_ID, get_db
-from ..dependencies import get_current_user
+from ..dependencies import (
+    get_current_user,
+    nombre_empleado,
+    rol_efectivo,
+)
 from ..models import LoginRequest, RegisterRequest, TokenResponse, UsuarioOut
 from ..security import create_access_token, hash_password, verify_password
 from ..serializers import doc_to_api
@@ -41,10 +45,14 @@ async def register(payload: RegisterRequest) -> TokenResponse:
     }
     usuario_doc = {
         "tienda_id": str(tienda_oid),
+        "store_id": str(tienda_oid),
         "username": payload.username,
         "password_hash": hash_password(payload.password),
         "nombre_tienda": payload.nombre_tienda,
         "rol": "admin",
+        "role": "owner",
+        "display_name": "Dueño",
+        "active": True,
         "creado_en": ahora,
     }
 
@@ -65,12 +73,17 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         rol="admin",
         tienda=payload.nombre_tienda,
         tienda_id=str(tienda_oid),
+        role="owner",
+        employee_name="Dueño",
     )
     return TokenResponse(
         access_token=token,
         token_type="bearer",
         tienda=payload.nombre_tienda,
         tienda_id=str(tienda_oid),
+        role="owner",
+        store_id=str(tienda_oid),
+        employee_name="Dueño",
     )
 
 
@@ -90,20 +103,34 @@ async def login(credentials: LoginRequest) -> TokenResponse:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if usuario.get("active") is False:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tu cuenta está desactivada. Pide al dueño que la active.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     tienda = usuario.get("nombre_tienda") or "Mi Tienda"
     tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
+    role = rol_efectivo(usuario)
+    employee_name = nombre_empleado(usuario)
     token = create_access_token(
         user_id=str(usuario["_id"]),
         username=usuario["username"],
         rol=usuario.get("rol", "vendedor"),
         tienda=tienda,
         tienda_id=tienda_id,
+        role=role,
+        employee_name=employee_name,
     )
     return TokenResponse(
         access_token=token,
         token_type="bearer",
         tienda=tienda,
         tienda_id=tienda_id,
+        role=role,
+        store_id=tienda_id,
+        employee_name=employee_name,
     )
 
 
@@ -111,11 +138,15 @@ async def login(credentials: LoginRequest) -> TokenResponse:
 async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
     """Devuelve el perfil del usuario autenticado."""
     data = doc_to_api(usuario) or {}
+    tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
     return UsuarioOut(
         id=data["id"],
         username=data["username"],
         nombre_tienda=data.get("nombre_tienda", "Mi Tienda"),
         rol=data.get("rol", "vendedor"),
         tienda_id=data.get("tienda_id"),
+        role=rol_efectivo(usuario),
+        store_id=tienda_id,
+        employee_name=nombre_empleado(usuario),
         creado_en=data.get("creado_en"),
     )

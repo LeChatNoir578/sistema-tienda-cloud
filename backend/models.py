@@ -90,6 +90,9 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     tienda: str
     tienda_id: Optional[str] = None
+    role: str = "owner"
+    store_id: Optional[str] = None
+    employee_name: Optional[str] = None
 
 
 class UsuarioOut(BaseModel):
@@ -98,7 +101,73 @@ class UsuarioOut(BaseModel):
     nombre_tienda: str
     rol: str
     tienda_id: Optional[str] = None
+    role: Optional[str] = None
+    store_id: Optional[str] = None
+    employee_name: Optional[str] = None
     creado_en: Optional[datetime] = None
+
+
+class EmpleadoCreate(BaseModel):
+    """Sub-usuario (cajero) dentro de una tienda."""
+
+    name: str = Field(min_length=1, max_length=80)
+    username: str = Field(min_length=3, max_length=60)
+    password: str = Field(min_length=4, max_length=200)
+    role: Literal["cashier"] = "cashier"
+
+    @field_validator("name")
+    @classmethod
+    def _name_limpio(cls, value: str) -> str:
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre no puede estar vacío")
+        return limpio
+
+    @field_validator("username")
+    @classmethod
+    def _username_limpio(cls, value: str) -> str:
+        limpio = value.strip().lower().replace(" ", "_")
+        if not limpio:
+            raise ValueError("El usuario no puede estar vacío")
+        return limpio
+
+
+class EmpleadoUpdate(BaseModel):
+    """Cambios permitidos sobre un empleado (todos opcionales)."""
+
+    name: Optional[str] = Field(default=None, max_length=80)
+    username: Optional[str] = Field(default=None, min_length=3, max_length=60)
+    password: Optional[str] = Field(default=None, min_length=4, max_length=200)
+    active: Optional[bool] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        limpio = " ".join(value.split())
+        if not limpio:
+            raise ValueError("El nombre no puede estar vacío")
+        return limpio
+
+    @field_validator("username")
+    @classmethod
+    def _username_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        limpio = value.strip().lower().replace(" ", "_")
+        if not limpio:
+            raise ValueError("El usuario no puede estar vacío")
+        return limpio
+
+
+class EmpleadoOut(BaseModel):
+    id: str
+    name: str
+    username: str
+    role: str = "cashier"
+    active: bool = True
+    created_at: Optional[datetime] = None
 
 
 # ---------------------------------------------------------------------------
@@ -427,6 +496,8 @@ class CuentaRecienteOut(BaseModel):
     total: float
     monto_recibido: float
     cambio: float
+    created_by: Optional[str] = None
+    created_by_role: Optional[str] = None
     items: list[VentaItemOut] = Field(default_factory=list)
 
 
@@ -528,6 +599,9 @@ class DeudorOut(BaseModel):
     items: list[DeudorItem] = Field(default_factory=list)
     total_debt: float = 0
     payments: list[dict] = Field(default_factory=list)
+    created_by: Optional[str] = None
+    created_by_role: Optional[str] = None
+    ultimo_movimiento_por: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

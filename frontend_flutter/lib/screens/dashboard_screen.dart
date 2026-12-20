@@ -29,6 +29,7 @@ import '../widgets/landscape_background.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
 import 'deudores_screen.dart';
+import 'empleados_screen.dart';
 import 'login_screen.dart';
 import 'reportes_dashboard_screen.dart';
 
@@ -515,6 +516,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Abre la gestión de empleados (solo dueño).
+  Future<void> _abrirEmpleados() async {
+    await Navigator.of(context).push(EmpleadosScreen.route());
+  }
+
   /// Abre la sección de respaldo y exportación de datos.
   Future<void> _abrirRespaldo() async {
     await BackupDialog.show(context, api: _api, theme: _theme);
@@ -728,15 +734,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         color: AppTheme.ivory,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Panel de inventario · ${_productos.length} productos',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.mint,
-                      ),
+                    const SizedBox(height: 3),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Quién está en turno: "Dueño" o "Cajero: Ana".
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.sand.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: AppTheme.sand.withValues(alpha: 0.40),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.badge_outlined,
+                                  size: 10,
+                                  color: AppTheme.sand,
+                                ),
+                                const SizedBox(width: 3),
+                                Flexible(
+                                  child: Text(
+                                    ApiConfig.isOwner
+                                        ? 'Dueño'
+                                        : 'Cajero: ${ApiConfig.employeeName}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.sand,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -755,23 +798,83 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onPressed: _saliendo ? null : _cerrarSesion,
           );
 
-          final backup = GlassIconButton(
-            icon: Icons.backup_outlined,
-            tooltip: 'Respaldo de Datos',
-            onPressed: _saliendo ? null : _abrirRespaldo,
-          );
+          // Un solo botón de administración agrupa Respaldo y Empleados
+          // (menos ancho en móvil, sin BackdropFilter).
+          final adminMenu = ApiConfig.isOwner
+              ? PopupMenuButton<String>(
+                  tooltip: 'Administración',
+                  padding: EdgeInsets.zero,
+                  color: const Color(0xF21C1C1E),
+                  elevation: 8,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: AppTheme.glassBorder),
+                  ),
+                  onSelected: (valor) {
+                    if (valor == 'empleados') {
+                      _abrirEmpleados();
+                    } else if (valor == 'respaldo') {
+                      _abrirRespaldo();
+                    }
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem<String>(
+                      value: 'empleados',
+                      height: 44,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.badge_outlined,
+                            size: 18,
+                            color: AppTheme.sand,
+                          ),
+                          SizedBox(width: 8),
+                          Text('Empleados', style: TextStyle(fontSize: 14)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'respaldo',
+                      height: 44,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.backup_outlined,
+                            size: 18,
+                            color: AppTheme.sand,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Respaldo de Datos',
+                            style: TextStyle(fontSize: 14),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  child: GlassIcon(
+                    icon: Icons.settings_outlined,
+                    size: 44,
+                    iconSize: 22,
+                    color: AppTheme.sand,
+                  ),
+                )
+              : null;
 
           // Botón grande de acceso a la segunda pantalla de cortes.
-          final reportes = SizedBox(
-            height: 56,
-            child: GlassButton(
-              label: 'Ver Ganancias / Cortes',
-              icon: Icons.bar_chart_rounded,
-              primary: true,
-              expanded: false,
-              onPressed: _saliendo ? null : _abrirReportes,
-            ),
-          );
+          // El cajero no puede ver cortes ni totales (solo el dueño).
+          final reportes = ApiConfig.isOwner
+              ? SizedBox(
+                  height: 56,
+                  child: GlassButton(
+                    label: 'Ver Ganancias / Cortes',
+                    icon: Icons.bar_chart_rounded,
+                    primary: true,
+                    expanded: false,
+                    onPressed: _saliendo ? null : _abrirReportes,
+                  ),
+                )
+              : const SizedBox.shrink();
 
           if (compact) {
             return Column(
@@ -782,8 +885,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     Expanded(child: brand),
                     const SizedBox(width: 8),
                     cuentaChip,
-                    const SizedBox(width: 8),
-                    backup,
+                    if (adminMenu != null) ...[
+                      const SizedBox(width: 8),
+                      adminMenu,
+                    ],
                     const SizedBox(width: 8),
                     logout,
                   ],
@@ -801,8 +906,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               reportes,
               const SizedBox(width: 10),
               cuentaChip,
-              const SizedBox(width: 10),
-              backup,
+              if (adminMenu != null) ...[const SizedBox(width: 10), adminMenu],
               const SizedBox(width: 10),
               logout,
             ],
@@ -894,15 +998,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       vertical: horizontal,
       dense: dense,
     );
-    final quitar = _ActionTile(
-      icon: Icons.remove_rounded,
-      title: 'Quitar producto',
-      subtitle: 'Ajustar stock o eliminar',
-      accent: AppTheme.amber,
-      onTap: _abrirQuitar,
-      vertical: horizontal,
-      dense: dense,
-    );
+    // Borrar productos es exclusivo del dueño; el cajero conserva editar.
+    final quitar = ApiConfig.isOwner
+        ? _ActionTile(
+            icon: Icons.remove_rounded,
+            title: 'Quitar producto',
+            subtitle: 'Ajustar stock o eliminar',
+            accent: AppTheme.amber,
+            onTap: _abrirQuitar,
+            vertical: horizontal,
+            dense: dense,
+          )
+        : null;
     final cobrar = _ActionTile(
       icon: Icons.payments_rounded,
       title: 'Cobrar',
@@ -983,8 +1090,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: quitar),
-                      const SizedBox(width: 10),
+                      if (quitar != null) ...[
+                        Expanded(child: quitar),
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(child: cobrar),
                     ],
                   ),
@@ -998,8 +1107,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: 12),
             agregar,
             const SizedBox(height: 12),
-            quitar,
-            const SizedBox(height: 12),
+            if (quitar != null) ...[quitar, const SizedBox(height: 12)],
             cobrar,
             const SizedBox(height: 12),
             fiado,

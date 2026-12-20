@@ -13,7 +13,12 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user, object_id_or_400
+from ..dependencies import (
+    get_current_tienda,
+    get_current_user,
+    object_id_or_400,
+    require_owner,
+)
 from ..models import (
     AjusteStock,
     CATEGORIA_GENERAL,
@@ -592,6 +597,7 @@ async def ajustar_stock(
 async def eliminar_producto(
     producto_id: str,
     tienda_id: str = Depends(get_current_tienda),
+    _dueno: dict = Depends(require_owner),
 ) -> MensajeOut:
     """Elimina un producto por ID. Los movimientos históricos se conservan."""
     oid: ObjectId = object_id_or_400(producto_id)
