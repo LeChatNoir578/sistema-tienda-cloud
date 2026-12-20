@@ -3,6 +3,7 @@ import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
 
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 
 import '../config/api_config.dart';
@@ -13,6 +14,7 @@ import '../dialogs/checkout_dialog.dart';
 import '../dialogs/create_category_dialog.dart';
 import '../dialogs/edit_product_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
+import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
 import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
@@ -859,6 +861,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             if (modo == 'food') {
               Navigator.of(context).pushReplacement(FoodScreen.route());
             }
+          case 'idioma':
+            await IdiomaRegionDialog.show(
+              context,
+              api: ApiConfig.isOwner ? _api : null,
+            );
           case 'guia':
             await _abrirGuiaRapida();
           case 'salir':
@@ -867,13 +874,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
       },
       itemBuilder: (context) => [
         if (ApiConfig.isOwner) ...[
-          item('cortes', Icons.bar_chart_rounded, 'Ganancias / Cortes'),
-          item('empleados', Icons.badge_outlined, 'Empleados'),
-          item('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
+          item(
+            'cortes',
+            Icons.bar_chart_rounded,
+            AppSettings.t('ganancias_cortes'),
+          ),
+          item('empleados', Icons.badge_outlined, AppSettings.t('empleados')),
+          item(
+            'respaldo',
+            Icons.backup_outlined,
+            AppSettings.t('respaldo_datos'),
+          ),
           item('modo', Icons.swap_horiz_rounded, 'Cambiar a Modo Comida'),
         ],
-        item('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
-        item('salir', Icons.logout_rounded, 'Cerrar sesión'),
+        item('idioma', Icons.language_rounded, AppSettings.t('idioma_region')),
+        item('guia', Icons.help_outline_rounded, AppSettings.t('ver_guia')),
+        item('salir', Icons.logout_rounded, AppSettings.t('cerrar_sesion')),
       ],
       child: const GlassIcon(
         icon: Icons.settings_outlined,
@@ -964,7 +980,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           _BotonGigante(
             icon: Icons.payments_rounded,
-            label: 'COBRAR',
+            label: AppSettings.t('cobrar'),
             detalle: _cuenta.vacia
                 ? 'Cobra y suma productos'
                 : '${_cuenta.renglones} art. · ${formatMoney(_cuenta.total)}',
@@ -977,7 +993,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 child: _BotonGigante(
                   icon: Icons.menu_book_rounded,
-                  label: 'FIADO / LIBRETA',
+                  label: AppSettings.t('fiado_libreta'),
                   detalle: 'Deudores · envases',
                   onTap: _abrirDeudores,
                 ),
@@ -986,7 +1002,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 child: _BotonGigante(
                   icon: Icons.inventory_2_rounded,
-                  label: 'PRODUCTOS',
+                  label: AppSettings.t('productos'),
                   detalle: 'Buscar · alta · stock',
                   onTap: _abrirProductosMenu,
                 ),

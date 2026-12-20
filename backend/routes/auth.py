@@ -130,7 +130,7 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         if ObjectId.is_valid(tienda_id):
             tienda_doc = await get_db().negocios.find_one(
                 {"_id": ObjectId(tienda_id)},
-                {"status": 1, "business_mode": 1},
+                {"status": 1, "business_mode": 1, "language": 1, "currency_code": 1, "currency_symbol": 1, "country_phone_code": 1, "timezone": 1},
             )
         if (tienda_doc or {}).get("status") == "suspended":
             raise HTTPException(
@@ -160,6 +160,21 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         business_mode=(tienda_doc or {}).get("business_mode", "retail")
         if role != "superadmin"
         else None,
+        language=(tienda_doc or {}).get("language", "es")
+        if role != "superadmin"
+        else None,
+        currency_code=(tienda_doc or {}).get("currency_code", "MXN")
+        if role != "superadmin"
+        else None,
+        currency_symbol=(tienda_doc or {}).get("currency_symbol", "$")
+        if role != "superadmin"
+        else None,
+        country_phone_code=(tienda_doc or {}).get("country_phone_code", "52")
+        if role != "superadmin"
+        else None,
+        timezone=(tienda_doc or {}).get("timezone", "America/Mexico_City")
+        if role != "superadmin"
+        else None,
     )
 
 
@@ -170,11 +185,22 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
     role = rol_efectivo(usuario)
     tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
     business_mode = None
+    regional = {}
     if role != "superadmin" and ObjectId.is_valid(tienda_id):
         tienda = await get_db().negocios.find_one(
-            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+            {"_id": ObjectId(tienda_id)},
+            {"business_mode": 1, "language": 1, "currency_code": 1,
+             "currency_symbol": 1, "country_phone_code": 1, "timezone": 1},
         )
-        business_mode = (tienda or {}).get("business_mode", "retail")
+        tienda = tienda or {}
+        business_mode = tienda.get("business_mode", "retail")
+        regional = {
+            "language": tienda.get("language", "es"),
+            "currency_code": tienda.get("currency_code", "MXN"),
+            "currency_symbol": tienda.get("currency_symbol", "$"),
+            "country_phone_code": tienda.get("country_phone_code", "52"),
+            "timezone": tienda.get("timezone", "America/Mexico_City"),
+        }
     return UsuarioOut(
         id=data["id"],
         username=data["username"],
@@ -185,5 +211,10 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
         store_id=tienda_id,
         employee_name=nombre_empleado(usuario),
         business_mode=business_mode,
+        language=regional.get("language"),
+        currency_code=regional.get("currency_code"),
+        currency_symbol=regional.get("currency_symbol"),
+        country_phone_code=regional.get("country_phone_code"),
+        timezone=regional.get("timezone"),
         creado_en=data.get("creado_en"),
     )

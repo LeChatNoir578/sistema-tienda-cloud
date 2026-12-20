@@ -75,8 +75,22 @@ async def _recolectar(tienda_id: str) -> dict[str, list[dict[str, Any]]]:
     return salida
 
 
-def _nombre_archivo(prefijo: str, extension: str) -> str:
-    return f"{prefijo}_{ahora_local().strftime('%Y-%m-%d')}.{extension}"
+async def _tz(tienda_id: str) -> Optional[str]:
+    if not ObjectId.is_valid(tienda_id):
+        return None
+    tienda = await get_db().negocios.find_one(
+        {"_id": ObjectId(tienda_id)}, {"timezone": 1}
+    )
+    return (tienda or {}).get("timezone")
+
+
+def _nombre_archivo(
+    prefijo: str, extension: str, tz_nombre: Optional[str] = None
+) -> str:
+    return (
+        f"{prefijo}_{ahora_local(tz_nombre).strftime('%Y-%m-%d')}"
+        f".{extension}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -88,14 +102,17 @@ async def exportar_json(
 ) -> Response:
     """Respaldo completo de la tienda en un .json descargable."""
     datos = await _recolectar(tienda_id)
+    tz_nombre = await _tz(tienda_id)
     payload = {
         "tienda_id": tienda_id,
-        # Zona horaria de la tienda (America/Mexico_City).
-        "exported_at": localizar(datetime.now(timezone.utc)).isoformat(),
+        # Zona horaria configurada de la tienda.
+        "exported_at": localizar(
+            datetime.now(timezone.utc), tz_nombre
+        ).isoformat(),
         **datos,
     }
     contenido = json.dumps(payload, ensure_ascii=False, indent=2)
-    nombre = _nombre_archivo("respaldo_tienda", "json")
+    nombre = _nombre_archivo("respaldo_tienda", "json", tz_nombre)
     return Response(
         content=contenido,
         media_type="application/json",
@@ -228,7 +245,9 @@ async def exportar_csv(
     # BOM para que Excel reconozca acentos (utf-8-sig).
     contenido = "\ufeff" + buffer.getvalue()
     nombre = _nombre_archivo(
-        PREFIJOS_CSV.get(collection, collection), "csv"
+        PREFIJOS_CSV.get(collection, collection),
+        "csv",
+        await _tz(tienda_id),
     )
     return Response(
         content=contenido.encode("utf-8"),
@@ -265,7 +284,10 @@ async def crear_snapshot(
     documento = {
         "tienda_id": tienda_id,
         "creado_en": ahora,
-        "exported_at": localizar(ahora).isoformat(),
+        "exported_at": localizar(
+            ahora,
+            await _tz(tienda_id),
+        ).isoformat(),
         "resumen": resumen,
         "data": datos,
         "usuario_id": str(usuario["_id"]),

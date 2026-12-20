@@ -12,7 +12,7 @@ from ..dependencies import (
     get_current_user,
     require_owner,
 )
-from ..models import StoreConfigUpdate
+from ..models import StoreConfigUpdate, StoreSettingsUpdate
 
 router = APIRouter(prefix="/store", tags=["Mi Tienda"])
 
@@ -33,6 +33,7 @@ async def ver_tienda(usuario: dict = Depends(get_current_user)) -> dict:
         "nombre": tienda.get("nombre", "Mi Tienda"),
         "business_mode": tienda.get("business_mode", "retail"),
         "status": tienda.get("status", "active"),
+        **_regionales(tienda),
     }
 
 
@@ -116,4 +117,91 @@ async def ver_modo_tienda(tienda_id: str = Depends(get_current_tienda)) -> dict:
         "id": str(tienda["_id"]),
         "nombre": tienda.get("nombre", "Mi Tienda"),
         "business_mode": tienda.get("business_mode", "retail"),
+    }
+
+
+REGIONALES = (
+    "language",
+    "currency_code",
+    "currency_symbol",
+    "country_phone_code",
+    "timezone",
+)
+
+DEFAULTS = {
+    "language": "es",
+    "currency_code": "MXN",
+    "currency_symbol": "$",
+    "country_phone_code": "52",
+    "timezone": "America/Mexico_City",
+}
+
+
+def _regionales(tienda: dict) -> dict:
+    return {
+        campo: tienda.get(campo) or DEFAULTS[campo] for campo in REGIONALES
+    }
+
+
+@router_stores.get("/settings")
+async def ver_settings(tienda_id: str = Depends(get_current_tienda)) -> dict:
+    """Configuración regional actual de la tienda."""
+    if not ObjectId.is_valid(tienda_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    tienda = await get_db().negocios.find_one({"_id": ObjectId(tienda_id)})
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    return {
+        "id": str(tienda["_id"]),
+        "nombre": tienda.get("nombre", "Mi Tienda"),
+        "business_mode": tienda.get("business_mode", "retail"),
+        **_regionales(tienda),
+    }
+
+
+@router_stores.patch("/settings")
+async def cambiar_settings(
+    payload: StoreSettingsUpdate,
+    tienda_id: str = Depends(get_current_tienda),
+    _dueno: dict = Depends(require_owner),
+) -> dict:
+    """Actualiza idioma, moneda, lada de WhatsApp y zona horaria (dueño)."""
+    if not ObjectId.is_valid(tienda_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    cambios = {
+        campo: getattr(payload, campo)
+        for campo in REGIONALES
+        if getattr(payload, campo) is not None
+    }
+    if not cambios:
+        return await ver_settings(tienda_id=tienda_id)
+
+    if "currency_symbol" in cambios:
+        cambios["currency_symbol"] = cambios["currency_symbol"].strip() or "$"
+    if "country_phone_code" in cambios:
+        solo_digitos = "".join(
+            ch for ch in cambios["country_phone_code"] if ch.isdigit()
+        )
+        cambios["country_phone_code"] = solo_digitos or "52"
+
+    tienda = await get_db().negocios.find_one_and_update(
+        {"_id": ObjectId(tienda_id)},
+        {"$set": cambios},
+        return_document=ReturnDocument.AFTER,
+    )
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    return {
+        "id": str(tienda["_id"]),
+        "nombre": tienda.get("nombre", "Mi Tienda"),
+        "business_mode": tienda.get("business_mode", "retail"),
+        **_regionales(tienda),
     }

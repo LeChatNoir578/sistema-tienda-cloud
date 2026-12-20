@@ -26,6 +26,9 @@ import 'package:sistema_tienda_cloud/models/cuenta.dart';
 import 'package:sistema_tienda_cloud/models/producto.dart';
 import 'package:sistema_tienda_cloud/services/api_service.dart';
 import 'package:sistema_tienda_cloud/config/api_config.dart';
+import 'package:sistema_tienda_cloud/config/app_settings.dart';
+import 'package:sistema_tienda_cloud/l10n/app_strings.dart';
+import 'package:sistema_tienda_cloud/utils/formatters.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
@@ -2152,5 +2155,72 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Cambiar a Modo Tienda (Abarrotes)'), findsOneWidget);
+  });
+
+  testWidgets('Idiomas es/en/ur y RTL para urdu', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(() async {
+      await AppSettings.configure(
+        language: 'es',
+        currencyCode: 'MXN',
+        currencySymbol: r'$',
+        countryPhoneCode: '52',
+        timezone: 'America/Mexico_City',
+      );
+    });
+
+    expect(AppStrings.of('cobrar', 'es'), 'COBRAR');
+    expect(AppStrings.of('cobrar', 'en'), 'CHARGE');
+    expect(AppStrings.of('cobrar', 'ur'), 'وصولی کریں');
+
+    await AppSettings.configure(language: 'ur');
+    expect(AppSettings.esRtl, isTrue);
+    expect(AppSettings.direccion, TextDirection.rtl);
+
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ur'),
+        builder: (context, child) => Directionality(
+          textDirection: AppSettings.direccion,
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: const LoginScreen(),
+      ),
+    );
+    await tester.pump();
+
+    // RTL aplicado y textos en urdu.
+    final direction = Directionality.of(tester.element(find.byType(Form)));
+    expect(direction, TextDirection.rtl);
+    expect(find.text('صارف'), findsOneWidget);
+    expect(find.text('پاس ورڈ'), findsOneWidget);
+    expect(find.text('پینل میں داخل ہوں'), findsOneWidget);
+
+    // Con inglés vuelve a LTR.
+    await AppSettings.configure(language: 'en');
+    expect(AppSettings.direccion, TextDirection.ltr);
+  });
+
+  test('formatMoney usa el símbolo de la tienda (Rs, \$)', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await AppSettings.configure(currencySymbol: r'$');
+    expect(formatMoney(1250), r'$1,250.00');
+    await AppSettings.configure(currencySymbol: 'Rs');
+    expect(formatMoney(1250), 'Rs 1,250.00');
+    await AppSettings.configure(currencySymbol: r'$');
+  });
+
+  test('WhatsApp usa la lada del país configurado', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await AppSettings.configure(countryPhoneCode: '92');
+    expect(AppSettings.telefonoCompleto('300 1234567'), '923001234567');
+    expect(AppSettings.telefonoCompleto('0300-1234567'), '923001234567');
+    await AppSettings.configure(countryPhoneCode: '52');
+    expect(AppSettings.telefonoCompleto('5512345678'), '525512345678');
   });
 }

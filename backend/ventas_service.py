@@ -99,7 +99,14 @@ async def registrar_cobro(
 
     cambio = _redondear(max(recibido - total, 0))
     ahora = datetime.now(timezone.utc)
-    etiquetas = etiquetas_fecha(ahora)
+    # Etiquetas del corte en la zona horaria configurada de la tienda.
+    tz_nombre = None
+    if ObjectId.is_valid(tienda_id):
+        tienda = await db.negocios.find_one(
+            {"_id": ObjectId(tienda_id)}, {"timezone": 1}
+        )
+        tz_nombre = (tienda or {}).get("timezone")
+    etiquetas = etiquetas_fecha(ahora, tz_nombre)
     aplicados: list[tuple[ObjectId, int]] = []
     movimientos: list[dict[str, Any]] = []
 

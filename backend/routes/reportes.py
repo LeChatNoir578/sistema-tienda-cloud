@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from bson import ObjectId
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, Optional
 
@@ -64,6 +65,16 @@ MESES = (
     "noviembre",
     "diciembre",
 )
+
+
+async def _tz_de_tienda(tienda_id: str) -> Optional[str]:
+    """Zona horaria configurada de la tienda (None usa la de México)."""
+    if not ObjectId.is_valid(tienda_id):
+        return None
+    tienda = await get_db().negocios.find_one(
+        {"_id": ObjectId(tienda_id)}, {"timezone": 1}
+    )
+    return (tienda or {}).get("timezone")
 
 
 def _redondear(valor: Any) -> float:
@@ -139,13 +150,15 @@ async def _desglose_semana(
     return desglose
 
 
-def _cuenta_reciente(documento: dict[str, Any]) -> CuentaRecienteOut:
+def _cuenta_reciente(
+    documento: dict[str, Any], tz_nombre: Optional[str] = None
+) -> CuentaRecienteOut:
     """Convierte un documento de venta en el ticket legible de la lista."""
     fecha = documento.get("fecha")
     local = (
-        localizar(fecha)
+        localizar(fecha, tz_nombre)
         if isinstance(fecha, datetime)
-        else ahora_local()
+        else ahora_local(tz_nombre)
     )
 
     items: list[VentaItemOut] = []
@@ -239,7 +252,8 @@ async def resumen_reportes(
     tienda_id: str = Depends(get_current_tienda),
 ) -> ResumenReportesOut:
     """Totales de hoy, semana y mes, más las últimas 20 cuentas del negocio."""
-    local = ahora_local()
+    tz_nombre = await _tz_de_tienda(tienda_id)
+    local = ahora_local(tz_nombre)
     hoy_str = local.strftime("%Y-%m-%d")
     inicio_semana = local.date() - timedelta(days=local.weekday())
     fin_semana = inicio_semana + timedelta(days=6)
@@ -275,7 +289,7 @@ async def resumen_reportes(
         ),
         mes_actual=mes,
         ultimas_cuentas=[
-            _cuenta_reciente(documento) for documento in documentos
+            _cuenta_reciente(documento, tz_nombre) for documento in documentos
         ],
     )
 
@@ -289,7 +303,7 @@ async def historico_ventas(
     tienda_id: str = Depends(get_current_tienda),
 ) -> HistoricoOut:
     """Historial de semanas o meses anteriores para comparar el negocio."""
-    local = ahora_local()
+    local = ahora_local(await _tz_de_tienda(tienda_id))
 
     if periodo == "semanal":
         anio, semana, _ = local.isocalendar()
@@ -349,7 +363,7 @@ async def resumen_comida(
     tienda_id: str = Depends(get_current_tienda),
 ) -> FoodSummaryOut:
     """Corte del Modo Comida: por empleado, tipo de servicio y top 5."""
-    local = ahora_local()
+    local = ahora_local(await _tz_de_tienda(tienda_id))
     if fecha:
         try:
             base = date.fromisoformat(fecha)

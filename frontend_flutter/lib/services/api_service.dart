@@ -39,6 +39,11 @@ class LoginResult {
     this.storeId,
     this.employeeName,
     this.businessMode,
+    this.language,
+    this.currencyCode,
+    this.currencySymbol,
+    this.countryPhoneCode,
+    this.timezone,
   });
 
   final String accessToken;
@@ -49,6 +54,11 @@ class LoginResult {
   final String? storeId;
   final String? employeeName;
   final String? businessMode;
+  final String? language;
+  final String? currencyCode;
+  final String? currencySymbol;
+  final String? countryPhoneCode;
+  final String? timezone;
 }
 
 /// Cliente HTTP de la API del Sistema de Tienda Cloud.
@@ -260,6 +270,11 @@ class ApiService {
           storeId: data['store_id']?.toString(),
           employeeName: data['employee_name']?.toString(),
           businessMode: data['business_mode']?.toString(),
+          language: data['language']?.toString(),
+          currencyCode: data['currency_code']?.toString(),
+          currencySymbol: data['currency_symbol']?.toString(),
+          countryPhoneCode: data['country_phone_code']?.toString(),
+          timezone: data['timezone']?.toString(),
         );
       } on ApiException catch (error) {
         final reintentable = error.statusCode == 408 || error.statusCode == 503;
@@ -310,6 +325,11 @@ class ApiService {
       storeId: data['store_id']?.toString(),
       employeeName: data['employee_name']?.toString() ?? 'Dueño',
       businessMode: data['business_mode']?.toString() ?? businessMode,
+      language: data['language']?.toString(),
+      currencyCode: data['currency_code']?.toString(),
+      currencySymbol: data['currency_symbol']?.toString(),
+      countryPhoneCode: data['country_phone_code']?.toString(),
+      timezone: data['timezone']?.toString(),
     );
   }
 
@@ -582,6 +602,7 @@ class ApiService {
   Future<Deudor> crearDeudor({
     required String nombre,
     String? motivo,
+    String? telefono,
     List<DeudorItem> items = const <DeudorItem>[],
     double? total,
   }) async {
@@ -591,6 +612,7 @@ class ApiService {
       body: {
         'name': nombre.trim(),
         if ((motivo ?? '').trim().isNotEmpty) 'reason': motivo!.trim(),
+        if ((telefono ?? '').trim().isNotEmpty) 'telefono': telefono!.trim(),
         if (items.isNotEmpty)
           'items': items.map((item) => item.toJson()).toList(),
         'total_debt': ?total,
@@ -1174,6 +1196,26 @@ class ApiService {
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al sincronizar.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// Configuración regional real de la tienda (idioma, moneda, lada, zona).
+  Future<Map<String, dynamic>> getStoreSettings() async {
+    final data = await _request('GET', '/stores/settings');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del servidor.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// Guarda la configuración regional en la tienda (solo dueño).
+  Future<Map<String, dynamic>> actualizarSettings(
+    Map<String, dynamic> cambios,
+  ) async {
+    final data = await _request('PATCH', '/stores/settings', body: cambios);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del servidor.');
     }
     return Map<String, dynamic>.from(data);
   }

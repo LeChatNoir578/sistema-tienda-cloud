@@ -66,6 +66,7 @@ def _deudor_out(documento: dict[str, Any], duplicate: bool = False) -> DeudorOut
         id=data.get("id", ""),
         name=data.get("name", ""),
         reason=data.get("reason"),
+        telefono=data.get("telefono"),
         items=[DeudorItem(**item) for item in data.get("items", [])],
         total_debt=_redondear(data.get("total_debt", 0)),
         payments=data.get("payments", []),
@@ -89,7 +90,10 @@ async def _registrar_abono_en_corte(
     if monto <= 0:
         return
     db = get_db()
-    etiquetas = etiquetas_fecha(ahora)
+    tienda = await db.negocios.find_one(
+        {"_id": ObjectId(tienda_id)}, {"timezone": 1}
+    ) if ObjectId.is_valid(tienda_id) else None
+    etiquetas = etiquetas_fecha(ahora, (tienda or {}).get("timezone"))
     clave = f"{tienda_id}:abono-{etiquetas['dia_str']}"
     contador = await db.contadores.find_one_and_update(
         {"_id": clave},
@@ -192,6 +196,8 @@ async def crear_deudor(
         suma["$push"] = {"items": {"$each": items}}
     if payload.reason:
         suma["$set"]["reason"] = payload.reason
+    if payload.telefono:
+        suma["$set"]["telefono"] = payload.telefono
 
     existente = await db.debtors.find_one_and_update(
         {"tienda_id": tienda_id, "name_lower": nombre_lower},
@@ -213,6 +219,7 @@ async def crear_deudor(
         "name": payload.name,
         "name_lower": nombre_lower,
         "reason": payload.reason,
+        "telefono": payload.telefono,
         "items": items,
         "total_debt": monto,
         "payments": [],

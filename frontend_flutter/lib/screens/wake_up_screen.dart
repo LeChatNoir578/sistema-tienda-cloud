@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
+import '../config/app_settings.dart';
 import '../services/api_service.dart';
 import '../services/offline_queue.dart';
 import '../widgets/curved_lines_loader.dart';
@@ -123,8 +124,11 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
     // El modo real del backend manda sobre cualquier caché vieja.
     if (ApiConfig.isAuthenticated && ApiConfig.role != 'superadmin') {
       try {
-        final modo = await _api.getModoNegocio();
-        await ApiConfig.setBusinessMode(modo);
+        final settings = await _api.getStoreSettings();
+        await ApiConfig.setBusinessMode(
+          (settings['business_mode'] ?? 'retail').toString(),
+        );
+        await AppSettings.aplicarDelServidor(settings);
       } catch (_) {
         // Sin conexión se conserva el modo guardado.
       }

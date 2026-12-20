@@ -432,6 +432,26 @@ async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
         {"business_mode": {"$exists": False}},
         {"$set": {"business_mode": "retail"}},
     )
+    # Configuración regional (defaults de México; no afecta a tiendas ya creadas).
+    await db.negocios.update_many(
+        {"language": {"$exists": False}}, {"$set": {"language": "es"}}
+    )
+    await db.negocios.update_many(
+        {"currency_code": {"$exists": False}},
+        {"$set": {"currency_code": "MXN"}},
+    )
+    await db.negocios.update_many(
+        {"currency_symbol": {"$exists": False}},
+        {"$set": {"currency_symbol": "$"}},
+    )
+    await db.negocios.update_many(
+        {"country_phone_code": {"$exists": False}},
+        {"$set": {"country_phone_code": "52"}},
+    )
+    await db.negocios.update_many(
+        {"timezone": {"$exists": False}},
+        {"$set": {"timezone": "America/Mexico_City"}},
+    )
 
 
 async def _seed_admin(db: AsyncIOMotorDatabase, tienda_id: str) -> None:

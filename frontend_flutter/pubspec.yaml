@@ -1,13 +1,15 @@
 name: sistema_tienda_cloud
 description: "Inventario y facturación crystal glass para tienda (Flutter Web / móvil)."
 publish_to: "none"
-version: 2.12.1+1
+version: 2.13.0+1
 
 environment:
   sdk: ^3.12.2
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   cupertino_icons: ^1.0.8
   http: ^1.2.0

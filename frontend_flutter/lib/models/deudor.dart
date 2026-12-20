@@ -48,6 +48,7 @@ class Deudor {
     required this.id,
     required this.nombre,
     this.motivo,
+    this.telefono,
     this.items = const <DeudorItem>[],
     this.totalDeuda = 0,
     this.pagos = const <PagoDeudor>[],
@@ -60,6 +61,9 @@ class Deudor {
   final String id;
   final String nombre;
   final String? motivo;
+
+  /// Teléfono de la persona (para el recordatorio de WhatsApp).
+  final String? telefono;
   final List<DeudorItem> items;
   final double totalDeuda;
   final List<PagoDeudor> pagos;
@@ -80,6 +84,7 @@ class Deudor {
       id: id,
       nombre: nombre,
       motivo: motivo,
+      telefono: telefono,
       items: items,
       totalDeuda: totalDeuda ?? this.totalDeuda,
       pagos: pagos ?? this.pagos,
@@ -95,6 +100,7 @@ class Deudor {
       id: (json['id'] ?? '').toString(),
       nombre: (json['name'] ?? '').toString(),
       motivo: json['reason'] as String?,
+      telefono: json['telefono'] as String?,
       items: ((json['items'] as List?) ?? const [])
           .whereType<Map>()
           .map((item) => DeudorItem.fromJson(Map<String, dynamic>.from(item)))

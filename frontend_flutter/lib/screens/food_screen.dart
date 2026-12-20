@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
+import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
 import '../models/comida.dart';
 import '../models/turno.dart';
@@ -540,6 +542,11 @@ class _FoodScreenState extends State<FoodScreen> {
                       context,
                     ).pushReplacement(DashboardScreen.route());
                   }
+                case 'idioma':
+                  await IdiomaRegionDialog.show(
+                    context,
+                    api: ApiConfig.isOwner ? _api : null,
+                  );
                 case 'guia':
                   await _abrirGuia();
                 case 'salir':
@@ -566,6 +573,7 @@ class _FoodScreenState extends State<FoodScreen> {
                   'Cambiar a Modo Tienda (Abarrotes)',
                 ),
               ],
+              _ajusteItem('idioma', Icons.language_rounded, 'Idioma y Región'),
               _ajusteItem(
                 'guia',
                 Icons.help_outline_rounded,
@@ -683,11 +691,14 @@ class _FoodScreenState extends State<FoodScreen> {
       ),
       child: Row(
         children: [
-          for (final (i, entrada) in const [
-            (0, ('Pedido', Icons.add_shopping_cart_rounded)),
-            (1, ('Cuentas', Icons.receipt_long_outlined)),
-            (2, ('Cocina', Icons.local_fire_department_outlined)),
-            (3, ('Menú', Icons.restaurant_menu_rounded)),
+          for (final (i, entrada) in [
+            (0, (AppSettings.t('pedido'), Icons.add_shopping_cart_rounded)),
+            (1, (AppSettings.t('cuentas'), Icons.receipt_long_outlined)),
+            (
+              2,
+              (AppSettings.t('cocina'), Icons.local_fire_department_outlined),
+            ),
+            (3, (AppSettings.t('menu'), Icons.restaurant_menu_rounded)),
           ].indexed) ...[
             if (i > 0) const SizedBox(width: 4),
             Expanded(

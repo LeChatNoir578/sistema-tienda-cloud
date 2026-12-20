@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../config/api_config.dart';
+import '../config/app_settings.dart';
 import '../config/screen_theme.dart';
 import '../utils/navigation.dart';
 import '../dialogs/agregar_deudor_dialog.dart';
@@ -492,7 +493,7 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
         children: [
           Expanded(
             child: _SeccionTab(
-              label: 'Deudores',
+              label: AppSettings.t('deudores'),
               icon: Icons.account_balance_wallet_outlined,
               selected: _seccion == 0,
               onTap: () => _cambiarSeccion(0),
@@ -501,7 +502,7 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
           const SizedBox(width: 4),
           Expanded(
             child: _SeccionTab(
-              label: 'Importes',
+              label: AppSettings.t('importes'),
               icon: Icons.local_drink_outlined,
               selected: _seccion == 1,
               onTap: () => _cambiarSeccion(1),
@@ -510,7 +511,7 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
           const SizedBox(width: 4),
           Expanded(
             child: _SeccionTab(
-              label: 'Encargos',
+              label: AppSettings.t('encargos'),
               icon: Icons.receipt_long_outlined,
               selected: _seccion == 2,
               onTap: () => _cambiarSeccion(2),
@@ -1043,10 +1044,11 @@ class _DeudorCard extends StatelessWidget {
                 color: AppTheme.mint,
                 tooltip: 'Recordar por WhatsApp',
                 onPressed: () => abrirWhatsApp(
-                  'Hola ${deudor.nombre}, te recuerdo tu saldo pendiente de '
-                  '${formatMoney(deudor.totalDeuda)}'
-                  '${ApiConfig.tienda == null ? '' : ' en ${ApiConfig.tienda}'}. '
-                  '¡Gracias!',
+                  AppSettings.t('wa_recordatorio')
+                      .replaceAll('{nombre}', deudor.nombre)
+                      .replaceAll('{saldo}', formatMoney(deudor.totalDeuda))
+                      .replaceAll('{tienda}', ApiConfig.tienda ?? ''),
+                  telefono: AppSettings.telefonoCompleto(deudor.telefono),
                 ),
               ),
               if (puedeEliminar)

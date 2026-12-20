@@ -95,6 +95,11 @@ class TokenResponse(BaseModel):
     store_id: Optional[str] = None
     employee_name: Optional[str] = None
     business_mode: Optional[str] = None
+    language: Optional[str] = None
+    currency_code: Optional[str] = None
+    currency_symbol: Optional[str] = None
+    country_phone_code: Optional[str] = None
+    timezone: Optional[str] = None
 
 
 class UsuarioOut(BaseModel):
@@ -107,6 +112,11 @@ class UsuarioOut(BaseModel):
     store_id: Optional[str] = None
     employee_name: Optional[str] = None
     business_mode: Optional[str] = None
+    language: Optional[str] = None
+    currency_code: Optional[str] = None
+    currency_symbol: Optional[str] = None
+    country_phone_code: Optional[str] = None
+    timezone: Optional[str] = None
     creado_en: Optional[datetime] = None
 
 
@@ -558,6 +568,7 @@ class DeudorCreate(BaseModel):
     client_tx_id: Optional[str] = Field(default=None, max_length=80)
     name: str = Field(min_length=1, max_length=120)
     reason: Optional[str] = Field(default=None, max_length=300)
+    telefono: Optional[str] = Field(default=None, max_length=40)
     items: list[DeudorItem] = Field(default_factory=list, max_length=100)
     total_debt: Optional[float] = Field(default=None, ge=0, le=100_000_000)
 
@@ -906,6 +917,16 @@ class StoreConfigUpdate(BaseModel):
     """Cambio de modo de negocio desde Ajustes (solo dueño)."""
 
     business_mode: Literal["retail", "food"]
+
+
+class StoreSettingsUpdate(BaseModel):
+    """Configuración regional de la tienda (solo dueño)."""
+
+    language: Optional[Literal["es", "en", "ur"]] = None
+    currency_code: Optional[Literal["MXN", "PKR", "USD"]] = None
+    currency_symbol: Optional[str] = Field(default=None, max_length=8)
+    country_phone_code: Optional[str] = Field(default=None, max_length=6)
+    timezone: Optional[str] = Field(default=None, max_length=60)
 
 
 # ---------------------------------------------------------------------------

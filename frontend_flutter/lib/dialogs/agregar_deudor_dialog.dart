@@ -58,6 +58,7 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
   final _formKey = GlobalKey<FormState>();
   final _nombre = TextEditingController();
   final _motivo = TextEditingController();
+  final _telefono = TextEditingController();
   final _itemNombre = TextEditingController();
   final _itemPrecio = TextEditingController();
   final _total = TextEditingController();
@@ -84,6 +85,7 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
   void dispose() {
     _nombre.dispose();
     _motivo.dispose();
+    _telefono.dispose();
     _itemNombre.dispose();
     _itemPrecio.dispose();
     _total.dispose();
@@ -156,6 +158,7 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
         resultado = await widget.api.crearDeudor(
           nombre: _nombre.text,
           motivo: _motivo.text,
+          telefono: _telefono.text,
           items: _items,
           total: total,
         );
@@ -325,6 +328,14 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
                     controller: _motivo,
                     hint: 'Motivo o nota (opcional): "Paga el viernes"',
                     icon: Icons.sticky_note_2_outlined,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 12),
+                  GlassTextField(
+                    controller: _telefono,
+                    hint: 'Teléfono para WhatsApp (opcional)',
+                    icon: Icons.phone_outlined,
+                    keyboardType: TextInputType.phone,
                     textInputAction: TextInputAction.next,
                   ),
                   const SizedBox(height: 16),
