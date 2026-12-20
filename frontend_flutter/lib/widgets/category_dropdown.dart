@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_settings.dart';
 import '../theme/app_theme.dart';
 
 /// Una opción del [CategoryDropdown].
@@ -156,9 +157,9 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
                           itemBuilder: (context, index) {
                             if (index >= widget.options.length) {
                               return _OptionTile(
-                                option: const CategoryOption(
+                                option: CategoryOption(
                                   value: '__crear__',
-                                  label: '+ Crear nueva categoría',
+                                  label: AppSettings.t('crear_categoria'),
                                 ),
                                 selected: false,
                                 destacado: true,

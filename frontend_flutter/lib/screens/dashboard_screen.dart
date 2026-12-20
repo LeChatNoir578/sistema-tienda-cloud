@@ -1070,9 +1070,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Productos',
-                  style: TextStyle(
+                Text(
+                  AppSettings.t('productos_titulo'),
+                  style: const TextStyle(
                     fontSize: 19,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.ivory,
@@ -1081,23 +1081,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(height: 12),
                 _OpcionProducto(
                   icon: Icons.search_rounded,
-                  label: 'Buscar en mis productos',
+                  label: AppSettings.t('buscar_en_productos'),
                   onTap: () => Navigator.of(context).pop('buscar'),
                 ),
                 _OpcionProducto(
                   icon: Icons.add_rounded,
-                  label: 'Agregar producto',
+                  label: AppSettings.t('agregar_producto'),
                   onTap: () => Navigator.of(context).pop('agregar'),
                 ),
                 _OpcionProducto(
                   icon: Icons.bolt_rounded,
-                  label: 'Alta rápida con escáner',
+                  label: AppSettings.t('alta_rapida_escaner'),
                   onTap: () => Navigator.of(context).pop('alta'),
                 ),
                 if (ApiConfig.isOwner)
                   _OpcionProducto(
                     icon: Icons.remove_rounded,
-                    label: 'Quitar o ajustar producto',
+                    label: AppSettings.t('quitar_ajustar'),
                     onTap: () => Navigator.of(context).pop('quitar'),
                   ),
               ],
@@ -1214,16 +1214,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Productos',
-                        style: TextStyle(
+                      Text(
+                        AppSettings.t('productos_titulo'),
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.ivory,
                         ),
                       ),
                       Text(
-                        '$_totalUnidades unidades en existencia',
+                        '$_totalUnidades ${AppSettings.t('unidades_existencia')}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: AppTheme.mint,
@@ -1256,18 +1256,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
               value: _soloPendientes
                   ? '__pendientes__'
                   : (_categoriaFiltro ?? '__todas__'),
-              hint: 'Todas las categorías',
+              hint: AppSettings.t('todas_categorias'),
               icon: Icons.filter_list_rounded,
               onCreate: () =>
                   CreateCategoryDialog.show(context, api: _api, theme: _theme),
               options: [
-                const CategoryOption(
+                CategoryOption(
                   value: '__todas__',
-                  label: 'Todas las categorías',
+                  label: AppSettings.t('todas_categorias'),
                 ),
                 CategoryOption(
                   value: '__pendientes__',
-                  label: 'Pendientes de precio',
+                  label: AppSettings.t('pendientes_precio'),
                   badge: _pendientesCount > 0,
                 ),
                 for (final categoria in categorias)
@@ -1311,8 +1311,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       controller: _searchController,
                       focusNode: _searchFocus,
                       hint: compact
-                          ? 'Buscar producto...'
-                          : 'Buscar por nombre, código o categoría...',
+                          ? AppSettings.t('buscar_producto')
+                          : AppSettings.t('buscar_producto_largo'),
                       icon: Icons.search_rounded,
                       onChanged: _onBuscar,
                       suffix: ValueListenableBuilder<TextEditingValue>(
@@ -1454,7 +1454,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 4),
             child: GlassButton(
-              label: 'Cargar más productos',
+              label: AppSettings.t('cargar_mas'),
               icon: Icons.expand_more_rounded,
               onPressed: _buscando ? null : _cargarMas,
             ),

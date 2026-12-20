@@ -65,7 +65,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.13.0",
+    version="2.13.1",
     lifespan=lifespan,
 )
 

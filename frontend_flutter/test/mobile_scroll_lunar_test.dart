@@ -2223,4 +2223,35 @@ void main() {
     await AppSettings.configure(countryPhoneCode: '52');
     expect(AppSettings.telefonoCompleto('5512345678'), '525512345678');
   });
+
+  testWidgets('La sección de productos cambia con el idioma', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+    addTearDown(() => AppSettings.configure(language: 'es'));
+
+    await AppSettings.configure(language: 'en');
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pump(tester, const DashboardScreen());
+    await tester.pump(const Duration(seconds: 1));
+
+    // Título del panel y botón principal en inglés.
+    expect(find.text('Products'), findsWidgets);
+    expect(find.text('PRODUCTS'), findsOneWidget);
+    expect(find.text('Productos'), findsNothing);
+    expect(find.textContaining('units in stock'), findsOneWidget);
+
+    // En producción el ValueListenableBuilder raíz reconstruye la app;
+    // aquí se vuelve a montar para simular ese rebuild.
+    await AppSettings.configure(language: 'es');
+    await _pump(tester, const DashboardScreen());
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Productos'), findsWidgets);
+  });
 }
