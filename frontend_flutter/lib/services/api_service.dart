@@ -699,6 +699,47 @@ class ApiService {
     return 'Encargo entregado.';
   }
 
+  // ---------------------------------------------------------------------
+  // Respaldo y exportación
+  // ---------------------------------------------------------------------
+  /// Respaldo completo de la tienda (JSON ya decodificado).
+  Future<Map<String, dynamic>> exportarRespaldoJson() async {
+    final data = await _request('GET', '/backup/export-json');
+    if (data is! Map) {
+      throw ApiException(500, 'El respaldo del servidor es inválido.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// Exporta una colección en CSV (texto ya listo para Excel).
+  Future<String> exportarCsv(String coleccion) async {
+    final data = await _request('GET', '/backup/export-csv/$coleccion');
+    final texto = data is String ? data : (data?.toString() ?? '');
+    // `utf8.decode` descarta el BOM; Excel lo necesita para los acentos.
+    return texto.startsWith('\ufeff') ? texto : '\ufeff$texto';
+  }
+
+  /// Guarda una copia en la nube (collection `backups`, máximo 7).
+  Future<Map<String, dynamic>> guardarSnapshot() async {
+    final data = await _request('POST', '/backup/snapshot');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al guardar el respaldo.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// Metadatos de los respaldos guardados (sin los datos pesados).
+  Future<List<Map<String, dynamic>>> getSnapshots() async {
+    final data = await _request('GET', '/backup/snapshots');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de respaldos es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  }
+
   Future<ResumenReportes> getResumenReportes() async {
     final data = await _request('GET', '/reportes/resumen');
     if (data is! Map) {

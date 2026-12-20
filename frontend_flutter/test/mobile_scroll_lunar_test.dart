@@ -12,6 +12,7 @@ import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
+import 'package:sistema_tienda_cloud/dialogs/backup_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/manual_amount_pad.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
@@ -1215,5 +1216,128 @@ void main() {
     await tester.tap(find.text('Monto manual'));
     await tester.pump();
     expect(selected, 'manual');
+  });
+
+  testWidgets('Respaldo: descarga JSON/CSV y guarda copia en la nube', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var snapshots = [
+      {
+        'id': 's1',
+        'fecha': '2026-12-19T10:00:00-06:00',
+        'exported_at': '2026-12-19T10:00:00-06:00',
+        'resumen': {'products': 3},
+      },
+    ];
+    final downloads = <(String, String, String)>[];
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/backup/snapshots')) {
+        return http.Response(
+          jsonEncode(snapshots),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/backup/export-json')) {
+        return http.Response(
+          jsonEncode({
+            'exported_at': '2026-12-19T10:00:00-06:00',
+            'products': [
+              {'id': 'p1', 'nombre': 'Refresco'},
+            ],
+            'debtors': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' &&
+          path.endsWith('/backup/export-csv/products')) {
+        return http.Response.bytes(
+          utf8.encode(
+            '\ufeffnombre,codigo,categoria,especificaciones,precio\r\n'
+            'Refresco,R-1,Coca-Cola,600 ml,18.5\r\n',
+          ),
+          200,
+          headers: {'content-type': 'text/csv; charset=utf-8'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/backup/snapshot')) {
+        final meta = {
+          'id': 's2',
+          'fecha': '2026-12-19T12:30:00-06:00',
+          'exported_at': '2026-12-19T12:30:00-06:00',
+          'resumen': {'products': 3},
+        };
+        snapshots = [meta, ...snapshots];
+        return http.Response(
+          jsonEncode(meta),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: Scaffold(
+            body: BackupDialog(
+              api: api,
+              onDescargar: (nombre, contenido, mime) =>
+                  downloads.add((nombre, contenido, mime)),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.textContaining('Último respaldo guardado'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.text('Descargar Respaldo Completo (.json)'),
+    );
+    await tester.tap(find.text('Descargar Respaldo Completo (.json)'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(downloads, hasLength(1));
+    expect(downloads.first.$1, startsWith('respaldo_tienda_'));
+    expect(downloads.first.$1, endsWith('.json'));
+    expect(downloads.first.$2, contains('"exported_at"'));
+
+    await tester.ensureVisible(find.text('Exportar Inventario (.csv)'));
+    await tester.tap(find.text('Exportar Inventario (.csv)'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(downloads, hasLength(2));
+    expect(downloads.last.$1, startsWith('inventario_'));
+    expect(downloads.last.$2.startsWith('\ufeff'), isTrue);
+    expect(downloads.last.$3, 'text/csv');
+
+    await tester.ensureVisible(find.text('Guardar copia en la nube'));
+    await tester.tap(find.text('Guardar copia en la nube'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('2026-12-19 12:30'), findsOneWidget);
   });
 }

@@ -158,6 +158,12 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_orders_tienda_fecha",
     )
 
+    # Respaldos: se conservan los últimos 7 por tienda.
+    await db.backups.create_index(
+        [("tienda_id", ASCENDING), ("creado_en", DESCENDING)],
+        name="ix_backups_tienda_fecha",
+    )
+
     await db.facturas.create_index(
         [("tienda_id", ASCENDING), ("folio", ASCENDING)],
         unique=True,

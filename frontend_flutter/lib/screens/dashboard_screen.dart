@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/add_product_dialog.dart';
+import '../dialogs/backup_dialog.dart';
 import '../dialogs/checkout_dialog.dart';
 import '../dialogs/create_category_dialog.dart';
 import '../dialogs/edit_product_dialog.dart';
@@ -514,6 +515,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Abre la sección de respaldo y exportación de datos.
+  Future<void> _abrirRespaldo() async {
+    await BackupDialog.show(context, api: _api, theme: _theme);
+  }
+
   /// Abre Fiado / Deudores con los productos del carrito actual.
   Future<void> _abrirDeudores() async {
     final carrito = _cuenta.items
@@ -692,7 +698,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       borderRadius: 20,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 720;
+          // La barra completa (marca + cortes + cuenta + respaldo + salir)
+          // necesita ~900 px; debajo se apila en dos filas.
+          final compact = constraints.maxWidth < 900;
 
           final brand = Row(
             mainAxisSize: MainAxisSize.min,
@@ -747,6 +755,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onPressed: _saliendo ? null : _cerrarSesion,
           );
 
+          final backup = GlassIconButton(
+            icon: Icons.backup_outlined,
+            tooltip: 'Respaldo de Datos',
+            onPressed: _saliendo ? null : _abrirRespaldo,
+          );
+
           // Botón grande de acceso a la segunda pantalla de cortes.
           final reportes = SizedBox(
             height: 56,
@@ -769,6 +783,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(width: 8),
                     cuentaChip,
                     const SizedBox(width: 8),
+                    backup,
+                    const SizedBox(width: 8),
                     logout,
                   ],
                 ),
@@ -785,6 +801,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               reportes,
               const SizedBox(width: 10),
               cuentaChip,
+              const SizedBox(width: 10),
+              backup,
               const SizedBox(width: 10),
               logout,
             ],
