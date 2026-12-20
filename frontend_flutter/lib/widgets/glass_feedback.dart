@@ -107,7 +107,11 @@ class GlassLoading extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           // Pantalla de carga ligera (líneas curvas con pulsos suaves).
-          const CurvedLinesLoader(),
+          const CurvedLinesLoader(
+            lineColor: AppLoaderColors.line,
+            highlightColor: AppLoaderColors.highlight,
+            baseColor: AppLoaderColors.base,
+          ),
           if (message != null) ...[
             const SizedBox(height: 14),
             Text(

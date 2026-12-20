@@ -8,6 +8,10 @@ import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/main.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
+import 'package:sistema_tienda_cloud/screens/wake_up_screen.dart';
+import 'package:sistema_tienda_cloud/services/api_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   setUp(() async {
@@ -65,7 +69,7 @@ void main() {
     expect(theme.glassTintColor, const Color(0xFF1C3D42)); // Pallasite
   });
 
-  testWidgets('La app muestra la pantalla de login', (tester) async {
+  testWidgets('La app abre en la pantalla de carga', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -74,21 +78,30 @@ void main() {
     await tester.pumpWidget(const TiendaApp());
     await tester.pump();
 
+    expect(find.byType(WakeUpScreen), findsOneWidget);
     expect(find.text('Sistema Tienda'), findsOneWidget);
-    expect(find.text('Entrar al panel'), findsOneWidget);
-    expect(find.text('Crear perfil de negocio'), findsOneWidget);
-    expect(find.text('Usuario'), findsOneWidget);
-    expect(find.text('Contraseña'), findsOneWidget);
-
-    // Login limpio: sin textos técnicos ni configuración de servidor.
-    expect(find.text('Configurar servidor'), findsNothing);
-    expect(find.textContaining('Sesión protegida'), findsNothing);
-    expect(find.textContaining('onrender.com'), findsNothing);
-    expect(find.textContaining('Sistema de Tienda Cloud'), findsNothing);
-    expect(find.byIcon(Icons.nightlight_round), findsOneWidget);
+    expect(find.text('Iniciando sistema...'), findsOneWidget);
+    expect(find.text('Entrar al panel'), findsNothing);
   });
 
-  testWidgets('La app reanuda la sesión guardada sin pedir credenciales', (
+  ApiService apiSalud({bool responde = true}) {
+    return ApiService(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/health')) {
+          return responde
+              ? http.Response(
+                  '{"status":"ok"}',
+                  200,
+                  headers: {'content-type': 'application/json'},
+                )
+              : http.Response('{}', 503);
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+  }
+
+  testWidgets('La pantalla de carga entra al panel con sesión guardada', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 900);
@@ -96,13 +109,61 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await ApiConfig.saveSession(token: 'token-guardado', tienda: 'Mi Tienda');
-    await tester.pumpWidget(const TiendaApp());
+    await ApiConfig.saveSession(
+      token: 'token-guardado',
+      tienda: 'Mi Tienda',
+      role: 'owner',
+      employeeName: 'Dueño',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WakeUpScreen(
+          api: apiSalud(),
+          intervaloReintento: const Duration(milliseconds: 100),
+          transicion: const Duration(milliseconds: 10),
+        ),
+      ),
+    );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(DashboardScreen), findsOneWidget);
     expect(find.byType(LoginScreen), findsNothing);
+  });
+
+  testWidgets('Sin servidor muestra "Sin conexión" con Reintentar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await ApiConfig.saveSession(
+      token: 'token-guardado',
+      tienda: 'Mi Tienda',
+      role: 'owner',
+      employeeName: 'Dueño',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WakeUpScreen(
+          api: apiSalud(responde: false),
+          totalEspera: const Duration(seconds: 2),
+          intervaloReintento: const Duration(milliseconds: 100),
+          mostrarOfflineDesde: const Duration(seconds: 1),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Sin conexión al servidor'), findsOneWidget);
+    expect(find.text('Reintentar'), findsOneWidget);
+    expect(find.text('Entrar sin conexión'), findsOneWidget);
   });
 
   testWidgets('El login recuerda el último usuario (nunca la contraseña)', (

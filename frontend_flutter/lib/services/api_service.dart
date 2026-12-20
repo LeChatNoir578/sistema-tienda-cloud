@@ -216,6 +216,13 @@ class ApiService {
     }
   }
 
+  /// Despierta el backend consultando `/health` (sin sesión).
+  Future<void> verificarSalud({
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    await _request('GET', '/health', auth: false, timeout: timeout);
+  }
+
   Future<LoginResult> login({
     required String username,
     required String password,
