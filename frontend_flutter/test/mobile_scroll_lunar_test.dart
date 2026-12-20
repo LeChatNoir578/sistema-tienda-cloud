@@ -2287,4 +2287,79 @@ void main() {
       'Movido a Coca-Cola',
     );
   });
+
+  testWidgets('La luna abre el acceso de administrador (solo superadmin)', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.clearSession();
+    addTearDown(ApiConfig.clearSession);
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path.endsWith('/auth/login')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final esSuper = body['username'] == 'super';
+        return http.Response(
+          jsonEncode({
+            'access_token': 'token',
+            'token_type': 'bearer',
+            'tienda': esSuper ? 'Administrador Global' : 'Mi Tienda',
+            'role': esSuper ? 'superadmin' : 'owner',
+            'employee_name': esSuper ? 'Super Admin' : 'Dueño',
+            'business_mode': 'retail',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/admin/stores')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: LoginScreen(api: ApiService(client: client)),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.nightlight_round));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Acceso de administrador'), findsOneWidget);
+
+    final dialog = find.byType(Dialog);
+    Finder campos() =>
+        find.descendant(of: dialog, matching: find.byType(TextFormField));
+
+    // Un dueño NO entra por aquí.
+    await tester.enterText(campos().at(0), 'admin');
+    await tester.enterText(campos().at(1), 'clave');
+    await tester.tap(find.text('Entrar como administrador'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.text('Esta cuenta no tiene acceso de administrador.'),
+      findsOneWidget,
+    );
+    expect(find.byType(AdminScreen), findsNothing);
+
+    // El superadmin sí entra al panel.
+    await tester.enterText(campos().at(0), 'super');
+    await tester.enterText(campos().at(1), 'clave-super');
+    await tester.tap(find.text('Entrar como administrador'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(AdminScreen), findsOneWidget);
+  });
 }

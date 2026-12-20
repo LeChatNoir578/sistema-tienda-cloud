@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/api_config.dart';
 import '../config/app_settings.dart';
 import '../dialogs/idioma_region_dialog.dart';
+import '../dialogs/superadmin_login_dialog.dart';
 import '../l10n/app_strings.dart';
 import '../utils/navigation.dart';
 import '../config/screen_theme.dart';
@@ -19,9 +20,12 @@ import 'food_screen.dart';
 
 /// Pantalla 1: inicio de sesión minimalista con tarjeta Crystal Glass.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, this.mensaje});
+  const LoginScreen({super.key, this.mensaje, this.api});
 
   final String? mensaje;
+
+  /// Cliente opcional (pruebas); en producción se crea uno propio.
+  final ApiService? api;
 
   static Route<void> route({String? mensaje}) {
     return instantRoute<void>(LoginScreen(mensaje: mensaje));
@@ -48,7 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     // Recuerda el último usuario (la contraseña nunca se guarda).
     _usuario = TextEditingController(text: ApiConfig.usuarioGuardado);
-    _api = ApiService();
+    _api = widget.api ?? ApiService();
     _cargarTema();
     if (widget.mensaje != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -121,6 +125,16 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     Navigator.of(context).pushReplacement(DashboardScreen.route());
+  }
+
+  /// Acceso de super administrador tocando la luna.
+  Future<void> _abrirAdmin() async {
+    FocusScope.of(context).unfocus();
+    final entro = await SuperadminLoginDialog.show(context, api: _api!);
+    if (!mounted || !entro) {
+      return;
+    }
+    Navigator.of(context).pushReplacement(AdminScreen.route());
   }
 
   Future<void> _entrar() async {
@@ -256,12 +270,20 @@ class _LoginScreenState extends State<LoginScreen> {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const Center(
-                                child: GlassIcon(
-                                  icon: Icons.nightlight_round, // luna
-                                  size: 68,
-                                  iconSize: 31,
-                                  color: AppTheme.sand,
+                              Center(
+                                // La luna abre el acceso de super administrador.
+                                child: Tooltip(
+                                  message: 'Administración',
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: _cargando ? null : _abrirAdmin,
+                                    child: const GlassIcon(
+                                      icon: Icons.nightlight_round, // luna
+                                      size: 68,
+                                      iconSize: 31,
+                                      color: AppTheme.sand,
+                                    ),
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 16),
