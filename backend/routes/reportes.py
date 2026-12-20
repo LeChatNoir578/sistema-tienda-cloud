@@ -5,14 +5,23 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user, require_owner
+from ..dependencies import (
+    get_current_tienda,
+    get_current_user,
+    object_id_or_400,
+    require_owner,
+)
 from ..models import (
     CuentaRecienteOut,
+    FoodEmployeeOut,
+    FoodOrderTypeOut,
+    FoodSummaryOut,
+    FoodTopItemOut,
     DesgloseDiaOut,
     HistoricoItemOut,
     HistoricoOut,
@@ -330,3 +339,117 @@ async def historico_ventas(
         if documento.get("_id")
     ]
     return HistoricoOut(periodo=periodo, elementos=elementos)
+
+
+@router.get("/food-summary", response_model=FoodSummaryOut)
+async def resumen_comida(
+    fecha: Optional[str] = Query(default=None, description="AAAA-MM-DD"),
+    range: Literal["day", "week", "month"] = Query(default="day"),
+    shift_id: Optional[str] = Query(default=None),
+    tienda_id: str = Depends(get_current_tienda),
+) -> FoodSummaryOut:
+    """Corte del Modo Comida: por empleado, tipo de servicio y top 5."""
+    local = ahora_local()
+    if fecha:
+        try:
+            base = date.fromisoformat(fecha)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="La fecha debe ser AAAA-MM-DD"
+            ) from exc
+    else:
+        base = local.date()
+
+    desde_str = hasta_str = None
+    if shift_id:
+        oid = object_id_or_400(shift_id)
+        turno = await get_db().shifts.find_one(
+            {"_id": oid, "tienda_id": tienda_id}
+        )
+        if turno is None:
+            raise HTTPException(status_code=404, detail="Turno no encontrado")
+        desde = turno.get("opened_at")
+        hasta = turno.get("closed_at") or datetime.now(timezone.utc)
+        filtro: dict[str, Any] = {
+            "tienda_id": tienda_id,
+            "fecha": {"$gte": desde, "$lte": hasta},
+        }
+        etiqueta = "shift"
+        desde_str = localizar(desde).isoformat()
+        hasta_str = localizar(hasta).isoformat()
+    else:
+        etiqueta = range
+        if range == "day":
+            filtro = {"tienda_id": tienda_id, "dia_str": base.isoformat()}
+        elif range == "week":
+            anio, semana, _ = base.isocalendar()
+            filtro = {
+                "tienda_id": tienda_id,
+                "semana_iso": f"{anio}-W{semana:02d}",
+            }
+        else:
+            filtro = {
+                "tienda_id": tienda_id,
+                "mes_str": base.strftime("%Y-%m"),
+            }
+
+    documentos = await (
+        get_db()
+        .ventas_cuentas.find(
+            filtro, {"total": 1, "items": 1, "created_by": 1, "order_type": 1}
+        )
+        .to_list(None)
+    )
+
+    total_ventas = 0.0
+    empleados: dict[str, dict[str, Any]] = {}
+    tipos = {"table": 0.0, "takeout": 0.0, "delivery": 0.0}
+    articulos: dict[str, int] = {}
+
+    for documento in documentos:
+        total = _redondear(documento.get("total", 0))
+        total_ventas += total
+        nombre = str(documento.get("created_by") or "Sin nombre")
+        fila = empleados.setdefault(nombre, {"nombre": nombre, "cuentas": 0, "total": 0.0})
+        fila["cuentas"] += 1
+        fila["total"] = _redondear(fila["total"] + total)
+
+        tipo = str(documento.get("order_type") or "table")
+        if tipo not in tipos:
+            tipo = "table"
+        tipos[tipo] = _redondear(tipos[tipo] + total)
+
+        for item in documento.get("items", []) or []:
+            nombre_item = str(item.get("nombre") or "").strip()
+            if not nombre_item:
+                continue
+            articulos[nombre_item] = articulos.get(nombre_item, 0) + int(
+                item.get("cantidad", 1) or 1
+            )
+
+    top = sorted(
+        articulos.items(), key=lambda par: par[1], reverse=True
+    )[:5]
+
+    return FoodSummaryOut(
+        range=etiqueta,
+        desde=desde_str,
+        hasta=hasta_str,
+        total_sales=_redondear(total_ventas),
+        orders_count=len(documentos),
+        by_employee=[
+            FoodEmployeeOut(
+                name=fila["nombre"],
+                orders=fila["cuentas"],
+                total=fila["total"],
+            )
+            for fila in sorted(
+                empleados.values(), key=lambda f: f["total"], reverse=True
+            )
+        ],
+        by_order_type=FoodOrderTypeOut(**tipos),
+        top_items=[
+            FoodTopItemOut(name=nombre, quantity=cantidad)
+            for nombre, cantidad in top
+        ],
+    )

@@ -12,6 +12,7 @@ import '../models/deudor.dart';
 import '../models/empleado.dart';
 import '../models/extra.dart';
 import '../models/producto.dart';
+import '../models/turno.dart';
 import '../utils/barcode.dart';
 import '../models/reporte.dart';
 
@@ -907,6 +908,72 @@ class ApiService {
         .whereType<Map>()
         .map((item) => ApiErrorLog.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+  }
+
+  // ---------------------------------------------------------------------
+  // Turnos y corte del Modo Comida
+  // ---------------------------------------------------------------------
+  Future<Turno?> getTurnoActual() async {
+    final data = await _request('GET', '/shifts/current');
+    if (data is! Map) {
+      return null;
+    }
+    return Turno.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Turno> abrirTurno(double fondoInicial) async {
+    final data = await _request(
+      'POST',
+      '/shifts/open',
+      body: {'opening_cash': fondoInicial},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al abrir el turno.');
+    }
+    return Turno.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Turno> cerrarTurno(String id, double actual) async {
+    final data = await _request(
+      'POST',
+      '/shifts/$id/close',
+      body: {'actual_cash': actual},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al cerrar el turno.');
+    }
+    return Turno.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<List<Turno>> getTurnos({int limite = 7}) async {
+    final data = await _request('GET', '/shifts', query: {'limite': '$limite'});
+    if (data is! List) {
+      throw ApiException(500, 'La lista de turnos es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Turno.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<CorteComida> getCorteComida({
+    String? fecha,
+    String rango = 'day',
+    String? turnoId,
+  }) async {
+    final data = await _request(
+      'GET',
+      '/reportes/food-summary',
+      query: {
+        'range': rango,
+        if (fecha != null && fecha.isNotEmpty) 'date': fecha,
+        if (turnoId != null && turnoId.isNotEmpty) 'shift_id': turnoId,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'El corte tiene un formato inválido.');
+    }
+    return CorteComida.fromJson(Map<String, dynamic>.from(data));
   }
 
   // ---------------------------------------------------------------------

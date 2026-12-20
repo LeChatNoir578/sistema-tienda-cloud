@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sistema_tienda_cloud/config/screen_theme.dart';
 import 'package:sistema_tienda_cloud/models/deudor.dart';
 import 'package:sistema_tienda_cloud/screens/admin_screen.dart';
+import 'package:sistema_tienda_cloud/screens/corte_meseros_screen.dart';
 import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
 import 'package:sistema_tienda_cloud/screens/empleados_screen.dart';
@@ -1871,5 +1872,219 @@ void main() {
     }
     expect(checkoutLlamado, isTrue);
     expect(find.text('Mesa 5'), findsNothing);
+  });
+
+  testWidgets('Turno en Comida: abierto y cierre con diferencia de caja', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Taquería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'food',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Map<String, dynamic>? cierreEnviado;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/shifts/current')) {
+        return http.Response(
+          jsonEncode({
+            'id': 't1',
+            'opened_by': 'Dueño',
+            'closed_by': null,
+            'opening_cash': 500.0,
+            'expected_cash': 620.0,
+            'actual_cash': null,
+            'difference': null,
+            'status': 'open',
+            'ventas': 120.0,
+            'cuentas': 2,
+            'my_sales': 100.0,
+            'my_orders': 1,
+            'opened_at': '2026-12-19T16:00:00Z',
+            'closed_at': null,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/close')) {
+        cierreEnviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': 't1',
+            'opened_by': 'Dueño',
+            'closed_by': 'Dueño',
+            'opening_cash': 500.0,
+            'expected_cash': 620.0,
+            'actual_cash': 630.0,
+            'difference': 10.0,
+            'status': 'closed',
+            'ventas': 120.0,
+            'cuentas': 2,
+            'my_sales': 100.0,
+            'my_orders': 1,
+            'opened_at': '2026-12-19T16:00:00Z',
+            'closed_at': '2026-12-19T20:00:00Z',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/menu-items')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/open-orders')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: FoodScreen(api: api),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.textContaining('Turno abierto'), findsOneWidget);
+    expect(find.textContaining('Vendido: \$120.00'), findsOneWidget);
+    expect(find.textContaining('Esperado en caja'), findsWidgets);
+
+    await tester.tap(find.text('Cerrar Turno').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('Esperado en caja: \$620.00'), findsWidgets);
+    await tester.enterText(find.byType(TextFormField).last, '630');
+    await tester.pump();
+    expect(find.textContaining('Sobra \$10.00'), findsOneWidget);
+
+    await tester.tap(find.text('Cerrar Turno').last);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(cierreEnviado, isNotNull);
+    expect(cierreEnviado!['actual_cash'], 630);
+    expect(find.textContaining('Sin turno abierto'), findsOneWidget);
+    expect(find.textContaining('sobran \$10.00'), findsOneWidget);
+  });
+
+  testWidgets('Corte y Meseros: resumen, desglose y compartir', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Taquería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    String? compartido;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/reportes/food-summary')) {
+        return http.Response(
+          jsonEncode({
+            'range': 'day',
+            'total_sales': 120.0,
+            'orders_count': 2,
+            'by_employee': [
+              {'name': 'Dueño', 'orders': 1, 'total': 100.0},
+              {'name': 'Ana', 'orders': 1, 'total': 20.0},
+            ],
+            'by_order_type': {'table': 100.0, 'takeout': 20.0, 'delivery': 0.0},
+            'top_items': [
+              {'name': 'Enchiladas', 'quantity': 2},
+              {'name': 'Refresco', 'quantity': 1},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/shifts')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 't1',
+              'status': 'closed',
+              'opening_cash': 500.0,
+              'expected_cash': 620.0,
+              'actual_cash': 630.0,
+              'difference': 10.0,
+              'ventas': 120.0,
+              'cuentas': 2,
+              'opened_at': '2026-12-19T16:00:00Z',
+              'closed_at': '2026-12-19T20:00:00Z',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: CorteMeserosScreen(
+          api: api,
+          onCompartir: (mensaje) {
+            compartido = mensaje;
+            return true;
+          },
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('\$120.00'), findsOneWidget);
+    expect(find.text('2 cuentas cerradas'), findsOneWidget);
+    expect(find.text('Mesas'), findsOneWidget);
+    expect(find.text('Domicilio'), findsOneWidget);
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('2 ×'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Compartir corte por WhatsApp'));
+    await tester.pump();
+    await tester.tap(find.text('Compartir corte por WhatsApp'));
+    await tester.pump();
+
+    expect(compartido, isNotNull);
+    expect(compartido, contains('Total vendido: \$120.00'));
+    expect(compartido, contains('Ana: \$20.00'));
+    expect(compartido, contains('Caja: sobran \$10.00'));
   });
 }

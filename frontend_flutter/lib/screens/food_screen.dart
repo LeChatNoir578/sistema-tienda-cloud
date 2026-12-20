@@ -9,6 +9,7 @@ import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
 import '../models/comida.dart';
+import '../models/turno.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/cambiar_modo.dart';
@@ -22,7 +23,7 @@ import 'dashboard_screen.dart';
 import 'deudores_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
-import 'reportes_dashboard_screen.dart';
+import 'corte_meseros_screen.dart';
 
 /// Interfaz del Modo Comida: pedido, cuentas abiertas, cocina y menú.
 class FoodScreen extends StatefulWidget {
@@ -46,6 +47,7 @@ class _FoodScreenState extends State<FoodScreen> {
 
   List<MenuItem> _menu = <MenuItem>[];
   List<PedidoAbierto> _pedidos = <PedidoAbierto>[];
+  Turno? _turno;
   final List<PedidoItem> _borrador = <PedidoItem>[];
 
   bool _cargando = true;
@@ -56,6 +58,52 @@ class _FoodScreenState extends State<FoodScreen> {
     super.initState();
     _api = widget.api ?? ApiService();
     _cargar();
+    _cargarTurno();
+  }
+
+  Future<void> _cargarTurno() async {
+    try {
+      final turno = await _api.getTurnoActual();
+      if (mounted) setState(() => _turno = turno);
+    } catch (_) {
+      // Sin turno o sin conexión: la tarjeta ofrece abrirlo.
+      if (mounted) setState(() => _turno = null);
+    }
+  }
+
+  Future<void> _abrirTurno() async {
+    final fondo = await _AbrirTurnoDialog.show(context);
+    if (!mounted || fondo == null) return;
+    try {
+      final turno = await _api.abrirTurno(fondo);
+      if (!mounted) return;
+      setState(() => _turno = turno);
+      _snack('Turno abierto con ${formatMoney(fondo)} en caja.');
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
+  }
+
+  Future<void> _cerrarTurno() async {
+    final turno = _turno;
+    if (turno == null) return;
+    final actual = await _CerrarTurnoDialog.show(context, turno: turno);
+    if (!mounted || actual == null) return;
+    try {
+      final cerrado = await _api.cerrarTurno(turno.id, actual);
+      if (!mounted) return;
+      setState(() => _turno = null);
+      final diferencia = cerrado.diferencia ?? 0;
+      _snack(
+        diferencia.abs() < 0.005
+            ? 'Turno cerrado: caja cuadrada exacta.'
+            : diferencia > 0
+            ? 'Turno cerrado: sobran ${formatMoney(diferencia)}.'
+            : 'Turno cerrado: faltan ${formatMoney(-diferencia)}.',
+      );
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
   }
 
   @override
@@ -222,6 +270,7 @@ class _FoodScreenState extends State<FoodScreen> {
       setState(() {
         _pedidos.removeWhere((p) => p.id == pedido.id);
       });
+      await _cargarTurno();
       _snack(
         '${pedido.etiqueta} cobrado: ${formatMoney((resultado['total'] as num?)?.toDouble() ?? pedido.total)} '
         '· Folio ${resultado['folio'] ?? ''}',
@@ -348,9 +397,6 @@ class _FoodScreenState extends State<FoodScreen> {
   Future<void> _abrirDeudores() =>
       Navigator.of(context).push(DeudoresScreen.route());
 
-  Future<void> _abrirReportes() =>
-      Navigator.of(context).push(ReportesDashboardScreen.route());
-
   Future<void> _abrirEmpleados() =>
       Navigator.of(context).push(EmpleadosScreen.route());
 
@@ -387,6 +433,8 @@ class _FoodScreenState extends State<FoodScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildTopBar(),
+                const SizedBox(height: 10),
+                _buildTurnoCard(),
                 const SizedBox(height: 10),
                 _buildSelector(),
                 const SizedBox(height: 10),
@@ -477,7 +525,7 @@ class _FoodScreenState extends State<FoodScreen> {
                 case 'fiado':
                   await _abrirDeudores();
                 case 'cortes':
-                  await _abrirReportes();
+                  await Navigator.of(context).push(CorteMeserosScreen.route());
                 case 'empleados':
                   await _abrirEmpleados();
                 case 'respaldo':
@@ -545,6 +593,76 @@ class _FoodScreenState extends State<FoodScreen> {
           Icon(icono, size: 19, color: AppTheme.sand),
           const SizedBox(width: 10),
           Expanded(child: Text(texto, style: const TextStyle(fontSize: 14.5))),
+        ],
+      ),
+    );
+  }
+
+  /// Tarjeta compacta del turno: abrir o cerrar en dos toques.
+  Widget _buildTurnoCard() {
+    final turno = _turno;
+    final abierto = turno != null && turno.abierto;
+    final hora = turno?.abiertoEn == null
+        ? ''
+        : '${turno!.abiertoEn!.hour.toString().padLeft(2, '0')}:'
+              '${turno.abiertoEn!.minute.toString().padLeft(2, '0')}';
+    return GlassContainer(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      borderRadius: 16,
+      blur: 0,
+      showShadow: false,
+      borderColor: AppTheme.glassBorder,
+      child: Row(
+        children: [
+          Icon(
+            abierto ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+            size: 22,
+            color: AppTheme.sand,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  abierto
+                      ? 'Turno abierto · $hora · Vendido: ${formatMoney(turno.ventas)}'
+                      : 'Sin turno abierto',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+                if (abierto)
+                  Text(
+                    ApiConfig.isOwner
+                        ? 'Esperado en caja: ${formatMoney(turno.esperado)}'
+                        : 'Mi venta: ${formatMoney(turno.misVentas)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: AppTheme.mint),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 130,
+            child: GlassButton(
+              label: abierto ? 'Cerrar Turno' : 'Abrir Turno',
+              icon: abierto
+                  ? Icons.point_of_sale_rounded
+                  : Icons.play_arrow_rounded,
+              primary: !abierto,
+              fontSize: 12.5,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              onPressed: abierto ? _cerrarTurno : _abrirTurno,
+            ),
+          ),
         ],
       ),
     );
@@ -2275,6 +2393,219 @@ class _MenuFormDialogState extends State<_MenuFormDialog> {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =========================================================================
+// Diálogos de turno
+// =========================================================================
+
+/// Pide el fondo inicial de caja.
+class _AbrirTurnoDialog extends StatefulWidget {
+  const _AbrirTurnoDialog();
+
+  static Future<double?> show(BuildContext context) {
+    return showDialog<double>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => const _AbrirTurnoDialog(),
+    );
+  }
+
+  @override
+  State<_AbrirTurnoDialog> createState() => _AbrirTurnoDialogState();
+}
+
+class _AbrirTurnoDialogState extends State<_AbrirTurnoDialog> {
+  final _fondo = TextEditingController(text: '500');
+
+  @override
+  void dispose() {
+    _fondo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: GlassContainer(
+          padding: const EdgeInsets.all(20),
+          borderRadius: 24,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Abrir Turno',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.ivory,
+                ),
+              ),
+              const SizedBox(height: 12),
+              GlassTextField(
+                controller: _fondo,
+                hint: 'Fondo inicial en caja (\$)',
+                icon: Icons.payments_outlined,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                ],
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) {
+                  final valor = parseDecimal(_fondo.text) ?? 0;
+                  Navigator.of(context).pop(valor);
+                },
+              ),
+              const SizedBox(height: 14),
+              GlassButton(
+                label: 'Abrir Turno',
+                icon: Icons.play_arrow_rounded,
+                primary: true,
+                fontSize: 16,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                onPressed: () {
+                  final valor = parseDecimal(_fondo.text) ?? 0;
+                  Navigator.of(context).pop(valor);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pide el dinero contado y calcula sobra / falta / cuadra.
+class _CerrarTurnoDialog extends StatefulWidget {
+  const _CerrarTurnoDialog({required this.turno});
+
+  final Turno turno;
+
+  static Future<double?> show(BuildContext context, {required Turno turno}) {
+    return showDialog<double>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.70),
+      builder: (_) => _CerrarTurnoDialog(turno: turno),
+    );
+  }
+
+  @override
+  State<_CerrarTurnoDialog> createState() => _CerrarTurnoDialogState();
+}
+
+class _CerrarTurnoDialogState extends State<_CerrarTurnoDialog> {
+  final _contado = TextEditingController();
+
+  double get _actual => parseDecimal(_contado.text) ?? 0;
+
+  double get _diferencia => _actual - widget.turno.esperado;
+
+  @override
+  void dispose() {
+    _contado.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final diferencia = _diferencia;
+    final tieneValor = _contado.text.trim().isNotEmpty;
+    final (etiqueta, color) = !tieneValor
+        ? ('Escribe el conteo', AppTheme.mint)
+        : diferencia.abs() < 0.005
+        ? ('Cuadra exacto', AppTheme.sand)
+        : diferencia > 0
+        ? ('Sobra ${formatMoney(diferencia)}', AppTheme.sand)
+        : ('Falta ${formatMoney(-diferencia)}', AppTheme.terracottaLight);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(20),
+            borderRadius: 24,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Cerrar Turno / Corte',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Esperado en caja: ${formatMoney(widget.turno.esperado)}'
+                  '\nVendido en el turno: ${formatMoney(widget.turno.ventas)}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: AppTheme.mint,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                GlassTextField(
+                  controller: _contado,
+                  hint: '¿Cuánto dinero hay en caja? (\$)',
+                  icon: Icons.calculate_outlined,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                  ],
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) {
+                    if (tieneValor) Navigator.of(context).pop(_actual);
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  etiqueta,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                GlassButton(
+                  label: 'Cerrar Turno',
+                  icon: Icons.lock_outline_rounded,
+                  primary: true,
+                  fontSize: 16,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  onPressed: tieneValor
+                      ? () => Navigator.of(context).pop(_actual)
+                      : null,
+                ),
+              ],
             ),
           ),
         ),

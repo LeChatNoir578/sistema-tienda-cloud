@@ -177,6 +177,12 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         [("created_at", DESCENDING)], name="ix_error_logs_fecha"
     )
 
+    # Turnos de caja por tienda.
+    await db.shifts.create_index(
+        [("tienda_id", ASCENDING), ("status", ASCENDING), ("opened_at", DESCENDING)],
+        name="ix_shifts_tienda_estado",
+    )
+
     # Modo Comida: menú y cuentas abiertas por tienda.
     await db.menu_items.create_index(
         [("tienda_id", ASCENDING), ("category", ASCENDING)],

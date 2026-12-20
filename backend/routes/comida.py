@@ -395,6 +395,7 @@ async def cobrar_pedido(
         entry_method="manual",
         created_by=nombre_empleado(usuario),
         created_by_role=str(usuario.get("role") or "owner"),
+        order_type=pedido.get("order_type"),
     )
 
     await db.open_orders.update_one(

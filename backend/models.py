@@ -905,3 +905,59 @@ class StoreConfigUpdate(BaseModel):
     """Cambio de modo de negocio desde Ajustes (solo dueño)."""
 
     business_mode: Literal["retail", "food"]
+
+
+# ---------------------------------------------------------------------------
+# Turnos y corte por mesero (Modo Comida)
+# ---------------------------------------------------------------------------
+class TurnoAbrir(BaseModel):
+    opening_cash: float = Field(default=0, ge=0, le=100_000_000)
+
+
+class TurnoCerrar(BaseModel):
+    actual_cash: float = Field(ge=0, le=100_000_000)
+
+
+class TurnoOut(BaseModel):
+    id: str
+    opened_by: str = ""
+    closed_by: Optional[str] = None
+    opening_cash: float = 0
+    expected_cash: float = 0
+    actual_cash: Optional[float] = None
+    difference: Optional[float] = None
+    status: str = "open"
+    ventas: float = 0
+    cuentas: int = 0
+    my_sales: float = 0
+    my_orders: int = 0
+    opened_at: Optional[datetime] = None
+    closed_at: Optional[datetime] = None
+
+
+class FoodEmployeeOut(BaseModel):
+    name: str
+    orders: int = 0
+    total: float = 0
+
+
+class FoodOrderTypeOut(BaseModel):
+    table: float = 0
+    takeout: float = 0
+    delivery: float = 0
+
+
+class FoodTopItemOut(BaseModel):
+    name: str
+    quantity: int = 0
+
+
+class FoodSummaryOut(BaseModel):
+    range: str = "day"
+    desde: Optional[str] = None
+    hasta: Optional[str] = None
+    total_sales: float = 0
+    orders_count: int = 0
+    by_employee: list[FoodEmployeeOut] = Field(default_factory=list)
+    by_order_type: FoodOrderTypeOut = Field(default_factory=FoodOrderTypeOut)
+    top_items: list[FoodTopItemOut] = Field(default_factory=list)
