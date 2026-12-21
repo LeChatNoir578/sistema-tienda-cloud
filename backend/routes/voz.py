@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from .. import config
 from ..database import get_db
 from ..dependencies import get_current_tienda, get_current_user
+from ..models import VoiceParseProduct, VoiceParsedProduct
 
 logger = logging.getLogger("sistema_tienda.voz")
 
@@ -26,6 +27,7 @@ router = APIRouter(
 )
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 EXTENSIONES = {"webm", "m4a", "wav", "ogg", "mp3", "mp4", "mpeg", "mpga"}
 MAX_BYTES = 10 * 1024 * 1024  # 10 MB: un dictado de 15 s pesa mucho menos.
 
@@ -146,3 +148,106 @@ async def transcribir(
         ) from exc
 
     return {"text": texto}
+
+
+async def _llamar_groq_chat(texto: str, categorias: list[str]) -> dict:
+    """Extrae los datos del producto en JSON con un modelo ligero de Groq."""
+    lista_categorias = (
+        ", ".join(categorias) if categorias else "inventa una breve si aplica"
+    )
+    sistema = (
+        "Eres un asistente de una tienda. Recibes una frase dictada en voz "
+        "alta y devuelves SOLO un objeto JSON con las claves: name (nombre "
+        "del producto), category, price (número, 0 si no se dijo), quantity "
+        "(entero, 0 si no se dijo) y specifications (texto breve o vacío). "
+        f"Categorías existentes: {lista_categorias}. "
+        "No agregues explicaciones ni texto fuera del JSON."
+    )
+    async with httpx.AsyncClient(timeout=45) as client:
+        respuesta = await client.post(
+            GROQ_CHAT_URL,
+            headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
+            json={
+                "model": config.GROQ_CHAT_MODEL,
+                "messages": [
+                    {"role": "system", "content": sistema},
+                    {"role": "user", "content": texto},
+                ],
+                "response_format": {"type": "json_object"},
+                "temperature": 0,
+            },
+        )
+    if respuesta.status_code != 200:
+        logger.warning(
+            "Groq chat respondió %s: %s",
+            respuesta.status_code,
+            respuesta.text[:300],
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo entender el producto. Intenta de nuevo.",
+        )
+    import json
+
+    contenido = respuesta.json()["choices"][0]["message"]["content"]
+    return json.loads(contenido)
+
+
+@router.post("/parse-product", response_model=VoiceParsedProduct)
+async def parse_product(
+    payload: VoiceParseProduct,
+    tienda_id: str = Depends(get_current_tienda),
+) -> VoiceParsedProduct:
+    """Convierte una transcripción en los campos del formulario de producto."""
+    if not config.GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El dictado no está configurado en el servidor.",
+        )
+
+    categorias = [c for c in payload.categories if c.strip()]
+    if not categorias:
+        documentos = await get_db().categories.find({}, {"nombre": 1}).to_list(None)
+        categorias = [str(d.get("nombre", "")) for d in documentos]
+
+    try:
+        datos = await _llamar_groq_chat(payload.text, categorias)
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="El dictado tardó demasiado. Intenta de nuevo.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo interpretar el producto")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo entender el producto. Intenta de nuevo.",
+        ) from exc
+
+    nombre = str(datos.get("name") or "").strip()
+    categoria = str(datos.get("category") or "").strip()
+    if categorias and categoria:
+        coincidencia = next(
+            (c for c in categorias if c.strip().lower() == categoria.lower()),
+            None,
+        )
+        if coincidencia:
+            categoria = coincidencia
+    try:
+        precio = max(float(datos.get("price") or 0), 0.0)
+    except (TypeError, ValueError):
+        precio = 0.0
+    try:
+        cantidad = max(int(datos.get("quantity") or 0), 0)
+    except (TypeError, ValueError):
+        cantidad = 0
+
+    return VoiceParsedProduct(
+        name=nombre,
+        category=categoria,
+        price=round(precio, 2),
+        quantity=cantidad,
+        specifications=str(datos.get("specifications") or "").strip(),
+    )

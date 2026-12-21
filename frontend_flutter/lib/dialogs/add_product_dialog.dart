@@ -274,28 +274,71 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       compact: true,
                       // Dicta y llena nombre, precio, cantidad, código y
                       // categoría con lo que se escuche.
-                      onText: (texto) {
+                      onText: (texto) async {
                         if (texto.trim().isEmpty) return;
-                        final datos = parseProductDictation(
-                          texto,
-                          categorias:
-                              CategoryService.instance.categorias.value,
-                        );
-                        if ((datos.nombre ?? '').isNotEmpty) {
-                          _nombre.text = datos.nombre!;
+                        final categorias =
+                            CategoryService.instance.categorias.value;
+
+                        // 1) Interpretación con IA en el backend (Groq).
+                        Map<String, dynamic>? datos;
+                        try {
+                          datos = await widget.api.parseProductoVoz(
+                            texto,
+                            categorias: categorias,
+                          );
+                        } catch (_) {
+                          datos = null;
                         }
-                        if (datos.precio != null) {
-                          _precio.text = datos.precio!.toStringAsFixed(2);
+                        if (!mounted) return;
+
+                        if (datos != null) {
+                          final nombre = (datos['name'] ?? '')
+                              .toString()
+                              .trim();
+                          final categoria = (datos['category'] ?? '')
+                              .toString()
+                              .trim();
+                          final precio =
+                              (datos['price'] as num?)?.toDouble() ?? 0;
+                          final cantidad =
+                              (datos['quantity'] as num?)?.toInt() ?? 0;
+                          final specs = (datos['specifications'] ?? '')
+                              .toString()
+                              .trim();
+                          if (nombre.isNotEmpty) _nombre.text = nombre;
+                          if (categoria.isNotEmpty) _categoria = categoria;
+                          if (precio > 0) {
+                            _precio.text = precio.toStringAsFixed(2);
+                          }
+                          if (cantidad > 0) {
+                            _cantidad.text = '$cantidad';
+                          }
+                          if (specs.isNotEmpty) {
+                            _especificaciones.text = specs;
+                          }
+                        } else {
+                          // 2) Respaldo local (sin internet).
+                          final local = parseProductDictation(
+                            texto,
+                            categorias: categorias,
+                          );
+                          if ((local.nombre ?? '').isNotEmpty) {
+                            _nombre.text = local.nombre!;
+                          }
+                          if (local.precio != null) {
+                            _precio.text = local.precio!.toStringAsFixed(2);
+                          }
+                          if (local.cantidad != null) {
+                            _cantidad.text = '${local.cantidad}';
+                          }
+                          if (local.codigoBarras != null) {
+                            _codigo.text = local.codigoBarras!;
+                          }
+                          if (local.categoria != null) {
+                            _categoria = local.categoria!;
+                          }
                         }
-                        if (datos.cantidad != null) {
-                          _cantidad.text = '${datos.cantidad}';
-                        }
-                        if (datos.codigoBarras != null) {
-                          _codigo.text = datos.codigoBarras!;
-                        }
-                        if (datos.categoria != null) {
-                          _categoria = datos.categoria!;
-                        }
+
                         _nombre.selection = TextSelection.collapsed(
                           offset: _nombre.text.length,
                         );

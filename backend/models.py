@@ -983,3 +983,20 @@ class FoodSummaryOut(BaseModel):
     by_employee: list[FoodEmployeeOut] = Field(default_factory=list)
     by_order_type: FoodOrderTypeOut = Field(default_factory=FoodOrderTypeOut)
     top_items: list[FoodTopItemOut] = Field(default_factory=list)
+
+
+class VoiceParseProduct(BaseModel):
+    """Transcripción a convertir en datos de producto."""
+
+    text: str = Field(min_length=1, max_length=2000)
+    categories: list[str] = Field(default_factory=list, max_length=100)
+
+
+class VoiceParsedProduct(BaseModel):
+    """Datos de producto extraídos del dictado."""
+
+    name: str = ""
+    category: str = ""
+    price: float = 0
+    quantity: int = 0
+    specifications: str = ""

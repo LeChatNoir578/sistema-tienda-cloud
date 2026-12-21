@@ -205,7 +205,11 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icono, size: 20, color: _grabando ? AppTheme.danger : AppTheme.sand),
+          Icon(
+            icono,
+            size: 20,
+            color: _grabando ? AppTheme.danger : AppTheme.sand,
+          ),
           const SizedBox(width: 8),
           Flexible(
             child: Text(

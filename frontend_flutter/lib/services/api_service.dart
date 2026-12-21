@@ -1185,6 +1185,25 @@ class ApiService {
         .toList();
   }
 
+  /// Convierte una transcripción en datos de producto con Groq (backend).
+  Future<Map<String, dynamic>> parseProductoVoz(
+    String texto, {
+    List<String> categorias = const <String>[],
+  }) async {
+    final data = await _request(
+      'POST',
+      '/voice/parse-product',
+      body: {
+        'text': texto,
+        if (categorias.isNotEmpty) 'categories': categorias,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del dictado.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
   /// Envía un dictado corto a transcribir con Whisper (vía backend).
   Future<String> transcribirAudio(
     List<int> bytes, {
@@ -1194,8 +1213,7 @@ class ApiService {
     final uri = _uri('/voice/transcribe');
     final headers = _headers(auth: true)..remove('Content-Type');
 
-    final request = http.MultipartRequest('POST', uri)
-      ..headers.addAll(headers);
+    final request = http.MultipartRequest('POST', uri)..headers.addAll(headers);
     if (language != null && language.isNotEmpty) {
       request.fields['language'] = language;
     }

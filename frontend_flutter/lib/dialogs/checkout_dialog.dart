@@ -979,9 +979,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 onMontoManual: _usarMontoManual,
                 onCrearProducto: _crearDesdeDictado,
                 onBuscarEnLinea: (query) async {
-                  final encontrados = await widget.api.getProductos(
-                    q: query,
-                  );
+                  final encontrados = await widget.api.getProductos(q: query);
                   return encontrados.isEmpty ? null : encontrados.first;
                 },
               )

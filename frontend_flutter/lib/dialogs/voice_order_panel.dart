@@ -96,16 +96,16 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
           Row(
             children: [
               SizedBox(
-              width: 170,
-              child: VoiceRecordButton(
-                api: widget.api,
-                onText: (texto) {
-                  if (!mounted) return;
-                  setState(() => _transcripcion = texto);
-                  _procesar(texto);
-                },
+                width: 170,
+                child: VoiceRecordButton(
+                  api: widget.api,
+                  onText: (texto) {
+                    if (!mounted) return;
+                    setState(() => _transcripcion = texto);
+                    _procesar(texto);
+                  },
+                ),
               ),
-            ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -124,10 +124,7 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
                       'Di los productos y cantidades',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.mint,
-                      ),
+                      style: TextStyle(fontSize: 11, color: AppTheme.mint),
                     ),
                   ],
                 ),

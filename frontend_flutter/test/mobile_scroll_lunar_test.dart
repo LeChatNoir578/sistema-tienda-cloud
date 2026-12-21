@@ -2420,7 +2420,10 @@ void main() {
       }),
     ];
     // "video" suena parecido a "Vidrio": clave fonética.
-    expect(buscarProductoDictado('video', productos)?.nombre, 'Vidrio templado');
+    expect(
+      buscarProductoDictado('video', productos)?.nombre,
+      'Vidrio templado',
+    );
 
     final d1 = parseProductDictation('coca cola precio 20 cantidad 5');
     expect(d1.nombre, 'coca cola');
@@ -2501,5 +2504,43 @@ void main() {
     expect(noEsta.items, isEmpty);
     expect(noEsta.noEncontrados.single.texto, 'unicornio');
     expect(noEsta.noEncontrados.single.cantidad, 1);
+  });
+
+  test('parseProductoVoz envía el texto y devuelve los campos', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    Map<String, dynamic>? enviado;
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/voice/parse-product')) {
+        enviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'name': 'Sabritas Adobadas',
+            'category': 'Botanas',
+            'price': 18.0,
+            'quantity': 12,
+            'specifications': 'Bolsa mediana',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    final datos = await api.parseProductoVoz(
+      'doce sabritas adobadas a dieciocho',
+      categorias: ['Botanas', 'Bebidas'],
+    );
+
+    expect(enviado!['text'], 'doce sabritas adobadas a dieciocho');
+    expect(enviado!['categories'], ['Botanas', 'Bebidas']);
+    expect(datos['name'], 'Sabritas Adobadas');
+    expect(datos['category'], 'Botanas');
+    expect(datos['price'], 18.0);
+    expect(datos['quantity'], 12);
   });
 }

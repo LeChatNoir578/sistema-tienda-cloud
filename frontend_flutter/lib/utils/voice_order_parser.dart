@@ -206,9 +206,7 @@ VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
 
   // Separa varios productos: comas, "y", "más", "con", "and".
   final partes = preparado
-      .split(
-        RegExp(r',|\by\b|\bmas\b|\bmás\b|\bcon\b|\band\b|\bplus\b'),
-      )
+      .split(RegExp(r',|\by\b|\bmas\b|\bmás\b|\bcon\b|\band\b|\bplus\b'))
       .map(normalizarVoz)
       .where((parte) => parte.isNotEmpty);
 
@@ -256,7 +254,6 @@ VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
     noEncontrados: noEncontrados,
   );
 }
-
 
 /// Datos de producto detectados en un dictado (todos opcionales).
 class ProductDictation {
@@ -342,17 +339,37 @@ ProductDictation parseProductDictation(
   );
   final cantidadMatch = cantidadRegex.firstMatch(resto);
   if (cantidadMatch != null) {
-    cantidad = aNumero(
-      cantidadMatch.group(1) ?? cantidadMatch.group(2) ?? '',
-    );
+    cantidad = aNumero(cantidadMatch.group(1) ?? cantidadMatch.group(2) ?? '');
     resto = resto.replaceFirst(cantidadMatch.group(0)!, ' ');
   }
 
   // Nombre: lo que sobra, sin palabras de relleno.
   const relleno = {
-    'de', 'del', 'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas',
-    'producto', 'nuevo', 'nueva', 'con', 'y', 'para', 'en', 'por',
-    'codigo', 'categoria', 'barra', 'barras', 'precio', 'pesos', 'piezas',
+    'de',
+    'del',
+    'el',
+    'la',
+    'los',
+    'las',
+    'un',
+    'una',
+    'unos',
+    'unas',
+    'producto',
+    'nuevo',
+    'nueva',
+    'con',
+    'y',
+    'para',
+    'en',
+    'por',
+    'codigo',
+    'categoria',
+    'barra',
+    'barras',
+    'precio',
+    'pesos',
+    'piezas',
   };
   final nombre = resto
       .split(' ')

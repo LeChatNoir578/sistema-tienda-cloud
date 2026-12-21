@@ -49,6 +49,9 @@ GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_MODELO: str = os.getenv(
     "GROQ_WHISPER_MODEL", "whisper-large-v3-turbo"
 ).strip()
+GROQ_CHAT_MODEL: str = os.getenv(
+    "GROQ_CHAT_MODEL", "llama-3.1-8b-instant"
+).strip()
 
 # La API se consume desde Flutter Web y apps móviles, por lo que se permite
 # cualquier origen. La autenticación viaja en el header Authorization (JWT),
