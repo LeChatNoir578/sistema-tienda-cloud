@@ -10,6 +10,7 @@ import '../services/api_service.dart';
 import '../services/offline_queue.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/voice_order_parser.dart';
 import '../widgets/category_dropdown.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
@@ -269,12 +270,34 @@ class _AddProductDialogState extends State<AddProductDialog> {
                     textInputAction: TextInputAction.next,
                     autofocus: true,
                     suffix: MicButton(
+                      // Dicta y llena nombre, precio, cantidad, código y
+                      // categoría con lo que se escuche.
                       onText: (texto) {
                         if (texto.trim().isEmpty) return;
-                        _nombre.text = texto.trim();
+                        final datos = parseProductDictation(
+                          texto,
+                          categorias:
+                              CategoryService.instance.categorias.value,
+                        );
+                        if ((datos.nombre ?? '').isNotEmpty) {
+                          _nombre.text = datos.nombre!;
+                        }
+                        if (datos.precio != null) {
+                          _precio.text = datos.precio!.toStringAsFixed(2);
+                        }
+                        if (datos.cantidad != null) {
+                          _cantidad.text = '${datos.cantidad}';
+                        }
+                        if (datos.codigoBarras != null) {
+                          _codigo.text = datos.codigoBarras!;
+                        }
+                        if (datos.categoria != null) {
+                          _categoria = datos.categoria!;
+                        }
                         _nombre.selection = TextSelection.collapsed(
                           offset: _nombre.text.length,
                         );
+                        setState(() {});
                       },
                     ),
                     validator: (value) {

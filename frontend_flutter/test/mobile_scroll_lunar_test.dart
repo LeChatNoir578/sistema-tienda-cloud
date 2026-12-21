@@ -2410,6 +2410,42 @@ void main() {
     expect(controller.text, isEmpty);
   });
 
+  test('Dictado de producto: fonética y todos los campos', () {
+    final productos = [
+      Producto.fromJson({
+        'id': 'p5',
+        'nombre': 'Vidrio templado',
+        'cantidad': 3,
+        'precio_venta': 50,
+      }),
+    ];
+    // "video" suena parecido a "Vidrio": clave fonética.
+    expect(buscarProductoDictado('video', productos)?.nombre, 'Vidrio templado');
+
+    final d1 = parseProductDictation('coca cola precio 20 cantidad 5');
+    expect(d1.nombre, 'coca cola');
+    expect(d1.precio, 20);
+    expect(d1.cantidad, 5);
+
+    final d2 = parseProductDictation('sabritas veinte pesos cinco piezas');
+    expect(d2.nombre, 'sabritas');
+    expect(d2.precio, 20);
+    expect(d2.cantidad, 5);
+
+    final d3 = parseProductDictation(
+      'vidrio codigo 7501055300011 categoria focos',
+      categorias: ['Focos', 'Bebidas'],
+    );
+    expect(d3.codigoBarras, '7501055300011');
+    expect(d3.categoria, 'Focos');
+    expect(d3.nombre, 'vidrio');
+
+    final d4 = parseProductDictation('refresco');
+    expect(d4.nombre, 'refresco');
+    expect(d4.precio, isNull);
+    expect(d4.cantidad, isNull);
+  });
+
   test('Parser de voz: cantidades, separadores y coincidencia flexible', () {
     final productos = [
       Producto.fromJson({

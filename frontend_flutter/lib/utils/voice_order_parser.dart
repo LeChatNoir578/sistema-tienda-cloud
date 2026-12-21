@@ -117,10 +117,13 @@ Producto? buscarProductoDictado(String query, List<Producto> productos) {
       for (final tn in tokensN) {
         final a = _raizToken(tq);
         final b = _raizToken(tn);
-        if (a == b ||
+        final parecido =
+            a == b ||
             (a.length >= 3 &&
                 b.length >= 3 &&
-                (a.startsWith(b) || b.startsWith(a)))) {
+                (a.startsWith(b) || b.startsWith(a))) ||
+            similitudToken(a, b) >= 0.62;
+        if (parecido) {
           comunes += 1;
           break;
         }
@@ -135,6 +138,54 @@ Producto? buscarProductoDictado(String query, List<Producto> productos) {
   }
 
   return mejorPuntaje >= 0.5 ? mejor : null;
+}
+
+/// Clave fonética aproximada del español: "vidrio" y "video" se acercan.
+String claveFonetica(String token) {
+  var t = token;
+  t = t.replaceAll('h', '');
+  t = t.replaceAll('qu', 'k');
+  t = t.replaceAll('ll', 'y');
+  t = t.replaceAll('v', 'b');
+  t = t.replaceAll('z', 's');
+  t = t.replaceAll('c', 'k');
+  t = t.replaceAll('y', 'i');
+  t = t.replaceAll('g', 'j');
+  return t;
+}
+
+/// Distancia de edición (Levenshtein) simple.
+int distanciaEdicion(String a, String b) {
+  if (a == b) return 0;
+  if (a.isEmpty) return b.length;
+  if (b.isEmpty) return a.length;
+  var anterior = List<int>.generate(b.length + 1, (i) => i);
+  for (var i = 1; i <= a.length; i++) {
+    final actual = List<int>.filled(b.length + 1, 0);
+    actual[0] = i;
+    for (var j = 1; j <= b.length; j++) {
+      final costo = a[i - 1] == b[j - 1] ? 0 : 1;
+      final min = [
+        actual[j - 1] + 1,
+        anterior[j] + 1,
+        anterior[j - 1] + costo,
+      ].reduce((x, y) => x < y ? x : y);
+      actual[j] = min;
+    }
+    anterior = actual;
+  }
+  return anterior[b.length];
+}
+
+/// Similitud 0..1 entre dos palabras (cruda y fonética, se queda la mejor).
+double similitudToken(String a, String b) {
+  if (a == b) return 1;
+  final maxLen = a.length > b.length ? a.length : b.length;
+  if (maxLen == 0) return 1;
+  final cruda = 1 - distanciaEdicion(a, b) / maxLen;
+  final fonetica =
+      1 - distanciaEdicion(claveFonetica(a), claveFonetica(b)) / maxLen;
+  return cruda > fonetica ? cruda : fonetica;
 }
 
 /// Quita una "s" final para comparar singular/plural ("huevos" -> "huevo").
@@ -203,5 +254,117 @@ VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
     transcripcion: texto,
     items: items,
     noEncontrados: noEncontrados,
+  );
+}
+
+
+/// Datos de producto detectados en un dictado (todos opcionales).
+class ProductDictation {
+  ProductDictation({
+    this.nombre,
+    this.precio,
+    this.cantidad,
+    this.codigoBarras,
+    this.categoria,
+  });
+
+  final String? nombre;
+  final double? precio;
+  final int? cantidad;
+  final String? codigoBarras;
+  final String? categoria;
+
+  bool get vacio =>
+      (nombre ?? '').isEmpty &&
+      precio == null &&
+      cantidad == null &&
+      codigoBarras == null &&
+      categoria == null;
+}
+
+/// Extrae los datos de un producto de una frase dictada.
+///
+/// Ej.: "coca cola precio veinte cantidad cinco" -> nombre "coca cola",
+/// precio 20, cantidad 5. Los bloques que no se dicen quedan en `null`.
+ProductDictation parseProductDictation(
+  String texto, {
+  List<String> categorias = const <String>[],
+}) {
+  var resto = ' ${normalizarVoz(texto)} ';
+
+  String? codigo;
+  double? precio;
+  int? cantidad;
+  String? categoria;
+
+  // Código de barras: 8 a 14 dígitos.
+  final codigoMatch = RegExp(r'\b\d{8,14}\b').firstMatch(resto);
+  if (codigoMatch != null) {
+    codigo = codigoMatch.group(0);
+    resto = resto.replaceFirst(codigo!, ' ');
+  }
+
+  // Categoría: sólo si se dice explícitamente "categoría X".
+  for (final cat in categorias) {
+    final normalizada = normalizarVoz(cat);
+    if (normalizada.isEmpty) continue;
+    final marca = ' categoria $normalizada ';
+    if (resto.contains(marca)) {
+      categoria = cat;
+      resto = resto.replaceFirst(marca, ' ');
+      break;
+    }
+  }
+
+  int? aNumero(String token) => numeroHablado(token);
+
+  double? aDecimal(String token) {
+    final numero = aNumero(token);
+    if (numero != null) return numero.toDouble();
+    return double.tryParse(token.replaceAll(',', '.'));
+  }
+
+  // Precio: "precio 20", "cuesta veinte", "20 pesos".
+  final precioRegex = RegExp(
+    r'(?:precio|cuesta|vale)\s+([a-z0-9]+)'
+    r'|([a-z0-9]+)\s+(?:pesos|peso|rupias|dolares|dólares)',
+  );
+  final precioMatch = precioRegex.firstMatch(resto);
+  if (precioMatch != null) {
+    precio = aDecimal(precioMatch.group(1) ?? precioMatch.group(2) ?? '');
+    resto = resto.replaceFirst(precioMatch.group(0)!, ' ');
+  }
+
+  // Cantidad: "cantidad 5", "5 piezas", "cinco unidades".
+  final cantidadRegex = RegExp(
+    r'(?:cantidad|son|lleva)\s+([a-z0-9]+)'
+    r'|([a-z0-9]+)\s+(?:piezas?|pzas?|unidades?|u)\b',
+  );
+  final cantidadMatch = cantidadRegex.firstMatch(resto);
+  if (cantidadMatch != null) {
+    cantidad = aNumero(
+      cantidadMatch.group(1) ?? cantidadMatch.group(2) ?? '',
+    );
+    resto = resto.replaceFirst(cantidadMatch.group(0)!, ' ');
+  }
+
+  // Nombre: lo que sobra, sin palabras de relleno.
+  const relleno = {
+    'de', 'del', 'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas',
+    'producto', 'nuevo', 'nueva', 'con', 'y', 'para', 'en', 'por',
+    'codigo', 'categoria', 'barra', 'barras', 'precio', 'pesos', 'piezas',
+  };
+  final nombre = resto
+      .split(' ')
+      .where((t) => t.isNotEmpty && !relleno.contains(t))
+      .join(' ')
+      .trim();
+
+  return ProductDictation(
+    nombre: nombre.isEmpty ? null : nombre,
+    precio: precio,
+    cantidad: cantidad,
+    codigoBarras: codigo,
+    categoria: categoria,
   );
 }

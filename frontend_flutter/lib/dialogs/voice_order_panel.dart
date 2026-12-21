@@ -62,6 +62,11 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
           _procesar(texto);
         }
       },
+      onEnd: () {
+        if (mounted) {
+          setState(() => _escuchando = false);
+        }
+      },
       onError: (mensaje) {
         if (mounted) {
           setState(() {

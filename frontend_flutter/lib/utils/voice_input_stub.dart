@@ -9,11 +9,15 @@ class VoiceInput {
     required this.onTexto,
     required this.onFinal,
     required this.onError,
+    this.onEnd,
   });
 
   final ValueChanged<String> onTexto;
   final ValueChanged<String> onFinal;
   final ValueChanged<String> onError;
+
+  /// Se llama cuando el dictado termina (para reiniciar el botón).
+  final VoidCallback? onEnd;
 
   bool get escuchando => false;
 

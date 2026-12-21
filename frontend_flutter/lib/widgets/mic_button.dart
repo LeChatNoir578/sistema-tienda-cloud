@@ -26,6 +26,11 @@ class _MicButtonState extends State<MicButton> {
     _voz = VoiceInput(
       onTexto: widget.onText,
       onFinal: widget.onText,
+      onEnd: () {
+        if (mounted) {
+          setState(() => _escuchando = false);
+        }
+      },
       onError: (mensaje) {
         if (!mounted) {
           return;
