@@ -84,12 +84,26 @@ async def _llamar_groq(
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No se pudo entender el audio. Intenta de nuevo.",
+            detail=_detalle_groq(
+                respuesta.status_code,
+                "No se pudo entender el audio. Intenta de nuevo.",
+            ),
         )
     try:
         return str(respuesta.json().get("text", "")).strip()
     except Exception:  # noqa: BLE001
         return ""
+
+
+def _detalle_groq(codigo: int, generico: str) -> str:
+    """Mensaje claro según la respuesta de Groq (sin datos sensibles)."""
+    if codigo in (401, 403):
+        return "La clave de voz del servidor no es válida (401)."
+    if codigo == 429:
+        return "El servicio de voz está ocupado (429). Intenta en un momento."
+    if codigo == 400:
+        return f"El servicio de voz rechazó el audio ({codigo})."
+    return f"{generico} ({codigo})"
 
 
 @router.post("/transcribe")
@@ -185,7 +199,10 @@ async def _llamar_groq_chat(texto: str, categorias: list[str]) -> dict:
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No se pudo entender el producto. Intenta de nuevo.",
+            detail=_detalle_groq(
+                respuesta.status_code,
+                "No se pudo entender el producto. Intenta de nuevo.",
+            ),
         )
     import json
 
