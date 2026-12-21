@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any, Optional
 
 import httpx
@@ -220,6 +221,15 @@ def _clasificar_simple(texto: str) -> list[AssistantAction]:
     return []
 
 
+_RESPUESTA_NEGATIVA = re.compile(
+    r"no\s+(entiendo|entend[ií]|se\s+pudo|encontr|hay)"
+    r"|i\s+(do\s+not|don'?t)\s+understand"
+    r"|not\s+found|could\s+not"
+    r"|سمجھا\s+نہیں|نہیں\s+ملا",
+    re.IGNORECASE,
+)
+
+
 @router.post("/command", response_model=AssistantResponse)
 async def comando_asistente(
     payload: AssistantCommand,
@@ -326,6 +336,12 @@ async def comando_asistente(
             "ur": "میں سمجھا نہیں۔ مثال: 'دو کولے شامل کریں'۔",
             "es": "No entendí. Prueba: 'agrega dos sabritas' u 'ordena por precio'.",
         }.get(lang, "No entendí.")
+    elif acciones and (
+        not respuesta or _RESPUESTA_NEGATIVA.search(respuesta) is not None
+    ):
+        # La acción sí se identificó: se evita un mensaje contradictorio
+        # ("No entiendo" junto a una acción válida).
+        respuesta = RESPUESTA_POR_IDIOMA.get(lang, "Listo.")
     elif not respuesta:
         respuesta = RESPUESTA_POR_IDIOMA.get(lang, "Listo.")
 
