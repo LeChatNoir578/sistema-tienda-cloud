@@ -29,7 +29,9 @@ import 'free_item_dialog.dart';
 import 'manual_amount_pad.dart';
 import 'voice_order_panel.dart';
 import 'search_add_panel.dart';
+import '../config/api_config.dart';
 import '../services/offline_queue.dart';
+import '../services/assistant_bridge.dart';
 
 /// Resultado de la ventana de cobro.
 class CheckoutResult {
@@ -169,10 +171,28 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     WidgetsBinding.instance.addObserver(this);
     _controller = createStoreScannerController();
     _catalogo = [...widget.catalogo];
+
+    // Mientras el cobro está abierto, el asistente opera esta cuenta.
+    AssistantBridge.instance.registrar(
+      this,
+      AssistantContexto(
+        cuenta: _cuenta,
+        catalogo: () => _catalogo,
+        api: widget.api,
+        refrescar: () {
+          if (mounted) setState(() {});
+        },
+        buscar: (texto) {
+          setState(() => _metodo = 'search');
+        },
+        modo: ApiConfig.esModoComida ? 'comida' : 'tienda',
+      ),
+    );
   }
 
   @override
   void dispose() {
+    AssistantBridge.instance.desregistrar(this);
     WidgetsBinding.instance.removeObserver(this);
     _montoController.dispose();
     _codigoManual.dispose();

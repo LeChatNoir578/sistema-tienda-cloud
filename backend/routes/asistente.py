@@ -1,0 +1,230 @@
+"""Asistente de acciones por voz o texto (Groq, JSON estricto)."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Optional
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from .. import config
+from ..database import get_db
+from ..dependencies import get_current_tienda, get_current_user
+from ..models import (
+    AssistantAction,
+    AssistantCommand,
+    AssistantResponse,
+)
+from .voz import _modelo_disponible
+
+logger = logging.getLogger("sistema_tienda.asistente")
+
+router = APIRouter(
+    prefix="/assistant",
+    tags=["Asistente"],
+    dependencies=[Depends(get_current_user)],
+)
+
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+TIPOS = {
+    "add_to_cart",
+    "remove_from_cart",
+    "update_qty",
+    "search_product",
+    "clear_cart",
+    "sort_cart",
+    "update_price",
+    "open_checkout",
+    "unknown",
+}
+
+RESPUESTA_POR_IDIOMA = {
+    "en": "Done.",
+    "ur": "ٹھیک ہے۔",
+    "es": "Listo.",
+}
+
+
+def _sistema(
+    productos: list[str],
+    carrito: list[dict],
+    modo: str,
+    lang: str,
+) -> str:
+    lista = ", ".join(productos[:80]) if productos else "(sin productos)"
+    carrito_txt = (
+        ", ".join(
+            f"{item.get('quantity', 1)}x {item.get('name', '')}"
+            for item in carrito[:40]
+        )
+        or "(vacío)"
+    )
+    return (
+        "Eres un asistente que convierte órdenes de un tendero en acciones "
+        "para su punto de venta. Responde SOLO con un objeto JSON válido con "
+        'las claves "reply" (texto corto de confirmación) y "actions" (lista). '
+        f"El reply debe estar en el idioma '{lang}' (es=español, en=inglés, "
+        "ur=urdu). Cada acción tiene: "
+        '"type" (uno de add_to_cart, remove_from_cart, update_qty, '
+        "search_product, clear_cart, sort_cart, update_price, open_checkout, "
+        'unknown), "product_query" (nombre o término, o null), "quantity" '
+        '(entero >= 1), "unit" ("pz" o "kg" o null), "new_price" (número o '
+        'null), "sort_by" ("name", "price", "recent" o null) y '
+        '"requires_confirmation" (true para update_price y para clear_cart). '
+        "Reglas: usa remove_from_cart para quitar; update_qty para cambiar "
+        "cantidad (con product_query si se menciona); search_product cuando "
+        "quiere buscar o ver un producto; sort_cart para ordenar; "
+        "open_checkout cuando pide cobrar o terminar; unknown si no se "
+        "entiende (con reply corto). No inventes productos. "
+        f"Modo actual: {modo}. "
+        f"Productos de la tienda: {lista}. "
+        f"Carrito actual: {carrito_txt}."
+    )
+
+
+async def _llamar_groq_asistente(
+    texto: str, sistema: str
+) -> dict:
+    """Pide el JSON al modelo de chat (con reintento si el modelo cambió)."""
+    headers = {"Authorization": f"Bearer {config.GROQ_API_KEY}"}
+    cuerpo: dict[str, Any] = {
+        "model": config.GROQ_CHAT_MODEL,
+        "messages": [
+            {"role": "system", "content": sistema},
+            {"role": "user", "content": texto},
+        ],
+        "response_format": {"type": "json_object"},
+        "temperature": 0,
+    }
+    async with httpx.AsyncClient(timeout=45) as client:
+        respuesta = await client.post(GROQ_CHAT_URL, headers=headers, json=cuerpo)
+        if respuesta.status_code == 404:
+            alterno = await _modelo_disponible(
+                client, headers, cuerpo["model"]
+            )
+            if alterno:
+                cuerpo["model"] = alterno
+                logger.info("asistente: usando modelo %s", alterno)
+                respuesta = await client.post(
+                    GROQ_CHAT_URL, headers=headers, json=cuerpo
+                )
+    if respuesta.status_code != 200:
+        logger.warning(
+            "Groq asistente respondió %s: %s",
+            respuesta.status_code,
+            respuesta.text[:300],
+        )
+        if respuesta.status_code in (401, 403):
+            detalle = "La clave de voz del servidor no es válida (401)."
+        elif respuesta.status_code == 429:
+            detalle = "El servicio está ocupado (429). Intenta en un momento."
+        else:
+            detalle = f"No se pudo interpretar el comando ({respuesta.status_code})."
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=detalle
+        )
+    contenido = respuesta.json()["choices"][0]["message"]["content"]
+    return json.loads(contenido)
+
+
+@router.post("/command", response_model=AssistantResponse)
+async def comando_asistente(
+    payload: AssistantCommand,
+    tienda_id: str = Depends(get_current_tienda),
+) -> AssistantResponse:
+    """Clasifica la intención y devuelve acciones estructuradas."""
+    if not config.GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El asistente no está configurado en el servidor.",
+        )
+
+    documentos = (
+        await get_db()
+        .productos.find({"tienda_id": tienda_id}, {"nombre": 1})
+        .sort("nombre", 1)
+        .limit(80)
+        .to_list(None)
+    )
+    productos = [str(d.get("nombre", "")) for d in documentos]
+    lang = payload.lang if payload.lang in ("es", "en", "ur") else "es"
+    sistema = _sistema(
+        productos,
+        payload.context.current_cart,
+        payload.context.mode,
+        lang,
+    )
+
+    try:
+        datos = await _llamar_groq_asistente(payload.text, sistema)
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="El asistente tardó demasiado. Intenta de nuevo.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo interpretar el comando")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo interpretar el comando. Intenta de nuevo.",
+        ) from exc
+
+    acciones: list[AssistantAction] = []
+    for bruta in (datos.get("actions") or [])[:10]:
+        if not isinstance(bruta, dict):
+            continue
+        tipo = str(bruta.get("type") or "unknown").strip()
+        if tipo not in TIPOS:
+            tipo = "unknown"
+
+        try:
+            cantidad = max(int(bruta.get("quantity") or 1), 1)
+        except (TypeError, ValueError):
+            cantidad = 1
+        unidad = bruta.get("unit")
+        if unidad not in ("pz", "kg"):
+            unidad = "pz"
+
+        precio: Optional[float] = None
+        if bruta.get("new_price") is not None:
+            try:
+                precio = max(float(bruta["new_price"]), 0.0)
+            except (TypeError, ValueError):
+                precio = None
+
+        orden = bruta.get("sort_by")
+        if orden not in ("name", "price", "recent"):
+            orden = None
+
+        consulta = bruta.get("product_query")
+        requiere = bool(bruta.get("requires_confirmation", False))
+        if tipo in ("update_price", "clear_cart"):
+            requiere = True
+        if tipo == "update_price" and precio is None:
+            # Sin precio no hay nada que cambiar: se pide confirmación igual.
+            requiere = True
+
+        acciones.append(
+            AssistantAction(
+                type=tipo,
+                product_query=(
+                    str(consulta).strip() if consulta else None
+                ),
+                quantity=cantidad,
+                unit=unidad,
+                new_price=precio,
+                sort_by=orden,
+                requires_confirmation=requiere,
+            )
+        )
+
+    respuesta = str(datos.get("reply") or "").strip()
+    if not respuesta:
+        respuesta = RESPUESTA_POR_IDIOMA.get(lang, "Listo.")
+
+    return AssistantResponse(reply=respuesta, actions=acciones)

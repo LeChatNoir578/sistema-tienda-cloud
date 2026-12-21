@@ -25,6 +25,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../services/category_service.dart';
 import '../services/offline_queue.dart';
+import '../services/assistant_bridge.dart';
 import '../utils/cambiar_modo.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
@@ -87,6 +88,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     _api = widget.api ?? ApiService();
     _tienda = ApiConfig.tienda ?? 'Mi Tienda';
+
+    // El asistente flotante usa la cuenta y el catálogo de esta pantalla.
+    AssistantBridge.instance.registrar(
+      this,
+      AssistantContexto(
+        cuenta: _cuenta,
+        catalogo: () => _productos,
+        api: _api,
+        refrescar: () {
+          if (mounted) setState(() {});
+        },
+        buscar: (texto) {
+          _searchController.text = texto;
+          _onBuscar(texto);
+          _searchFocus.requestFocus();
+        },
+        abrirCobro: _abrirCobrar,
+        modo: ApiConfig.esModoComida ? 'comida' : 'tienda',
+      ),
+    );
     // Catálogo de categorías: caché local + refresco en segundo plano.
     unawaited(CategoryService.instance.ensureLoaded(_api));
     // Sube lo pendiente al abrir y reintenta cada 30 s si no hay conexión.
@@ -118,6 +139,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   void dispose() {
+    AssistantBridge.instance.desregistrar(this);
     _debounce?.cancel();
     _syncTimer?.cancel();
     _searchController.dispose();

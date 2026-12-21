@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
+import '../config/app_settings.dart';
 import '../models/admin.dart';
+import '../models/asistente.dart';
 import '../models/comida.dart';
 import '../models/deudor.dart';
 import '../models/empleado.dart';
@@ -1306,6 +1308,27 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida al cambiar el modo.');
     }
     return (data['business_mode'] ?? modo).toString();
+  }
+
+  /// Pide al asistente que interprete un comando de voz/texto.
+  Future<AssistantResponse> comandoAsistente(
+    String texto, {
+    required String modo,
+    required List<Map<String, dynamic>> carrito,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/assistant/command',
+      body: {
+        'text': texto,
+        'context': {'mode': modo, 'current_cart': carrito},
+        'lang': AppSettings.language,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del asistente.');
+    }
+    return AssistantResponse.fromJson(Map<String, dynamic>.from(data));
   }
 
   Future<ResumenReportes> getResumenReportes() async {

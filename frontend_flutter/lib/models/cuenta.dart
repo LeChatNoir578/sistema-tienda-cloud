@@ -192,6 +192,23 @@ class Cuenta {
     _touch();
   }
 
+  /// Ordena los renglones: por nombre, por importe o deja el orden actual.
+  void ordenar(String criterio) {
+    switch (criterio) {
+      case 'price':
+        _items.sort((a, b) => b.subtotal.compareTo(a.subtotal));
+      case 'name':
+        _items.sort(
+          (a, b) => a.producto.nombre.toLowerCase().compareTo(
+            b.producto.nombre.toLowerCase(),
+          ),
+        );
+      default:
+        return;
+    }
+    _touch();
+  }
+
   /// Registra una resta al total de la cuenta.
   void agregarDeduccion(Deduccion deduccion) {
     _deducciones.add(deduccion);

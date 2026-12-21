@@ -1000,3 +1000,44 @@ class VoiceParsedProduct(BaseModel):
     price: float = 0
     quantity: int = 0
     specifications: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Asistente de acciones (voz / texto)
+# ---------------------------------------------------------------------------
+class AssistantContext(BaseModel):
+    """Contexto de la pantalla donde se pide la acción."""
+
+    mode: str = "tienda"
+    current_cart: list[dict] = Field(default_factory=list)
+
+
+class AssistantCommand(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    context: AssistantContext = Field(default_factory=AssistantContext)
+    lang: str = "es"
+
+
+class AssistantAction(BaseModel):
+    type: Literal[
+        "add_to_cart",
+        "remove_from_cart",
+        "update_qty",
+        "search_product",
+        "clear_cart",
+        "sort_cart",
+        "update_price",
+        "open_checkout",
+        "unknown",
+    ] = "unknown"
+    product_query: Optional[str] = None
+    quantity: int = 1
+    unit: Optional[str] = "pz"
+    new_price: Optional[float] = None
+    sort_by: Optional[str] = None
+    requires_confirmation: bool = False
+
+
+class AssistantResponse(BaseModel):
+    reply: str
+    actions: list[AssistantAction] = Field(default_factory=list)

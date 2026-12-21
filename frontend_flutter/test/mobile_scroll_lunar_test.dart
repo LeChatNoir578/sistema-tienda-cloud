@@ -24,7 +24,10 @@ import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
 import 'package:sistema_tienda_cloud/models/cuenta.dart';
 import 'package:sistema_tienda_cloud/models/producto.dart';
+import 'package:sistema_tienda_cloud/models/asistente.dart';
+import 'package:sistema_tienda_cloud/services/assistant_bridge.dart';
 import 'package:sistema_tienda_cloud/services/api_service.dart';
+import 'package:sistema_tienda_cloud/widgets/assistant_floating_bubble.dart';
 import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/config/app_settings.dart';
 import 'package:sistema_tienda_cloud/l10n/app_strings.dart';
@@ -2592,5 +2595,150 @@ void main() {
     expect(datos['category'], 'Botanas');
     expect(datos['price'], 18.0);
     expect(datos['quantity'], 12);
+  });
+
+  test('Cuenta.ordenar por nombre y por importe', () {
+    final cuenta = Cuenta();
+    final zeta = Producto.fromJson({
+      'id': 'a',
+      'nombre': 'Zeta',
+      'cantidad': 5,
+      'precio_venta': 30,
+    });
+    final alfa = Producto.fromJson({
+      'id': 'b',
+      'nombre': 'Alfa',
+      'cantidad': 5,
+      'precio_venta': 10,
+    });
+    cuenta.agregar(zeta);
+    cuenta.agregar(alfa);
+
+    cuenta.ordenar('name');
+    expect(cuenta.items.map((i) => i.producto.nombre).toList(), [
+      'Alfa',
+      'Zeta',
+    ]);
+
+    cuenta.ordenar('price');
+    expect(cuenta.items.map((i) => i.producto.nombre).toList(), [
+      'Zeta',
+      'Alfa',
+    ]);
+  });
+
+  test('AssistantResponse interprets actions and defaults', () {
+    final respuesta = AssistantResponse.fromJson({
+      'reply': 'Listo',
+      'actions': [
+        {'type': 'add_to_cart', 'product_query': 'coca', 'quantity': 2},
+        {
+          'type': 'update_price',
+          'new_price': 15,
+          'requires_confirmation': true,
+        },
+      ],
+    });
+    expect(respuesta.reply, 'Listo');
+    expect(respuesta.actions.length, 2);
+    expect(respuesta.actions[0].type, 'add_to_cart');
+    expect(respuesta.actions[0].quantity, 2);
+    expect(respuesta.actions[1].newPrice, 15);
+    expect(respuesta.actions[1].requiresConfirmation, isTrue);
+  });
+
+  testWidgets('La burbuja del asistente ejecuta acciones del carrito', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final cuenta = Cuenta();
+    final zeta = Producto.fromJson({
+      'id': 'a',
+      'nombre': 'Zeta',
+      'cantidad': 5,
+      'precio_venta': 30,
+    });
+    final alfa = Producto.fromJson({
+      'id': 'b',
+      'nombre': 'Alfa',
+      'cantidad': 5,
+      'precio_venta': 10,
+    });
+    cuenta.agregar(zeta);
+    cuenta.agregar(alfa);
+
+    Map<String, dynamic>? enviado;
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/assistant/command')) {
+        enviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'reply': 'Listo',
+            'actions': [
+              {'type': 'sort_cart', 'sort_by': 'name'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    AssistantBridge.instance.registrar(
+      'prueba',
+      AssistantContexto(
+        cuenta: cuenta,
+        catalogo: () => [zeta, alfa],
+        api: api,
+        refrescar: () {},
+      ),
+    );
+    addTearDown(() => AssistantBridge.instance.desregistrar('prueba'));
+
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        builder: (context, child) => Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            AssistantFloatingBubble(navigatorKey: navigatorKey),
+          ],
+        ),
+        home: const Scaffold(body: Text('inicio')),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.auto_awesome));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Asistente'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, 'ordena por nombre');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(enviado, isNotNull);
+    expect(enviado!['text'], 'ordena por nombre');
+    expect(enviado!['context']['mode'], 'tienda');
+    expect(cuenta.items.map((i) => i.producto.nombre).toList(), [
+      'Alfa',
+      'Zeta',
+    ]);
   });
 }

@@ -5,6 +5,12 @@ import 'config/api_config.dart';
 import 'config/app_settings.dart';
 import 'screens/wake_up_screen.dart';
 import 'theme/app_theme.dart';
+import 'widgets/assistant_floating_bubble.dart';
+
+/// Navigator global: la burbuja flotante vive fuera del Navigator y lo usa
+/// para abrir su hoja inferior.
+final GlobalKey<NavigatorState> assistantNavigatorKey =
+    GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,9 +41,16 @@ class TiendaApp extends StatelessWidget {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
+        navigatorKey: assistantNavigatorKey,
         builder: (context, child) => Directionality(
           textDirection: AppSettings.direccion,
-          child: child ?? const SizedBox.shrink(),
+          child: Stack(
+            children: [
+              child ?? const SizedBox.shrink(),
+              // Burbuja del asistente sobre todas las pantallas.
+              AssistantFloatingBubble(navigatorKey: assistantNavigatorKey),
+            ],
+          ),
         ),
         // La pantalla de arranque despierta el servidor y entra al panel,
         // al login o al panel de administrador según la sesión.
