@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/asistente.dart';
+import '../models/producto.dart';
 import '../models/cuenta.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -63,6 +64,31 @@ void _avisar(BuildContext context, String mensaje) {
     ..showSnackBar(SnackBar(content: Text(mensaje)));
 }
 
+/// Busca el producto en el catálogo local y, si no está, en el backend.
+Future<Producto?> _resolverProducto(
+  AssistantContexto contexto,
+  String? consulta,
+) async {
+  final query = (consulta ?? '').trim();
+  if (query.isEmpty) return null;
+
+  final catalogo = contexto.catalogo();
+  final local = buscarProductoDictado(query, catalogo);
+  if (local != null) return local;
+
+  try {
+    final encontrados = await contexto.api.getProductos(q: query);
+    if (encontrados.isEmpty) return null;
+    final producto = encontrados.first;
+    if (!catalogo.any((p) => p.id == producto.id)) {
+      catalogo.add(producto);
+    }
+    return producto;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Ejecuta una acción sobre el carrito/pantalla actual. `true` si aplicó.
 Future<bool> ejecutarAccion(
   BuildContext context,
@@ -77,12 +103,14 @@ Future<bool> ejecutarAccion(
 
   switch (accion.type) {
     case 'add_to_cart':
-      final producto = buscarProductoDictado(
-        accion.productQuery ?? '',
-        catalogo,
+      final producto = await _resolverProducto(
+        contexto,
+        accion.productQuery,
       );
       if (producto == null) {
-        _avisar(context, 'No encontré "${accion.productQuery ?? ''}".');
+        if (context.mounted) {
+          _avisar(context, 'No encontré "${accion.productQuery ?? ''}".');
+        }
         return false;
       }
       cuenta.agregar(producto, cantidad: accion.quantity);
@@ -112,13 +140,21 @@ Future<bool> ejecutarAccion(
     case 'sort_cart':
       cuenta.ordenar(accion.sortBy ?? 'name');
     case 'update_price':
-      final producto = buscarProductoDictado(
-        accion.productQuery ?? '',
-        catalogo,
+      final producto = await _resolverProducto(
+        contexto,
+        accion.productQuery,
       );
       final precio = accion.newPrice;
       if (producto == null || precio == null) {
-        _avisar(context, 'No encontré el producto para cambiar el precio.');
+        if (context.mounted) {
+          _avisar(
+            context,
+            'No encontré el producto para cambiar el precio.',
+          );
+        }
+        return false;
+      }
+      if (!context.mounted) {
         return false;
       }
       if (!await _confirmar(

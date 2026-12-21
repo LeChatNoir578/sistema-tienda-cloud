@@ -81,7 +81,15 @@ def _sistema(
         "entiende (con reply corto). No inventes productos. "
         f"Modo actual: {modo}. "
         f"Productos de la tienda: {lista}. "
-        f"Carrito actual: {carrito_txt}."
+        f"Carrito actual: {carrito_txt}. "
+        "IMPORTANTE: no verifiques si el producto existe ni respondas "
+        "'producto no encontrado'; sólo clasifica la intención y copia lo "
+        "que dijo el usuario en product_query. La aplicación resuelve el "
+        "producto después. "
+        'Ejemplo: "agrega dos sabritas" -> {"reply": "Agrego 2 Sabritas", '
+        '"actions": [{"type": "add_to_cart", "product_query": "sabritas", '
+        '"quantity": 2, "unit": "pz", "new_price": null, "sort_by": null, '
+        '"requires_confirmation": false}]}.'
     )
 
 
@@ -128,6 +136,88 @@ async def _llamar_groq_asistente(
         )
     contenido = respuesta.json()["choices"][0]["message"]["content"]
     return json.loads(contenido)
+
+
+NUMEROS_TEXTO = {
+    "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4,
+    "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+RELLENO = {
+    "agrega", "agregar", "anade", "añade", "suma", "pon", "quita", "quitar",
+    "elimina", "borra", "busca", "buscar", "ver", "muestra", "de", "del",
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "al", "a", "en",
+    "carrito", "cuenta", "producto", "productos", "the", "a", "an", "add",
+    "remove", "delete", "search", "show", "cart", "of",
+}
+
+
+def _sin_acentos(texto: str) -> str:
+    reemplazos = str.maketrans(
+        "áàäâãéèëêíìïîóòöôõúùüûñç",
+        "aaaaaeeeeiiiiooooouuuunc",
+    )
+    return texto.lower().translate(reemplazos)
+
+
+def _query_limpia(texto: str) -> Optional[str]:
+    palabras = [
+        palabra
+        for palabra in texto.split()
+        if palabra not in RELLENO and not palabra.isdigit()
+    ]
+    # Quita palabras de cantidad ("dos", "two").
+    palabras = [p for p in palabras if p not in NUMEROS_TEXTO]
+    consulta = " ".join(palabras).strip()
+    return consulta or None
+
+
+def _cantidad(texto: str) -> int:
+    for palabra in texto.split():
+        if palabra.isdigit():
+            return max(int(palabra), 1)
+        if palabra in NUMEROS_TEXTO:
+            return NUMEROS_TEXTO[palabra]
+    return 1
+
+
+def _clasificar_simple(texto: str) -> list[AssistantAction]:
+    """Respaldo por palabras clave si el modelo no identifica la acción."""
+    t = _sin_acentos(texto)
+    if any(p in t.split() for p in ("vaciar", "vacia", "limpiar", "limpia")):
+        return [AssistantAction(type="clear_cart")]
+    if "ordena" in t or "ordenar" in t:
+        orden = (
+            "price"
+            if "precio" in t
+            else ("name" if "nombre" in t else None)
+        )
+        return [AssistantAction(type="sort_cart", sort_by=orden)]
+    if any(p in t.split() for p in ("cobra", "cobrar", "terminar", "pagar")):
+        return [AssistantAction(type="open_checkout")]
+    if any(p in t.split() for p in ("busca", "buscar", "muestra", "ver")):
+        return [
+            AssistantAction(type="search_product", product_query=_query_limpia(t))
+        ]
+    if any(p in t.split() for p in ("quita", "quitar", "elimina", "borra")):
+        return [
+            AssistantAction(
+                type="remove_from_cart", product_query=_query_limpia(t)
+            )
+        ]
+    if any(
+        p in t.split()
+        for p in ("agrega", "agregar", "anade", "añade", "suma", "pon", "add")
+    ):
+        return [
+            AssistantAction(
+                type="add_to_cart",
+                product_query=_query_limpia(t),
+                quantity=_cantidad(t),
+            )
+        ]
+    return []
 
 
 @router.post("/command", response_model=AssistantResponse)
@@ -223,8 +313,20 @@ async def comando_asistente(
             )
         )
 
+    # Si el modelo no identificó nada, se intenta una clasificación simple.
+    if not acciones or all(a.type == "unknown" for a in acciones):
+        alternas = _clasificar_simple(payload.text)
+        if alternas:
+            acciones = alternas
+
     respuesta = str(datos.get("reply") or "").strip()
-    if not respuesta:
+    if acciones and all(a.type == "unknown" for a in acciones):
+        respuesta = {
+            "en": "I did not understand. Try: 'add two sodas' or 'sort by price'.",
+            "ur": "میں سمجھا نہیں۔ مثال: 'دو کولے شامل کریں'۔",
+            "es": "No entendí. Prueba: 'agrega dos sabritas' u 'ordena por precio'.",
+        }.get(lang, "No entendí.")
+    elif not respuesta:
         respuesta = RESPUESTA_POR_IDIOMA.get(lang, "Listo.")
 
     return AssistantResponse(reply=respuesta, actions=acciones)
