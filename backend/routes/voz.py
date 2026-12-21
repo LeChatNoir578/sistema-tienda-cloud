@@ -51,6 +51,48 @@ async def _prompt_tienda(tienda_id: str, limite: int = 100) -> str:
     return texto[:800]
 
 
+async def _modelo_disponible(
+    client: httpx.AsyncClient,
+    headers: dict,
+    actual: str,
+    *,
+    audio: bool = False,
+) -> Optional[str]:
+    """Busca un modelo válido en Groq si el configurado ya no existe."""
+    try:
+        respuesta = await client.get(
+            "https://api.groq.com/openai/v1/models", headers=headers
+        )
+        if respuesta.status_code != 200:
+            return None
+        ids = [str(m.get("id", "")) for m in respuesta.json().get("data", [])]
+    except Exception:  # noqa: BLE001
+        return None
+
+    if audio:
+        preferidos = ("whisper-large-v3-turbo", "whisper-large-v3")
+    else:
+        preferidos = (
+            "llama-3.1-8b-instant",
+            "llama-3.3-70b-versatile",
+            "openai/gpt-oss-20b",
+            "gemma2-9b-it",
+        )
+    for modelo in preferidos:
+        if modelo in ids and modelo != actual:
+            return modelo
+    for modelo in ids:
+        if modelo == actual:
+            continue
+        if audio and "whisper" in modelo:
+            return modelo
+        if not audio and not any(
+            x in modelo for x in ("whisper", "tts", "guard")
+        ):
+            return modelo
+    return None
+
+
 async def _llamar_groq(
     *,
     contenido: bytes,
@@ -69,13 +111,28 @@ async def _llamar_groq(
     if prompt:
         datos["prompt"] = prompt
 
+    headers = {"Authorization": f"Bearer {config.GROQ_API_KEY}"}
     async with httpx.AsyncClient(timeout=60) as client:
         respuesta = await client.post(
             GROQ_URL,
-            headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
+            headers=headers,
             data=datos,
             files={"file": (nombre_archivo, contenido, tipo)},
         )
+        if respuesta.status_code == 404:
+            # El modelo configurado ya no existe: usa uno disponible.
+            alterno = await _modelo_disponible(
+                client, headers, datos["model"], audio=True
+            )
+            if alterno:
+                datos["model"] = alterno
+                logger.info("whisper: usando modelo %s", alterno)
+                respuesta = await client.post(
+                    GROQ_URL,
+                    headers=headers,
+                    data=datos,
+                    files={"file": (nombre_archivo, contenido, tipo)},
+                )
     if respuesta.status_code != 200:
         logger.warning(
             "Groq respondió %s: %s",
@@ -177,20 +234,28 @@ async def _llamar_groq_chat(texto: str, categorias: list[str]) -> dict:
         f"Categorías existentes: {lista_categorias}. "
         "No agregues explicaciones ni texto fuera del JSON."
     )
+    headers = {"Authorization": f"Bearer {config.GROQ_API_KEY}"}
+    cuerpo = {
+        "model": config.GROQ_CHAT_MODEL,
+        "messages": [
+            {"role": "system", "content": sistema},
+            {"role": "user", "content": texto},
+        ],
+        "response_format": {"type": "json_object"},
+        "temperature": 0,
+    }
     async with httpx.AsyncClient(timeout=45) as client:
-        respuesta = await client.post(
-            GROQ_CHAT_URL,
-            headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
-            json={
-                "model": config.GROQ_CHAT_MODEL,
-                "messages": [
-                    {"role": "system", "content": sistema},
-                    {"role": "user", "content": texto},
-                ],
-                "response_format": {"type": "json_object"},
-                "temperature": 0,
-            },
-        )
+        respuesta = await client.post(GROQ_CHAT_URL, headers=headers, json=cuerpo)
+        if respuesta.status_code == 404:
+            alterno = await _modelo_disponible(
+                client, headers, cuerpo["model"]
+            )
+            if alterno:
+                cuerpo["model"] = alterno
+                logger.info("chat: usando modelo %s", alterno)
+                respuesta = await client.post(
+                    GROQ_CHAT_URL, headers=headers, json=cuerpo
+                )
     if respuesta.status_code != 200:
         logger.warning(
             "Groq chat respondió %s: %s",
