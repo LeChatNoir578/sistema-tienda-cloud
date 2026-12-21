@@ -197,7 +197,8 @@ String _raizToken(String token) {
 }
 
 /// Interpreta una frase dictada ("dos doritos y una coca") contra el catálogo.
-VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
+/// Separa una frase en (cantidad, texto del producto).
+List<(int, String)> partesDictadas(String texto) {
   // Se separa el texto ORIGINAL (normalizar quitaría las comas).
   final preparado = texto
       .toLowerCase()
@@ -210,9 +211,7 @@ VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
       .map(normalizarVoz)
       .where((parte) => parte.isNotEmpty);
 
-  final items = <VoiceCartItem>[];
-  final noEncontrados = <VoiceUnmatched>[];
-
+  final salida = <(int, String)>[];
   for (final parte in partes) {
     final tokens = parte
         .split(' ')
@@ -221,7 +220,6 @@ VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
     if (tokens.isEmpty) {
       continue;
     }
-
     var cantidad = 1;
     var inicio = 0;
     final numero = numeroHablado(tokens.first);
@@ -230,16 +228,23 @@ VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
       inicio = 1;
     }
     final query = tokens.sublist(inicio).join(' ').trim();
-    if (query.isEmpty) {
-      continue;
+    if (query.isNotEmpty) {
+      salida.add((cantidad, query));
     }
+  }
+  return salida;
+}
 
+VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
+  final items = <VoiceCartItem>[];
+  final noEncontrados = <VoiceUnmatched>[];
+
+  for (final (cantidad, query) in partesDictadas(texto)) {
     final producto = buscarProductoDictado(query, productos);
     if (producto == null) {
       noEncontrados.add(VoiceUnmatched(texto: query, cantidad: cantidad));
       continue;
     }
-
     final existente = items.indexWhere((i) => i.producto.id == producto.id);
     if (existente >= 0) {
       items[existente].cantidad += cantidad;
@@ -251,6 +256,168 @@ VoiceParseResult parseVoiceOrder(String texto, List<Producto> productos) {
   return VoiceParseResult(
     transcripcion: texto,
     items: items,
+    noEncontrados: noEncontrados,
+  );
+}
+
+/// Una coincidencia del catálogo con su puntaje (0..1).
+class CoincidenciaVoz {
+  CoincidenciaVoz({
+    required this.producto,
+    required this.puntaje,
+    required this.razon,
+  });
+
+  final Producto producto;
+  final double puntaje;
+
+  /// exacta | contiene | compacta | palabras
+  final String razon;
+}
+
+/// Productos que se parecen a lo dictado, ordenados de mejor a peor.
+List<CoincidenciaVoz> coincidenciasProducto(
+  String query,
+  List<Producto> productos, {
+  int max = 6,
+}) {
+  final q = normalizarVoz(query);
+  if (q.isEmpty) {
+    return const <CoincidenciaVoz>[];
+  }
+  final qCompacto = q.replaceAll(' ', '');
+  final tokensQ = q.split(' ').toSet();
+  final salida = <CoincidenciaVoz>[];
+
+  for (final producto in productos) {
+    final nombre = normalizarVoz(producto.nombre);
+    if (nombre.isEmpty) {
+      continue;
+    }
+    double puntaje;
+    String razon;
+
+    if (nombre == q) {
+      puntaje = 1;
+      razon = 'exacta';
+    } else if (nombre.contains(q) || q.contains(nombre)) {
+      puntaje = 0.9;
+      razon = 'contiene';
+    } else {
+      final compacto = nombre.replaceAll(' ', '');
+      if (compacto.contains(qCompacto) || qCompacto.contains(compacto)) {
+        puntaje = 0.8;
+        razon = 'compacta';
+      } else {
+        final tokensN = nombre.split(' ').toSet();
+        var comunes = 0;
+        for (final tq in tokensQ) {
+          for (final tn in tokensN) {
+            final a = _raizToken(tq);
+            final b = _raizToken(tn);
+            if (a == b ||
+                (a.length >= 3 &&
+                    b.length >= 3 &&
+                    (a.startsWith(b) || b.startsWith(a))) ||
+                similitudToken(a, b) >= 0.62) {
+              comunes += 1;
+              break;
+            }
+          }
+        }
+        puntaje = comunes / (tokensQ.isEmpty ? 1 : tokensQ.length);
+        razon = 'palabras';
+      }
+    }
+
+    if (puntaje >= 0.35) {
+      salida.add(
+        CoincidenciaVoz(
+          producto: producto,
+          puntaje: puntaje,
+          razon: razon,
+        ),
+      );
+    }
+  }
+
+  salida.sort((a, b) => b.puntaje.compareTo(a.puntaje));
+  return salida.take(max).toList();
+}
+
+/// Sugerencia para una palabra ambigua del dictado.
+class SugerenciaVoz {
+  SugerenciaVoz({
+    required this.consulta,
+    required this.cantidad,
+    required this.opciones,
+  });
+
+  final String consulta;
+  final int cantidad;
+  final List<Producto> opciones;
+}
+
+/// Resultado de resolver un dictado: qué agregar, qué sugerir y qué falta.
+class ResolucionVoz {
+  ResolucionVoz({
+    required this.agregar,
+    required this.sugerencias,
+    required this.noEncontrados,
+  });
+
+  final List<VoiceCartItem> agregar;
+  final List<SugerenciaVoz> sugerencias;
+  final List<VoiceUnmatched> noEncontrados;
+}
+
+/// Decide automáticamente entre agregar, sugerir o marcar como no encontrado.
+ResolucionVoz resolverDictadoVoz(String texto, List<Producto> productos) {
+  final agregar = <VoiceCartItem>[];
+  final sugerencias = <SugerenciaVoz>[];
+  final noEncontrados = <VoiceUnmatched>[];
+
+  void sumar(Producto producto, int cantidad) {
+    final existente = agregar.indexWhere((i) => i.producto.id == producto.id);
+    if (existente >= 0) {
+      agregar[existente].cantidad += cantidad;
+    } else {
+      agregar.add(VoiceCartItem(producto: producto, cantidad: cantidad));
+    }
+  }
+
+  for (final (cantidad, query) in partesDictadas(texto)) {
+    final cands = coincidenciasProducto(query, productos);
+    if (cands.isEmpty) {
+      noEncontrados.add(VoiceUnmatched(texto: query, cantidad: cantidad));
+      continue;
+    }
+    final mejor = cands.first;
+    final segunda = cands.length > 1 ? cands[1].puntaje : 0.0;
+
+    final clara =
+        mejor.razon == 'exacta' ||
+        (mejor.razon == 'contiene' &&
+            (cands.length == 1 || mejor.puntaje - segunda >= 0.2)) ||
+        (cands.length == 1 && mejor.puntaje >= 0.6) ||
+        (mejor.puntaje >= 0.8 && mejor.puntaje - segunda >= 0.2);
+
+    if (clara) {
+      sumar(mejor.producto, cantidad);
+    } else {
+      sugerencias.add(
+        SugerenciaVoz(
+          consulta: query,
+          cantidad: cantidad,
+          opciones: cands.map((c) => c.producto).toList(),
+        ),
+      );
+    }
+  }
+
+  return ResolucionVoz(
+    agregar: agregar,
+    sugerencias: sugerencias,
     noEncontrados: noEncontrados,
   );
 }

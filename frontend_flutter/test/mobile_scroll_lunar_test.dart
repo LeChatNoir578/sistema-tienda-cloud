@@ -2410,6 +2410,56 @@ void main() {
     expect(controller.text, isEmpty);
   });
 
+  test('Resolución de dictado: agrega claros y sugiere ambiguos', () {
+    final productos = [
+      Producto.fromJson({
+        'id': 'p1',
+        'nombre': 'Doritos Nacho',
+        'cantidad': 10,
+        'precio_venta': 15,
+      }),
+      Producto.fromJson({
+        'id': 'p2',
+        'nombre': 'Coca-Cola 600ml',
+        'cantidad': 10,
+        'precio_venta': 20,
+      }),
+      Producto.fromJson({
+        'id': 'p3',
+        'nombre': 'Coca-Cola 2L',
+        'cantidad': 10,
+        'precio_venta': 35,
+      }),
+      Producto.fromJson({
+        'id': 'p4',
+        'nombre': 'Sabritas Original',
+        'cantidad': 10,
+        'precio_venta': 18,
+      }),
+    ];
+
+    // Coincidencia clara: se agrega sola con su cantidad.
+    final claro = resolverDictadoVoz('dos doritos', productos);
+    expect(claro.agregar.single.producto.nombre, 'Doritos Nacho');
+    expect(claro.agregar.single.cantidad, 2);
+    expect(claro.sugerencias, isEmpty);
+
+    // Término genérico: no agrega, sugiere opciones.
+    final ambiguo = resolverDictadoVoz('una coca', productos);
+    expect(ambiguo.agregar, isEmpty);
+    expect(ambiguo.sugerencias.single.consulta, 'coca');
+    expect(ambiguo.sugerencias.single.opciones.length, 2);
+    expect(ambiguo.sugerencias.single.cantidad, 1);
+
+    // Desconocido: se lista aparte.
+    final desconocido = resolverDictadoVoz('un unicornio', productos);
+    expect(desconocido.noEncontrados.single.texto, 'unicornio');
+
+    final cands = coincidenciasProducto('coca', productos);
+    expect(cands.length, 2);
+    expect(cands.first.puntaje, greaterThanOrEqualTo(cands.last.puntaje));
+  });
+
   test('Dictado de producto: fonética y todos los campos', () {
     final productos = [
       Producto.fromJson({

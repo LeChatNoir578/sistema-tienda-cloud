@@ -22,12 +22,16 @@ class VoiceRecordButton extends StatefulWidget {
     required this.onText,
     this.compact = false,
     this.label = 'Dictar',
+    this.onEstado,
   });
 
   final ApiService api;
   final ValueChanged<String> onText;
   final bool compact;
   final String label;
+
+  /// Avisa el estado: 'escuchando', 'procesando' o 'inactivo'.
+  final ValueChanged<String>? onEstado;
 
   @override
   State<VoiceRecordButton> createState() => _VoiceRecordButtonState();
@@ -59,6 +63,17 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    // Auto-detención tras ~2 s de silencio luego de hablar.
+    _grabador.onSilence = () {
+      if (mounted && _grabando) {
+        _detener();
+      }
+    };
+  }
+
+  @override
   void dispose() {
     _reloj?.cancel();
     _limite?.cancel();
@@ -86,6 +101,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       _grabando = true;
       _segundos = 0;
     });
+    widget.onEstado?.call('escuchando');
     _reloj = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _segundos += 1);
     });
@@ -100,6 +116,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       _grabando = false;
       _procesando = true;
     });
+    widget.onEstado?.call('procesando');
 
     final bytes = await _grabador.stop();
     if (!mounted) return;
@@ -140,7 +157,10 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
         _avisar('No se pudo dictar. Intenta de nuevo.');
       }
     } finally {
-      if (mounted) setState(() => _procesando = false);
+      if (mounted) {
+        setState(() => _procesando = false);
+        widget.onEstado?.call('inactivo');
+      }
     }
   }
 

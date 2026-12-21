@@ -9,8 +9,12 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/voice_record_button.dart';
 
-/// Dictado de voz para armar la cuenta: habla productos y cantidades y el
-/// parser local (sin internet) los compara con el catálogo en memoria.
+/// Dictado de voz para armar la cuenta.
+///
+/// Al terminar de hablar (silencio o botón Detener) el texto se interpreta y:
+/// - las coincidencias claras se agregan solas a la cuenta,
+/// - los términos ambiguos muestran sugerencias táctiles,
+/// - lo desconocido se ofrece para alta rápida o monto manual.
 class VoiceOrderPanel extends StatefulWidget {
   const VoiceOrderPanel({
     super.key,
@@ -39,52 +43,96 @@ class VoiceOrderPanel extends StatefulWidget {
 
 class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
   String _transcripcion = '';
-  VoiceParseResult? _resultado;
+  String _estado = 'inactivo';
+  List<SugerenciaVoz> _sugerencias = <SugerenciaVoz>[];
+  List<VoiceUnmatched> _faltantes = <VoiceUnmatched>[];
+  final Map<String, int> _cantidades = <String, int>{};
 
-  void _procesar(String texto) {
-    if (texto.trim().isEmpty) {
+  String get _estadoTexto => switch (_estado) {
+    'escuchando' => 'Escuchando... (se detiene solo cuando termines)',
+    'procesando' => 'Procesando voz...',
+    'agregado' => 'Agregado a la cuenta',
+    'ambiguo' => 'Elige una opción abajo',
+    _ => 'Di los productos y cantidades',
+  };
+
+  Color get _estadoColor => switch (_estado) {
+    'escuchando' => AppTheme.sand,
+    'procesando' => AppTheme.amber,
+    'agregado' => AppTheme.success,
+    'ambiguo' => AppTheme.amber,
+    _ => AppTheme.mint,
+  };
+
+  void _onEstado(String estado) {
+    if (!mounted) return;
+    if (estado == 'inactivo') {
+      if (_estado == 'procesando') {
+        setState(() => _estado = 'inactivo');
+      }
       return;
     }
+    setState(() => _estado = estado);
+  }
+
+  void _procesar(String texto) {
+    if (texto.trim().isEmpty) return;
+    final resolucion = resolverDictadoVoz(texto, widget.productos);
+
+    if (resolucion.agregar.isNotEmpty) {
+      widget.onAgregar(resolucion.agregar);
+    }
     setState(() {
-      _resultado = parseVoiceOrder(texto, widget.productos);
+      _transcripcion = texto;
+      _sugerencias = resolucion.sugerencias;
+      _faltantes = resolucion.noEncontrados;
+      _cantidades.clear();
+      for (final s in resolucion.sugerencias) {
+        _cantidades[s.consulta] = s.cantidad;
+      }
+      _estado = resolucion.sugerencias.isNotEmpty
+          ? 'ambiguo'
+          : (resolucion.agregar.isNotEmpty ? 'agregado' : 'inactivo');
     });
     _resolverEnLinea();
   }
 
-  /// Lo que no está en el catálogo local se intenta buscar en línea.
+  /// Lo que no está en el catálogo local se intenta buscar en el servidor.
   Future<void> _resolverEnLinea() async {
-    final resultado = _resultado;
     final buscar = widget.onBuscarEnLinea;
-    if (resultado == null || buscar == null) {
-      return;
-    }
-    for (final faltante in resultado.noEncontrados.toList()) {
+    if (buscar == null) return;
+    for (final faltante in _faltantes.toList()) {
       try {
         final producto = await buscar(faltante.texto);
         if (!mounted) return;
         if (producto == null) continue;
-        setState(() {
-          resultado.noEncontrados.remove(faltante);
-          final existente = resultado.items.indexWhere(
-            (item) => item.producto.id == producto.id,
-          );
-          if (existente >= 0) {
-            resultado.items[existente].cantidad += faltante.cantidad;
-          } else {
-            resultado.items.add(
-              VoiceCartItem(producto: producto, cantidad: faltante.cantidad),
-            );
-          }
-        });
+        widget.onAgregar([
+          VoiceCartItem(producto: producto, cantidad: faltante.cantidad),
+        ]);
+        setState(() => _faltantes.remove(faltante));
       } catch (_) {
         // Sin conexión: queda como no encontrado.
       }
     }
   }
 
+  void _agregarSugerencia(SugerenciaVoz sugerencia, Producto producto) {
+    final cantidad = _cantidades[sugerencia.consulta] ?? sugerencia.cantidad;
+    widget.onAgregar([
+      VoiceCartItem(producto: producto, cantidad: cantidad),
+    ]);
+    setState(() => _sugerencias.remove(sugerencia));
+  }
+
+  void _ajustarSugerencia(SugerenciaVoz sugerencia, int delta) {
+    final actual = _cantidades[sugerencia.consulta] ?? sugerencia.cantidad;
+    final nuevo = actual + delta;
+    if (nuevo < 1) return;
+    setState(() => _cantidades[sugerencia.consulta] = nuevo);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final resultado = _resultado;
     return GlassContainer(
       padding: const EdgeInsets.all(12),
       borderRadius: 18,
@@ -95,16 +143,10 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
         children: [
           Row(
             children: [
-              SizedBox(
-                width: 170,
-                child: VoiceRecordButton(
-                  api: widget.api,
-                  onText: (texto) {
-                    if (!mounted) return;
-                    setState(() => _transcripcion = texto);
-                    _procesar(texto);
-                  },
-                ),
+              VoiceRecordButton(
+                api: widget.api,
+                onEstado: _onEstado,
+                onText: _procesar,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -120,11 +162,29 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
                         color: AppTheme.ivory,
                       ),
                     ),
-                    const Text(
-                      'Di los productos y cantidades',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: AppTheme.mint),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: _estadoColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            _estadoTexto,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: _estadoColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -143,144 +203,149 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
               ),
               child: Text(
                 _transcripcion,
-                style: const TextStyle(fontSize: 13.5, color: AppTheme.ivory),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: AppTheme.ivory,
+                ),
               ),
             ),
           ],
-          if (resultado != null && !resultado.vacio) ...[
-            const SizedBox(height: 8),
-            for (final item in resultado.items)
-              _FilaDictada(
-                nombre: item.producto.nombre,
-                detalle:
-                    '${formatMoney(item.producto.precioVenta)} c/u · '
-                    '${formatMoney(item.subtotal)}',
-                cantidad: item.cantidad,
-                onMenos: () => setState(() {
-                  if (item.cantidad > 1) item.cantidad -= 1;
-                }),
-                onMas: () => setState(() => item.cantidad += 1),
-                onQuitar: () => setState(() {
-                  resultado.items.remove(item);
-                }),
+          if (_sugerencias.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (final sugerencia in _sugerencias) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '¿Cuál es “${sugerencia.consulta}”?',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                  ),
+                  GlassIconButton(
+                    icon: Icons.remove_rounded,
+                    size: 30,
+                    iconSize: 15,
+                    tooltip: 'Menos',
+                    onPressed: () => _ajustarSugerencia(sugerencia, -1),
+                  ),
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      '${_cantidades[sugerencia.consulta] ?? sugerencia.cantidad}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                  ),
+                  GlassIconButton(
+                    icon: Icons.add_rounded,
+                    size: 30,
+                    iconSize: 15,
+                    tooltip: 'Más',
+                    onPressed: () => _ajustarSugerencia(sugerencia, 1),
+                  ),
+                ],
               ),
-            for (final faltante in resultado.noEncontrados)
-              _FilaNoEncontrada(
-                faltante: faltante,
-                onMonto: () => widget.onMontoManual(faltante.texto),
-                onCrear: () async {
-                  final creado = await widget.onCrearProducto(faltante.texto);
-                  if (creado && mounted) {
-                    setState(() {
-                      resultado.noEncontrados.remove(faltante);
-                    });
-                  }
-                },
-              ),
-            const SizedBox(height: 6),
-            GlassButton(
-              label: 'Agregar a la cuenta',
-              icon: Icons.add_shopping_cart_rounded,
-              primary: true,
-              fontSize: 15,
-              padding: const EdgeInsets.symmetric(vertical: 13),
-              onPressed: resultado.items.isEmpty
-                  ? null
-                  : () {
-                      widget.onAgregar(resultado.items);
-                      setState(() {
-                        _resultado = null;
-                        _transcripcion = '';
-                      });
-                    },
-            ),
+              const SizedBox(height: 4),
+              for (final opcion in sugerencia.opciones)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _OpcionSugerida(
+                    producto: opcion,
+                    onTap: () => _agregarSugerencia(sugerencia, opcion),
+                  ),
+                ),
+            ],
           ],
+          for (final faltante in _faltantes)
+            _FilaNoEncontrada(
+              faltante: faltante,
+              onMonto: () => widget.onMontoManual(faltante.texto),
+              onCrear: () async {
+                final creado = await widget.onCrearProducto(faltante.texto);
+                if (creado && mounted) {
+                  setState(() => _faltantes.remove(faltante));
+                }
+              },
+            ),
         ],
       ),
     );
   }
 }
 
-class _FilaDictada extends StatelessWidget {
-  const _FilaDictada({
-    required this.nombre,
-    required this.detalle,
-    required this.cantidad,
-    required this.onMenos,
-    required this.onMas,
-    required this.onQuitar,
-  });
+/// Tarjeta táctil (≥48 px) de un producto sugerido.
+class _OpcionSugerida extends StatelessWidget {
+  const _OpcionSugerida({required this.producto, required this.onTap});
 
-  final String nombre;
-  final String detalle;
-  final int cantidad;
-  final VoidCallback onMenos;
-  final VoidCallback onMas;
-  final VoidCallback onQuitar;
+  final Producto producto;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+    final specs = producto.especificacionesTexto;
+    return GlassContainer(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      borderRadius: 12,
+      blur: 0,
+      showShadow: false,
+      borderColor: AppTheme.glassBorder,
+      gradient: const LinearGradient(
+        colors: [Color(0xCC334B51), Color(0xB31F3B40)],
+      ),
       child: Row(
         children: [
+          const Icon(
+            Icons.add_circle_outline_rounded,
+            size: 20,
+            color: AppTheme.sand,
+          ),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  nombre,
+                  producto.nombre,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
                     color: AppTheme.ivory,
                   ),
                 ),
                 Text(
-                  detalle,
+                  specs.isEmpty ? producto.categoria : specs,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 10.5, color: AppTheme.mint),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppTheme.mint,
+                  ),
                 ),
               ],
             ),
           ),
-          GlassIconButton(
-            icon: Icons.remove_rounded,
-            size: 32,
-            iconSize: 16,
-            tooltip: 'Menos',
-            onPressed: onMenos,
-          ),
-          SizedBox(
-            width: 26,
-            child: Text(
-              '$cantidad',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.ivory,
-              ),
+          const SizedBox(width: 6),
+          Text(
+            formatMoney(producto.precioVenta),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.sand,
             ),
-          ),
-          GlassIconButton(
-            icon: Icons.add_rounded,
-            size: 32,
-            iconSize: 16,
-            tooltip: 'Más',
-            onPressed: onMas,
-          ),
-          GlassIconButton(
-            icon: Icons.close_rounded,
-            size: 32,
-            iconSize: 16,
-            color: AppTheme.terracottaLight,
-            tooltip: 'Quitar',
-            onPressed: onQuitar,
           ),
         ],
       ),
