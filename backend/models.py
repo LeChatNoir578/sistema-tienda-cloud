@@ -1028,6 +1028,9 @@ class AssistantAction(BaseModel):
         "sort_cart",
         "update_price",
         "open_checkout",
+        "create_category",
+        "create_debtor",
+        "create_product",
         "unknown",
     ] = "unknown"
     product_query: Optional[str] = None
@@ -1035,6 +1038,8 @@ class AssistantAction(BaseModel):
     unit: Optional[str] = "pz"
     new_price: Optional[float] = None
     sort_by: Optional[str] = None
+    category: Optional[str] = None
+    notes: Optional[str] = None
     requires_confirmation: bool = False
 
 

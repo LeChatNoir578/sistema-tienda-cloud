@@ -7,6 +7,8 @@ class AssistantAction {
     this.unit = 'pz',
     this.newPrice,
     this.sortBy,
+    this.category,
+    this.notes,
     this.requiresConfirmation = false,
   });
 
@@ -16,6 +18,8 @@ class AssistantAction {
   final String? unit;
   final double? newPrice;
   final String? sortBy;
+  final String? category;
+  final String? notes;
   final bool requiresConfirmation;
 
   factory AssistantAction.fromJson(Map<String, dynamic> json) {
@@ -26,6 +30,8 @@ class AssistantAction {
       unit: json['unit']?.toString(),
       newPrice: (json['new_price'] as num?)?.toDouble(),
       sortBy: json['sort_by']?.toString(),
+      category: json['category']?.toString(),
+      notes: json['notes']?.toString(),
       requiresConfirmation: json['requires_confirmation'] as bool? ?? false,
     );
   }

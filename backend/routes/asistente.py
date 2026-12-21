@@ -39,6 +39,9 @@ TIPOS = {
     "sort_cart",
     "update_price",
     "open_checkout",
+    "create_category",
+    "create_debtor",
+    "create_product",
     "unknown",
 }
 
@@ -71,10 +74,13 @@ def _sistema(
         "ur=urdu). Cada acción tiene: "
         '"type" (uno de add_to_cart, remove_from_cart, update_qty, '
         "search_product, clear_cart, sort_cart, update_price, open_checkout, "
+        "create_category, create_debtor, create_product, "
         'unknown), "product_query" (nombre o término, o null), "quantity" '
         '(entero >= 1), "unit" ("pz" o "kg" o null), "new_price" (número o '
-        'null), "sort_by" ("name", "price", "recent" o null) y '
-        '"requires_confirmation" (true para update_price y para clear_cart). '
+        'null), "sort_by" ("name", "price", "recent" o null), "category" '
+        '(categoría del producto o null), "notes" (motivo del fiado o '
+        'especificaciones del producto) y "requires_confirmation" (true para '
+        'update_price, clear_cart, create_debtor y create_product). '
         "Reglas: usa remove_from_cart para quitar; update_qty para cambiar "
         "cantidad (con product_query si se menciona); search_product cuando "
         "quiere buscar o ver un producto; sort_cart para ordenar; "
@@ -90,7 +96,14 @@ def _sistema(
         'Ejemplo: "agrega dos sabritas" -> {"reply": "Agrego 2 Sabritas", '
         '"actions": [{"type": "add_to_cart", "product_query": "sabritas", '
         '"quantity": 2, "unit": "pz", "new_price": null, "sort_by": null, '
-        '"requires_confirmation": false}]}.'
+        '"requires_confirmation": false}]}. '
+        'Si piden crear una categoría: {"type": "create_category", '
+        '"product_query": "Lácteos"}. Si piden anotar un fiado: '
+        '{"type": "create_debtor", "product_query": "Juan", "new_price": 50, '
+        '"notes": "paga el viernes"}. Si piden crear un producto: '
+        '{"type": "create_product", "product_query": "Sabritas", '
+        '"category": "Botanas", "new_price": 18, "quantity": 10, '
+        '"notes": "bolsa mediana"}.'
     )
 
 
@@ -151,6 +164,8 @@ RELLENO = {
     "el", "la", "los", "las", "un", "una", "unos", "unas", "al", "a", "en",
     "carrito", "cuenta", "producto", "productos", "the", "a", "an", "add",
     "remove", "delete", "search", "show", "cart", "of",
+    "crea", "crear", "nuevo", "nueva", "anota", "anotar", "fiado", "deuda",
+    "debe", "categoria", "category", "pesos", "peso", "rupias", "dolares",
 }
 
 
@@ -186,6 +201,42 @@ def _cantidad(texto: str) -> int:
 def _clasificar_simple(texto: str) -> list[AssistantAction]:
     """Respaldo por palabras clave si el modelo no identifica la acción."""
     t = _sin_acentos(texto)
+    palabras = t.split()
+    if ("categoria" in palabras or "category" in palabras) and (
+        "producto" not in palabras
+    ):
+        nombre = _query_limpia(
+            t.replace("categoria", " ").replace("category", " ")
+        )
+        if nombre:
+            return [
+                AssistantAction(type="create_category", product_query=nombre)
+            ]
+    if "fiado" in palabras or "debe" in palabras or "deuda" in palabras:
+        monto = None
+        for palabra in palabras:
+            if palabra.isdigit():
+                monto = float(palabra)
+            elif palabra in NUMEROS_TEXTO:
+                monto = float(NUMEROS_TEXTO[palabra])
+        return [
+            AssistantAction(
+                type="create_debtor",
+                product_query=_query_limpia(t),
+                new_price=monto,
+                requires_confirmation=True,
+            )
+        ]
+    if "producto" in palabras and any(
+        p in palabras for p in ("crea", "crear", "nuevo", "nueva")
+    ):
+        return [
+            AssistantAction(
+                type="create_product",
+                product_query=_query_limpia(t),
+                requires_confirmation=True,
+            )
+        ]
     if any(p in t.split() for p in ("vaciar", "vacia", "limpiar", "limpia")):
         return [AssistantAction(type="clear_cart")]
     if "ordena" in t or "ordenar" in t:
@@ -302,8 +353,10 @@ async def comando_asistente(
             orden = None
 
         consulta = bruta.get("product_query")
+        categoria = bruta.get("category")
+        notas = bruta.get("notes")
         requiere = bool(bruta.get("requires_confirmation", False))
-        if tipo in ("update_price", "clear_cart"):
+        if tipo in ("update_price", "clear_cart", "create_debtor", "create_product"):
             requiere = True
         if tipo == "update_price" and precio is None:
             # Sin precio no hay nada que cambiar: se pide confirmación igual.
@@ -319,6 +372,10 @@ async def comando_asistente(
                 unit=unidad,
                 new_price=precio,
                 sort_by=orden,
+                category=(
+                    str(categoria).strip() if categoria else None
+                ),
+                notes=(str(notas).strip() if notas else None),
                 requires_confirmation=requiere,
             )
         )

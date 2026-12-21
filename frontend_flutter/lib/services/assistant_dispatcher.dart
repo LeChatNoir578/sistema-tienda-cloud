@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/asistente.dart';
 import '../models/producto.dart';
 import '../models/cuenta.dart';
+import '../services/category_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/categorias.dart';
 import '../utils/formatters.dart';
 import '../utils/voice_order_parser.dart';
 import 'assistant_bridge.dart';
@@ -183,6 +185,86 @@ Future<bool> ejecutarAccion(
       } catch (_) {
         if (context.mounted) {
           _avisar(context, 'No se pudo cambiar el precio.');
+        }
+        return false;
+      }
+    case 'create_category':
+      final nombre = (accion.productQuery ?? '').trim();
+      if (nombre.isEmpty) return false;
+      try {
+        await contexto.api.crearCategoria(nombre);
+        await CategoryService.instance.refrescar(contexto.api);
+        if (context.mounted) {
+          _avisar(context, 'Categoría "$nombre" creada.');
+        }
+      } catch (_) {
+        if (context.mounted) {
+          _avisar(context, 'No se pudo crear la categoría.');
+        }
+        return false;
+      }
+    case 'create_debtor':
+      final nombre = (accion.productQuery ?? '').trim();
+      final monto = accion.newPrice ?? 0;
+      if (nombre.isEmpty || monto <= 0) {
+        if (context.mounted) {
+          _avisar(context, 'Falta el nombre o el monto del fiado.');
+        }
+        return false;
+      }
+      if (!await _confirmar(
+        context,
+        '¿Anotar fiado a $nombre por ${formatMoney(monto)}?',
+        'Sí, anotar',
+      )) {
+        return false;
+      }
+      if (!context.mounted) return false;
+      try {
+        await contexto.api.crearDeudor(
+          nombre: nombre,
+          motivo: accion.notes,
+          total: monto,
+        );
+        if (context.mounted) {
+          _avisar(context, 'Fiado de $nombre anotado.');
+        }
+      } catch (_) {
+        if (context.mounted) {
+          _avisar(context, 'No se pudo anotar el fiado.');
+        }
+        return false;
+      }
+    case 'create_product':
+      final nombre = (accion.productQuery ?? '').trim();
+      if (nombre.isEmpty) return false;
+      if (!await _confirmar(
+        context,
+        '¿Crear el producto "$nombre"?',
+        'Sí, crear',
+      )) {
+        return false;
+      }
+      if (!context.mounted) return false;
+      try {
+        final categoria = (accion.category ?? '').trim();
+        final creado = await contexto.api.crearProducto(
+          ProductoInput(
+            nombre: nombre,
+            cantidad: accion.quantity > 0 ? accion.quantity : 1,
+            precioVenta: accion.newPrice ?? 0,
+            categoria: categoria.isEmpty ? kCategoriaGeneral : categoria,
+            especificaciones: accion.notes,
+          ),
+        );
+        catalogo.add(creado);
+        cuenta.agregar(creado);
+        if (context.mounted) {
+          _avisar(context, 'Producto ${creado.nombre} creado.');
+        }
+      } catch (_) {
+        if (context.mounted) {
+          _avisar(context, 'No se pudo crear el producto.');
         }
         return false;
       }
