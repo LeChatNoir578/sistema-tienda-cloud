@@ -15,7 +15,7 @@ import '../widgets/category_dropdown.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
-import '../widgets/mic_button.dart';
+import '../widgets/voice_record_button.dart';
 import 'create_category_dialog.dart';
 
 /// Modal Crystal Glass para registrar un producto nuevo.
@@ -269,7 +269,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
                     icon: Icons.inventory_2_outlined,
                     textInputAction: TextInputAction.next,
                     autofocus: true,
-                    suffix: MicButton(
+                    suffix: VoiceRecordButton(
+                      api: widget.api,
+                      compact: true,
                       // Dicta y llena nombre, precio, cantidad, código y
                       // categoría con lo que se escuche.
                       onText: (texto) {

@@ -1185,7 +1185,55 @@ class ApiService {
         .toList();
   }
 
-  /// Sube operaciones pendientes del modo offline (idempotente).
+  /// Envía un dictado corto a transcribir con Whisper (vía backend).
+  Future<String> transcribirAudio(
+    List<int> bytes, {
+    String? language,
+    String nombreArchivo = 'dictado.webm',
+  }) async {
+    final uri = _uri('/voice/transcribe');
+    final headers = _headers(auth: true)..remove('Content-Type');
+
+    final request = http.MultipartRequest('POST', uri)
+      ..headers.addAll(headers);
+    if (language != null && language.isNotEmpty) {
+      request.fields['language'] = language;
+    }
+    request.files.add(
+      http.MultipartFile.fromBytes('file', bytes, filename: nombreArchivo),
+    );
+
+    try {
+      final streamed = await request.send().timeout(_timeout);
+      final response = await http.Response.fromStream(
+        streamed,
+      ).timeout(_timeout);
+      final data = _decode(response);
+      if (data is Map && data['text'] != null) {
+        return data['text'].toString().trim();
+      }
+      return '';
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw ApiException(
+        408,
+        'El internet está lento. Lo intentamos de nuevo.',
+      );
+    } on http.ClientException {
+      throw ApiException(
+        503,
+        'Sin internet. Revisa tu conexión e intenta de nuevo.',
+      );
+    } catch (_) {
+      throw ApiException(
+        503,
+        'Sin internet. Revisa tu conexión e intenta de nuevo.',
+      );
+    }
+  }
+
+  /// Sube operaciones pendientes del modo offline (idempotente).  /// Sube operaciones pendientes del modo offline (idempotente).
   Future<Map<String, dynamic>> sincronizarLote(
     List<Map<String, dynamic>> operaciones,
   ) async {

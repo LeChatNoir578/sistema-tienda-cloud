@@ -973,6 +973,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               )
             else if (_metodo == 'dictar')
               VoiceOrderPanel(
+                api: widget.api,
                 productos: _catalogo,
                 onAgregar: _agregarDictado,
                 onMontoManual: _usarMontoManual,

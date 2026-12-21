@@ -44,6 +44,12 @@ ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "admin123")
 SUPERADMIN_EMAIL: str = os.getenv("SUPERADMIN_EMAIL", "").strip().lower()
 SUPERADMIN_PASSWORD: str = os.getenv("SUPERADMIN_PASSWORD", "")
 
+# Dictado de voz con Groq Whisper (opcional: sin clave el frontend avisa).
+GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_MODELO: str = os.getenv(
+    "GROQ_WHISPER_MODEL", "whisper-large-v3-turbo"
+).strip()
+
 # La API se consume desde Flutter Web y apps móviles, por lo que se permite
 # cualquier origen. La autenticación viaja en el header Authorization (JWT),
 # no en cookies, así que allow_credentials debe permanecer en False.

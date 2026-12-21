@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
-import '../config/app_settings.dart';
 import '../models/producto.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
-import '../utils/voice_input.dart';
 import '../utils/voice_order_parser.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
-import '../widgets/glass_feedback.dart';
+import '../widgets/voice_record_button.dart';
 
 /// Dictado de voz para armar la cuenta: habla productos y cantidades y el
 /// parser local (sin internet) los compara con el catálogo en memoria.
@@ -19,6 +18,7 @@ class VoiceOrderPanel extends StatefulWidget {
     required this.onAgregar,
     required this.onMontoManual,
     required this.onCrearProducto,
+    required this.api,
     this.onBuscarEnLinea,
   });
 
@@ -26,6 +26,9 @@ class VoiceOrderPanel extends StatefulWidget {
   final void Function(List<VoiceCartItem> items) onAgregar;
   final void Function(String texto) onMontoManual;
   final Future<bool> Function(String texto) onCrearProducto;
+
+  /// Cliente para transcribir el audio en el backend.
+  final ApiService api;
 
   /// Búsqueda de respaldo cuando el catálogo local no lo tiene (opcional).
   final Future<Producto?> Function(String query)? onBuscarEnLinea;
@@ -35,97 +38,31 @@ class VoiceOrderPanel extends StatefulWidget {
 }
 
 class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
-  late final VoiceInput _voz;
   String _transcripcion = '';
-  String? _error;
-  bool _escuchando = false;
   VoiceParseResult? _resultado;
 
-  String get _idioma => switch (AppSettings.language) {
-    'en' => 'en-US',
-    'ur' => 'ur-PK',
-    _ => 'es-MX',
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    _voz = VoiceInput(
-      onTexto: (texto) {
-        if (mounted) {
-          setState(() => _transcripcion = texto);
-        }
-      },
-      onFinal: (texto) {
-        if (mounted) {
-          setState(() => _transcripcion = texto);
-          _procesar(texto);
-        }
-      },
-      onEnd: () {
-        if (mounted) {
-          setState(() => _escuchando = false);
-        }
-      },
-      onError: (mensaje) {
-        if (mounted) {
-          setState(() {
-            _error = mensaje;
-            _escuchando = false;
-          });
-        }
-      },
-    );
-  }
-
-  @override
-  void dispose() {
-    _voz.dispose();
-    super.dispose();
-  }
-
-  Future<void> _alternar() async {
-    if (_escuchando) {
-      await _voz.stop();
-      if (mounted) {
-        setState(() => _escuchando = false);
-        _procesar(_transcripcion);
-      }
-      return;
-    }
-    setState(() {
-      _error = null;
-      _resultado = null;
-      _transcripcion = '';
-    });
-    await _voz.start(idioma: _idioma);
-    if (mounted) {
-      setState(() => _escuchando = _voz.escuchando);
-    }
-  }
-
-  Future<void> _procesar(String texto) async {
+  void _procesar(String texto) {
     if (texto.trim().isEmpty) {
       return;
     }
-    final resultado = parseVoiceOrder(texto, widget.productos);
-    setState(() => _resultado = resultado);
+    setState(() {
+      _resultado = parseVoiceOrder(texto, widget.productos);
+    });
+    _resolverEnLinea();
+  }
 
-    // Lo que no está en el catálogo local se intenta buscar en línea
-    // (si hay conexión); si aparece, se mueve a la lista de detectados.
+  /// Lo que no está en el catálogo local se intenta buscar en línea.
+  Future<void> _resolverEnLinea() async {
+    final resultado = _resultado;
     final buscar = widget.onBuscarEnLinea;
-    if (buscar == null || resultado.noEncontrados.isEmpty) {
+    if (resultado == null || buscar == null) {
       return;
     }
     for (final faltante in resultado.noEncontrados.toList()) {
       try {
         final producto = await buscar(faltante.texto);
-        if (!mounted) {
-          return;
-        }
-        if (producto == null) {
-          continue;
-        }
+        if (!mounted) return;
+        if (producto == null) continue;
         setState(() {
           resultado.noEncontrados.remove(faltante);
           final existente = resultado.items.indexWhere(
@@ -135,10 +72,7 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
             resultado.items[existente].cantidad += faltante.cantidad;
           } else {
             resultado.items.add(
-              VoiceCartItem(
-                producto: producto,
-                cantidad: faltante.cantidad,
-              ),
+              VoiceCartItem(producto: producto, cantidad: faltante.cantidad),
             );
           }
         });
@@ -161,32 +95,36 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
         children: [
           Row(
             children: [
-              _BotonMicro(
-                escuchando: _escuchando,
-                soportado: voiceSupported,
-                onTap: _alternar,
+              SizedBox(
+              width: 170,
+              child: VoiceRecordButton(
+                api: widget.api,
+                onText: (texto) {
+                  if (!mounted) return;
+                  setState(() => _transcripcion = texto);
+                  _procesar(texto);
+                },
               ),
+            ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      _escuchando ? 'Escuchando...' : 'Dictar productos',
-                      style: const TextStyle(
+                    const Text(
+                      'Dictar productos',
+                      style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.ivory,
                       ),
                     ),
-                    Text(
-                      _escuchando
-                          ? 'Di los productos y cantidades'
-                          : 'Ej. "dos doritos y una coca"',
+                    const Text(
+                      'Di los productos y cantidades',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppTheme.mint,
                       ),
@@ -194,8 +132,6 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
                   ],
                 ),
               ),
-              if (_escuchando)
-                TextButton(onPressed: _alternar, child: const Text('Listo')),
             ],
           ),
           if (_transcripcion.isNotEmpty) ...[
@@ -211,20 +147,6 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
               child: Text(
                 _transcripcion,
                 style: const TextStyle(fontSize: 13.5, color: AppTheme.ivory),
-              ),
-            ),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 8),
-            GlassErrorBox(message: _error!),
-          ],
-          if (!voiceSupported) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Dictado no disponible en este navegador. Puedes escribir el código o usar el buscador.',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: AppTheme.mint.withValues(alpha: 0.9),
               ),
             ),
           ],
@@ -277,49 +199,6 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _BotonMicro extends StatelessWidget {
-  const _BotonMicro({
-    required this.escuchando,
-    required this.soportado,
-    required this.onTap,
-  });
-
-  final bool escuchando;
-  final bool soportado;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: escuchando
-          ? AppTheme.sand.withValues(alpha: 0.22)
-          : const Color(0xCC1C3D42),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Container(
-          width: 52,
-          height: 52,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: escuchando ? AppTheme.sand : AppTheme.glassBorder,
-              width: escuchando ? 2 : 1,
-            ),
-          ),
-          child: Icon(
-            escuchando ? Icons.stop_rounded : Icons.mic_rounded,
-            size: 26,
-            color: soportado ? AppTheme.sand : AppTheme.mint,
-          ),
-        ),
       ),
     );
   }
