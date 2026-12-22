@@ -34,6 +34,7 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/marca_icono.dart';
 import '../widgets/landscape_background.dart';
+import '../widgets/preview_mode_banner.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
 import 'deudores_screen.dart';
@@ -678,6 +679,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
   }
 
+  /// Sale de la vista previa y abre la pantalla del giro real.
+  void _volverANegocioReal() {
+    final real = ApiConfig.businessMode;
+    ApiConfig.setPreviewBusinessMode(null);
+    Navigator.of(context).pushAndRemoveUntil(switch (real) {
+      'food' => FoodScreen.route(),
+      'livestock' => RanchoScreen.route(),
+      'hardware' => HardwareScreen.route(),
+      _ => DashboardScreen.route(),
+    }, (route) => false);
+  }
+
   @override
   Widget build(BuildContext context) {
     return GlassThemeScope(
@@ -689,66 +702,84 @@ class _DashboardScreenState extends State<DashboardScreen> {
           assetPath: _theme.assetPath,
           scrimOverlay: _theme.scrimOverlay,
           fallbackGradient: _theme.fallbackGradient,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final desktop = constraints.maxWidth >= 900;
-              final short = constraints.maxHeight < 560;
-              final horizontalPadding = desktop ? 24.0 : 14.0;
+          child: Column(
+            children: [
+              if (ApiConfig.previewBusinessMode != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                  child: PreviewModeBanner(onVolver: _volverANegocioReal),
+                ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final desktop = constraints.maxWidth >= 900;
+                    final short = constraints.maxHeight < 560;
+                    final horizontalPadding = desktop ? 24.0 : 14.0;
 
-              // ---------------- Desktop: paneles fijos con scroll interno ----
-              if (desktop) {
-                return Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    horizontalPadding,
-                    14,
-                    horizontalPadding,
-                    20,
-                  ),
-                  child: Column(
-                    children: [
-                      _buildTopBar(),
-                      const SizedBox(height: 18),
-                      Expanded(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                    // ---------------- Desktop: paneles fijos con scroll interno ----
+                    if (desktop) {
+                      return Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPadding,
+                          14,
+                          horizontalPadding,
+                          20,
+                        ),
+                        child: Column(
                           children: [
-                            SizedBox(
-                              width: 302,
-                              child: _buildActionPanel(dense: short),
+                            _buildTopBar(),
+                            const SizedBox(height: 18),
+                            Expanded(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(
+                                    width: 302,
+                                    child: _buildActionPanel(dense: short),
+                                  ),
+                                  const SizedBox(width: 18),
+                                  Expanded(
+                                    child: _buildProductsPanel(dense: short),
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 18),
-                            Expanded(child: _buildProductsPanel(dense: short)),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              }
+                      );
+                    }
 
-              // ---------------- Móvil: scroll unificado de toda la página ----
-              return SingleChildScrollView(
-                key: const PageStorageKey<String>('inventory_scroll_view'),
-                controller: _inventoryScroll,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  horizontalPadding,
-                  14,
-                  horizontalPadding,
-                  32, // padding inferior para no recortar nada
+                    // ---------------- Móvil: scroll unificado de toda la página ----
+                    return SingleChildScrollView(
+                      key: const PageStorageKey<String>(
+                        'inventory_scroll_view',
+                      ),
+                      controller: _inventoryScroll,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPadding,
+                        14,
+                        horizontalPadding,
+                        32, // padding inferior para no recortar nada
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildTopBar(),
+                          const SizedBox(height: 12),
+                          _buildActionPanel(horizontal: true, dense: short),
+                          const SizedBox(height: 12),
+                          _buildProductsPanel(
+                            dense: short,
+                            scrollWithPage: true,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildTopBar(),
-                    const SizedBox(height: 12),
-                    _buildActionPanel(horizontal: true, dense: short),
-                    const SizedBox(height: 12),
-                    _buildProductsPanel(dense: short, scrollWithPage: true),
-                  ],
-                ),
-              );
-            },
+              ),
+            ],
           ),
         ),
       ),
@@ -918,18 +949,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Icon(
                   Icons.swap_horiz_rounded,
                   size: 18,
-                  color: AppTheme.accentForMode(ApiConfig.businessMode),
+                  color: AppTheme.accentForMode(
+                    ApiConfig.effectiveBusinessMode,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                    'Tipo de negocio: ${modoNombre(ApiConfig.effectiveBusinessMode)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.accentForMode(ApiConfig.businessMode),
+                      color: AppTheme.accentForMode(
+                        ApiConfig.effectiveBusinessMode,
+                      ),
                     ),
                   ),
                 ),
@@ -955,7 +990,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                    'Tipo de negocio: ${modoNombre(ApiConfig.effectiveBusinessMode)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

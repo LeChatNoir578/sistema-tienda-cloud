@@ -4552,4 +4552,167 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Modo de negocio'), findsNothing);
   });
+
+  test(
+    'Vista previa: sólo superadmin, en memoria y sin tocar el modo real',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(ApiConfig.clearSession);
+
+      await ApiConfig.saveSession(
+        token: 't',
+        tienda: 'Mi Tienda',
+        role: 'owner',
+        businessMode: 'retail',
+        storeId: 's1',
+      );
+      ApiConfig.setPreviewBusinessMode('food');
+      expect(ApiConfig.previewBusinessMode, isNull);
+      expect(ApiConfig.effectiveBusinessMode, 'retail');
+
+      await ApiConfig.saveSession(
+        token: 't',
+        tienda: 'Mi Tienda',
+        role: 'superadmin',
+        businessMode: 'retail',
+        storeId: 's1',
+      );
+      ApiConfig.setPreviewBusinessMode('food');
+      expect(ApiConfig.businessMode, 'retail');
+      expect(ApiConfig.previewBusinessMode, 'food');
+      expect(ApiConfig.effectiveBusinessMode, 'food');
+      expect(AppTheme.accentActual, const Color(0xFFC88A5B));
+
+      // Nunca se guarda en el almacenamiento local.
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys().where((k) => k.contains('preview')), isEmpty);
+      expect(prefs.getString('business_mode'), 'retail');
+
+      // Una recarga (load) vuelve al giro real.
+      await ApiConfig.load();
+      expect(ApiConfig.previewBusinessMode, isNull);
+      expect(ApiConfig.effectiveBusinessMode, 'retail');
+      expect(ApiConfig.businessMode, 'retail');
+
+      // Logout limpia cualquier vista previa activa.
+      ApiConfig.setPreviewBusinessMode('hardware');
+      expect(ApiConfig.previewBusinessMode, 'hardware');
+      await ApiConfig.clearSession();
+      expect(ApiConfig.previewBusinessMode, isNull);
+    },
+  );
+
+  testWidgets('Panel Super Admin previsualiza un giro y vuelve al real', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'superadmin',
+      employeeName: 'Soporte',
+      businessMode: 'retail',
+      storeId: 's1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = MockClient((request) async {
+      if (request.method == 'GET') {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response(
+        '{}',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: AdminScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Probar / Previsualizar Pantallas'), findsOneWidget);
+    expect(find.text('Tienda'), findsOneWidget);
+    expect(find.text('Comida'), findsOneWidget);
+    expect(find.text('Ganado'), findsOneWidget);
+    expect(find.text('Ferretería'), findsOneWidget);
+
+    await tester.tap(find.text('Comida'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(ApiConfig.previewBusinessMode, 'food');
+    expect(ApiConfig.businessMode, 'retail');
+    expect(find.textContaining('Vista previa: Comida'), findsOneWidget);
+    expect(find.text('Volver a mi negocio'), findsOneWidget);
+
+    await tester.tap(find.text('Volver a mi negocio'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(ApiConfig.previewBusinessMode, isNull);
+    expect(ApiConfig.businessMode, 'retail');
+    expect(find.byType(DashboardScreen), findsOneWidget);
+  });
+
+  test('Vista previa: un 403 se explica como solo lectura', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(ApiConfig.clearSession);
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'superadmin',
+      businessMode: 'retail',
+      storeId: 's1',
+    );
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode({'detail': 'Este módulo no está disponible.'}),
+        403,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiService(client: client);
+    addTearDown(api.dispose);
+
+    ApiConfig.setPreviewBusinessMode('hardware');
+    await expectLater(
+      api.getAnimales(),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.message,
+          'mensaje',
+          contains('solo lectura para proteger los datos'),
+        ),
+      ),
+    );
+
+    ApiConfig.setPreviewBusinessMode(null);
+    await expectLater(
+      api.getAnimales(),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.message,
+          'mensaje',
+          'Este módulo no está disponible.',
+        ),
+      ),
+    );
+  });
 }

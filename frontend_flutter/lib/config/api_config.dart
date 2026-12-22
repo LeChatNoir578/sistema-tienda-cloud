@@ -43,6 +43,7 @@ class ApiConfig {
   static String? _role;
   static String? _employeeName;
   static String _businessMode = 'retail';
+  static String? _previewBusinessMode;
   static String? _storeId;
 
   /// Avisa cuando cambia el modo de negocio (para re-tematizar al instante).
@@ -77,9 +78,40 @@ class ApiConfig {
   /// Tienda autenticada (para separar cachés y colas por negocio).
   static String? get storeId => _storeId;
 
-  /// Modo del negocio: 'retail' (tienda) o 'food' (comida).
+  /// Modo real del negocio guardado en la sesión (nunca lo altera la vista
+  /// previa): retail, food, livestock o hardware.
   static String get businessMode => _businessMode;
-  static bool get esModoComida => _businessMode == 'food';
+
+  /// Modo elegido para probar pantallas de otro giro (sólo superadmin).
+  /// Vive en memoria: jamás se guarda en almacenamiento local.
+  static String? get previewBusinessMode => _previewBusinessMode;
+  static bool get enVistaPrevia => _previewBusinessMode != null;
+
+  /// Modo que debe usar la interfaz: la vista previa manda sobre el real.
+  static String get effectiveBusinessMode =>
+      _previewBusinessMode ?? _businessMode;
+
+  static String get previewModeLabel => switch (_previewBusinessMode) {
+    'food' => 'Comida',
+    'livestock' => 'Ganado / Rancho',
+    'hardware' => 'Ferretería',
+    _ => 'Tienda',
+  };
+
+  static bool get esModoComida => effectiveBusinessMode == 'food';
+
+  /// Activa o limpia la vista previa; sólo un superadmin puede activarla.
+  static void setPreviewBusinessMode(String? modo) {
+    final limpio = (modo ?? '').trim();
+    final nuevo =
+        const {'retail', 'food', 'livestock', 'hardware'}.contains(limpio)
+        ? limpio
+        : null;
+    if (nuevo != null && !isSuperAdmin) return;
+    if (_previewBusinessMode == nuevo) return;
+    _previewBusinessMode = nuevo;
+    modeRevision.value += 1;
+  }
 
   /// `true` si hay una sesión guardada: la app entra directo al panel.
   static bool get isAuthenticated => (_token ?? '').isNotEmpty;
@@ -95,6 +127,8 @@ class ApiConfig {
 
   /// Carga la sesión guardada. Nunca lanza por un fallo de storage.
   static Future<void> load() async {
+    // La vista previa vive sólo en memoria: al recargar se vuelve al giro real.
+    _previewBusinessMode = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       _token = prefs.getString(_tokenKey);
@@ -114,6 +148,8 @@ class ApiConfig {
     final anterior = _businessMode;
     final cambio = anterior != modo;
     _businessMode = modo;
+    // Un cambio real de giro invalida la vista previa.
+    if (cambio) _previewBusinessMode = null;
     if (cambio) {
       modeRevision.value += 1;
     }
@@ -166,6 +202,7 @@ class ApiConfig {
     // Cada inicio de sesión/nuevo negocio parte sin datos residuales.
     await EmpleadosCache.limpiarTodo();
     await AnaquelesCache.limpiarTodo();
+    _previewBusinessMode = null;
     _token = token;
     _tienda = tienda;
     if (role != null) _role = role;
@@ -207,9 +244,10 @@ class ApiConfig {
     _role = null;
     _employeeName = null;
     _storeId = null;
-    if (_businessMode != 'retail') {
+    if (_previewBusinessMode != null || _businessMode != 'retail') {
       modeRevision.value += 1;
     }
+    _previewBusinessMode = null;
     _businessMode = 'retail';
     try {
       final prefs = await SharedPreferences.getInstance();

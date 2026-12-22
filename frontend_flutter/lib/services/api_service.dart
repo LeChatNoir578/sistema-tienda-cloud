@@ -197,6 +197,13 @@ class ApiService {
   }
 
   String _errorMessage(dynamic data, int statusCode) {
+    // En vista previa el backend sigue protegiendo la tienda real: los
+    // bloqueos por giro se explican como solo lectura, sin romper la app.
+    if (statusCode == 403 && ApiConfig.enVistaPrevia) {
+      return 'Estás en modo vista previa de '
+          '${ApiConfig.previewModeLabel}; solo lectura para proteger '
+          'los datos de tu tienda real.';
+    }
     if (data is Map && data['detail'] != null) {
       final detail = data['detail'];
       if (detail is String && detail.trim().isNotEmpty) {

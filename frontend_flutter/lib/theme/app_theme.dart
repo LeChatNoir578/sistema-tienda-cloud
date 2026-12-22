@@ -69,9 +69,11 @@ class AppTheme {
     _ => AppColors.onLight,
   };
 
-  /// Acento del modo activo ahora mismo.
-  static Color get accentActual => accentForMode(ApiConfig.businessMode);
-  static Color get onAccentActual => onAccentForMode(ApiConfig.businessMode);
+  /// Acento del modo activo ahora mismo (incluye la vista previa).
+  static Color get accentActual =>
+      accentForMode(ApiConfig.effectiveBusinessMode);
+  static Color get onAccentActual =>
+      onAccentForMode(ApiConfig.effectiveBusinessMode);
 
   /// Degradado diagonal principal: Black Chasm → Pallasite.
   static const LinearGradient atmosphereGradient = LinearGradient(

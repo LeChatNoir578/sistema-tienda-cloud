@@ -367,32 +367,27 @@ class _AdminScreenState extends State<AdminScreen> {
     _snack(mensaje);
   }
 
-  Future<void> _abrirModuloPrueba() async {
-    const marca = '__modulo__';
-    if (_ocupados.contains(marca)) return;
-    setState(() => _ocupados.add(marca));
-    try {
-      final settings = await _api.getStoreSettings();
-      final modo = (settings['business_mode'] ?? ApiConfig.businessMode)
-          .toString();
-      await ApiConfig.setBusinessMode(modo);
-      if (!mounted) return;
-      final Route<void> destino = switch (modo) {
-        'food' => FoodScreen.route(),
-        'livestock' => RanchoScreen.route(),
-        'hardware' => HardwareScreen.route(),
-        _ => DashboardScreen.route(),
-      };
-      await Navigator.of(context).push(destino);
-      if (!mounted) return;
-      await _cargarTiendas();
-    } on ApiException catch (error) {
-      _snack(error.message);
-    } catch (_) {
-      _snack('No se pudo abrir el módulo de prueba.');
-    } finally {
-      if (mounted) setState(() => _ocupados.remove(marca));
-    }
+  /// Abre el módulo real sin cambiar de modo ni tocar la tienda.
+  void _abrirModuloPrueba() {
+    final modo = ApiConfig.businessMode;
+    Navigator.of(context).push(switch (modo) {
+      'food' => FoodScreen.route(),
+      'livestock' => RanchoScreen.route(),
+      'hardware' => HardwareScreen.route(),
+      _ => DashboardScreen.route(),
+    });
+  }
+
+  /// Vista previa en memoria: nunca cambia el business_mode real.
+  void _previewMode(String modo) {
+    if (!ApiConfig.isSuperAdmin) return;
+    ApiConfig.setPreviewBusinessMode(modo);
+    Navigator.of(context).pushAndRemoveUntil(switch (modo) {
+      'food' => FoodScreen.route(),
+      'livestock' => RanchoScreen.route(),
+      'hardware' => HardwareScreen.route(),
+      _ => DashboardScreen.route(),
+    }, (route) => false);
   }
 
   Future<void> _cerrarSesion() async {
@@ -422,6 +417,8 @@ class _AdminScreenState extends State<AdminScreen> {
                 _buildTopBar(),
                 const SizedBox(height: 10),
                 _buildSelector(),
+                const SizedBox(height: 10),
+                _buildPreviewModes(),
                 const SizedBox(height: 10),
                 Expanded(
                   child: switch (_seccion) {
@@ -478,9 +475,7 @@ class _AdminScreenState extends State<AdminScreen> {
           GlassIconButton(
             icon: Icons.storefront_outlined,
             tooltip: 'Abrir módulo de la tienda',
-            onPressed: _ocupados.contains('__modulo__')
-                ? null
-                : _abrirModuloPrueba,
+            onPressed: _abrirModuloPrueba,
           ),
           const SizedBox(width: 6),
           GlassIconButton(
@@ -534,6 +529,74 @@ class _AdminScreenState extends State<AdminScreen> {
               selected: _seccion == 2,
               onTap: () => _cambiarSeccion(2),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Cuatro accesos de sólo lectura a las pantallas de cada giro.
+  Widget _buildPreviewModes() {
+    const modos = <(String, String, IconData)>[
+      ('retail', 'Tienda', Icons.storefront_outlined),
+      ('food', 'Comida', Icons.restaurant_outlined),
+      ('livestock', 'Ganado', Icons.pets_outlined),
+      ('hardware', 'Ferretería', Icons.handyman_outlined),
+    ];
+    return GlassContainer(
+      padding: const EdgeInsets.all(10),
+      borderRadius: 16,
+      blur: 0,
+      showShadow: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.visibility_outlined,
+                size: 16,
+                color: AppTheme.sand,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Probar / Previsualizar Pantallas',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ),
+              Text(
+                'Solo vista',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.mint.withValues(alpha: 0.8),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (var i = 0; i < modos.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _PreviewModeCard(
+                    modo: modos[i].$1,
+                    label: modos[i].$2,
+                    icon: modos[i].$3,
+                    onTap: () => _previewMode(modos[i].$1),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -698,6 +761,62 @@ class _AdminScreenState extends State<AdminScreen> {
 // -------------------------------------------------------------------------
 // Widgets
 // -------------------------------------------------------------------------
+/// Tarjeta compacta de vista previa con el acento de su giro.
+class _PreviewModeCard extends StatelessWidget {
+  const _PreviewModeCard({
+    required this.modo,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String modo;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final acento = AppTheme.accentForMode(modo);
+    return Tooltip(
+      message: 'Ver pantalla de $label',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            decoration: BoxDecoration(
+              color: acento.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: acento.withValues(alpha: 0.55)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: acento),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AdminTab extends StatelessWidget {
   const _AdminTab({
     required this.label,

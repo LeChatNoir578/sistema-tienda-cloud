@@ -21,6 +21,7 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import '../widgets/preview_mode_banner.dart';
 import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
 import 'food_screen.dart';
@@ -501,6 +502,18 @@ class _HardwareScreenState extends State<HardwareScreen> {
   }
 
   // ---------------------- Build ----------------------
+  /// Sale de la vista previa y abre la pantalla del giro real.
+  void _volverANegocioReal() {
+    final real = ApiConfig.businessMode;
+    ApiConfig.setPreviewBusinessMode(null);
+    Navigator.of(context).pushAndRemoveUntil(switch (real) {
+      'food' => FoodScreen.route(),
+      'livestock' => RanchoScreen.route(),
+      'hardware' => HardwareScreen.route(),
+      _ => DashboardScreen.route(),
+    }, (route) => false);
+  }
+
   @override
   Widget build(BuildContext context) {
     return GlassThemeScope(
@@ -517,6 +530,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                PreviewModeBanner(onVolver: _volverANegocioReal),
                 _buildTopBar(),
                 const SizedBox(height: 10),
                 _buildSelector(),
@@ -636,19 +650,21 @@ class _HardwareScreenState extends State<HardwareScreen> {
                       Icon(
                         Icons.swap_horiz_rounded,
                         size: 18,
-                        color: AppTheme.accentForMode(ApiConfig.businessMode),
+                        color: AppTheme.accentForMode(
+                          ApiConfig.effectiveBusinessMode,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                          'Tipo de negocio: ${modoNombre(ApiConfig.effectiveBusinessMode)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppTheme.accentForMode(
-                              ApiConfig.businessMode,
+                              ApiConfig.effectiveBusinessMode,
                             ),
                           ),
                         ),
@@ -675,7 +691,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                          'Tipo de negocio: ${modoNombre(ApiConfig.effectiveBusinessMode)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
