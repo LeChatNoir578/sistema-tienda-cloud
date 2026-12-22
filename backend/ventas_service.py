@@ -101,11 +101,14 @@ async def registrar_cobro(
     ahora = datetime.now(timezone.utc)
     # Etiquetas del corte en la zona horaria configurada de la tienda.
     tz_nombre = None
+    modo_tienda = "retail"
     if ObjectId.is_valid(tienda_id):
         tienda = await db.negocios.find_one(
-            {"_id": ObjectId(tienda_id)}, {"timezone": 1}
+            {"_id": ObjectId(tienda_id)},
+            {"timezone": 1, "business_mode": 1},
         )
         tz_nombre = (tienda or {}).get("timezone")
+        modo_tienda = (tienda or {}).get("business_mode") or "retail"
     etiquetas = etiquetas_fecha(ahora, tz_nombre)
     aplicados: list[tuple[ObjectId, int]] = []
     movimientos: list[dict[str, Any]] = []
@@ -157,6 +160,9 @@ async def registrar_cobro(
         folio = await _siguiente_folio(etiquetas["dia_str"], tienda_id)
         documento = {
             "tienda_id": tienda_id,
+            # Aislamiento por tienda Y modo (Ganancia / cortes).
+            "store_id": tienda_id,
+            "business_mode": modo_tienda,
             "folio": folio,
             "items": items_guardar,
             "subtotal": subtotal,

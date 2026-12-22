@@ -12,7 +12,12 @@ import 'package:sistema_tienda_cloud/services/offline_queue.dart';
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Test',
+      storeId: 'tienda-1',
+      businessMode: 'retail',
+    );
     await OfflineQueue.instance.limpiar();
   });
 
@@ -72,7 +77,8 @@ void main() {
 
     // La fallida queda persistida para el siguiente intento.
     final prefs = await SharedPreferences.getInstance();
-    final guardado = jsonDecode(prefs.getString('offline_queue_v1')!) as List;
+    final guardado =
+        jsonDecode(prefs.getString('offline_queue_tienda-1_retail')!) as List;
     expect(guardado.length, 1);
     expect(guardado.single['type'], 'pay_debtor');
   });

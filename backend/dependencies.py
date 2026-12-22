@@ -179,6 +179,22 @@ async def get_current_tienda(
     return tienda_id or DEFAULT_TENANT_ID
 
 
+def filtro_modo(tienda_id: str, modo: str) -> dict[str, Any]:
+    """Filtro de MongoDB por tienda y modo.
+
+    Los registros antiguos sin `business_mode` cuentan únicamente en retail.
+    """
+    if modo == "retail":
+        return {
+            "tienda_id": tienda_id,
+            "$or": [
+                {"business_mode": "retail"},
+                {"business_mode": {"$exists": False}},
+            ],
+        }
+    return {"tienda_id": tienda_id, "business_mode": modo}
+
+
 def object_id_or_400(value: str) -> ObjectId:
     """Convierte un id de Mongo en ObjectId o responde 400."""
     if not ObjectId.is_valid(value):

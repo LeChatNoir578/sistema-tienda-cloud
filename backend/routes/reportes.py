@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..database import get_db
 from ..dependencies import (
+    filtro_modo,
     get_current_tienda,
     get_current_user,
     object_id_or_400,
@@ -67,14 +68,15 @@ MESES = (
 )
 
 
-async def _tz_de_tienda(tienda_id: str) -> Optional[str]:
-    """Zona horaria configurada de la tienda (None usa la de México)."""
+async def _ajustes_tienda(tienda_id: str) -> tuple[Optional[str], str]:
+    """Zona horaria y modo activo de la tienda."""
     if not ObjectId.is_valid(tienda_id):
-        return None
+        return None, "retail"
     tienda = await get_db().negocios.find_one(
-        {"_id": ObjectId(tienda_id)}, {"timezone": 1}
+        {"_id": ObjectId(tienda_id)}, {"timezone": 1, "business_mode": 1}
     )
-    return (tienda or {}).get("timezone")
+    tienda = tienda or {}
+    return tienda.get("timezone"), (tienda.get("business_mode") or "retail")
 
 
 def _redondear(valor: Any) -> float:
@@ -112,13 +114,13 @@ async def _resumen_periodo(filtro: dict[str, Any]) -> ResumenPeriodoOut:
 
 
 async def _desglose_semana(
-    inicio: date, fin: date, tienda_id: str
+    inicio: date, fin: date, base: dict[str, Any]
 ) -> list[DesgloseDiaOut]:
     """Totales por día de lunes a domingo, incluyendo días sin ventas."""
     pipeline = [
         {
             "$match": {
-                "tienda_id": tienda_id,
+                **base,
                 "dia_str": {
                     "$gte": inicio.isoformat(),
                     "$lte": fin.isoformat(),
@@ -252,7 +254,8 @@ async def resumen_reportes(
     tienda_id: str = Depends(get_current_tienda),
 ) -> ResumenReportesOut:
     """Totales de hoy, semana y mes, más las últimas 20 cuentas del negocio."""
-    tz_nombre = await _tz_de_tienda(tienda_id)
+    tz_nombre, modo = await _ajustes_tienda(tienda_id)
+    base = filtro_modo(tienda_id, modo)
     local = ahora_local(tz_nombre)
     hoy_str = local.strftime("%Y-%m-%d")
     inicio_semana = local.date() - timedelta(days=local.weekday())
@@ -260,20 +263,20 @@ async def resumen_reportes(
     mes_str = local.strftime("%Y-%m")
 
     hoy, semana, desglose, mes, documentos = await asyncio.gather(
-        _resumen_periodo({"tienda_id": tienda_id, "dia_str": hoy_str}),
+        _resumen_periodo({**base, "dia_str": hoy_str}),
         _resumen_periodo(
             {
-                "tienda_id": tienda_id,
+                **base,
                 "dia_str": {
                     "$gte": inicio_semana.isoformat(),
                     "$lte": fin_semana.isoformat(),
                 },
             }
         ),
-        _desglose_semana(inicio_semana, fin_semana, tienda_id),
-        _resumen_periodo({"tienda_id": tienda_id, "mes_str": mes_str}),
+        _desglose_semana(inicio_semana, fin_semana, base),
+        _resumen_periodo({**base, "mes_str": mes_str}),
         get_db()
-        .ventas_cuentas.find({"tienda_id": tienda_id})
+        .ventas_cuentas.find(base)
         .sort("fecha", -1)
         .limit(20)
         .to_list(None),
@@ -303,18 +306,20 @@ async def historico_ventas(
     tienda_id: str = Depends(get_current_tienda),
 ) -> HistoricoOut:
     """Historial de semanas o meses anteriores para comparar el negocio."""
-    local = ahora_local(await _tz_de_tienda(tienda_id))
+    tz_nombre, modo = await _ajustes_tienda(tienda_id)
+    base = filtro_modo(tienda_id, modo)
+    local = ahora_local(tz_nombre)
 
     if periodo == "semanal":
         anio, semana, _ = local.isocalendar()
         actual = f"{anio}-W{semana:02d}"
         campo = "$semana_iso"
-        filtro = {"tienda_id": tienda_id, "semana_iso": {"$lt": actual}}
+        filtro = {**base, "semana_iso": {"$lt": actual}}
         etiqueta = _etiqueta_semana
     else:
         actual = local.strftime("%Y-%m")
         campo = "$mes_str"
-        filtro = {"tienda_id": tienda_id, "mes_str": {"$lt": actual}}
+        filtro = {**base, "mes_str": {"$lt": actual}}
         etiqueta = _etiqueta_mes
 
     pipeline = [
@@ -363,7 +368,9 @@ async def resumen_comida(
     tienda_id: str = Depends(get_current_tienda),
 ) -> FoodSummaryOut:
     """Corte del Modo Comida: por empleado, tipo de servicio y top 5."""
-    local = ahora_local(await _tz_de_tienda(tienda_id))
+    tz_nombre, modo = await _ajustes_tienda(tienda_id)
+    base = filtro_modo(tienda_id, modo)
+    local = ahora_local(tz_nombre)
     if fecha:
         try:
             base = date.fromisoformat(fecha)
@@ -394,16 +401,16 @@ async def resumen_comida(
     else:
         etiqueta = range
         if range == "day":
-            filtro = {"tienda_id": tienda_id, "dia_str": base.isoformat()}
+            filtro = {**base, "dia_str": base.isoformat()}
         elif range == "week":
             anio, semana, _ = base.isocalendar()
             filtro = {
-                "tienda_id": tienda_id,
+                **base,
                 "semana_iso": f"{anio}-W{semana:02d}",
             }
         else:
             filtro = {
-                "tienda_id": tienda_id,
+                **base,
                 "mes_str": base.strftime("%Y-%m"),
             }
 

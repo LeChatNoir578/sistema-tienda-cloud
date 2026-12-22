@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/api_config.dart';
 import 'api_service.dart';
 
 /// Cola de operaciones pendientes cuando no hay conexión.
@@ -17,7 +18,14 @@ class OfflineQueue {
 
   static final OfflineQueue instance = OfflineQueue._();
 
-  static const String _prefsKey = 'offline_queue_v1';
+  /// Clave antigua (genérica). Solo se migra una vez.
+  static const String _prefsKeyVieja = 'offline_queue_v1';
+
+  String? _claveActual;
+
+  /// Clave por tienda Y modo: evita mezclar colas entre negocios.
+  String get _clave =>
+      'offline_queue_${ApiConfig.storeId ?? 'anon'}_${ApiConfig.businessMode}';
 
   /// Operaciones pendientes de subir (para la insignia de la interfaz).
   final ValueNotifier<int> pendientes = ValueNotifier<int>(0);
@@ -35,13 +43,22 @@ class OfflineQueue {
 
   /// Carga la cola guardada y intenta subirla (idempotente).
   Future<void> init(ApiService api) async {
-    if (_cargado) {
+    final clave = _clave;
+    if (_cargado && _claveActual == clave) {
       return;
     }
     _cargado = true;
+    _claveActual = clave;
+    _ops.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_prefsKey);
+      // Migración única: la cola genérica pasa a la tienda/modo actual.
+      final vieja = prefs.getString(_prefsKeyVieja);
+      if (vieja != null && vieja.isNotEmpty && prefs.getString(clave) == null) {
+        await prefs.setString(clave, vieja);
+        await prefs.remove(_prefsKeyVieja);
+      }
+      final raw = prefs.getString(clave);
       if (raw != null && raw.isNotEmpty) {
         for (final item in jsonDecode(raw) as List) {
           if (item is Map) {
@@ -123,10 +140,19 @@ class OfflineQueue {
   Future<void> _persistir() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefsKey, jsonEncode(_ops));
+      await prefs.setString(_claveActual ?? _clave, jsonEncode(_ops));
     } catch (_) {
       // La cola en memoria sigue funcionando.
     }
+  }
+
+  /// Olvida la cola en memoria (al cerrar sesión). La copia guardada por
+  /// tienda/modo se conserva para cuando ese negocio vuelva a entrar.
+  Future<void> limpiarMemoria() async {
+    _ops.clear();
+    _claveActual = null;
+    _cargado = false;
+    _actualizar();
   }
 
   /// Vacía la cola (pruebas o cierre de sesión).

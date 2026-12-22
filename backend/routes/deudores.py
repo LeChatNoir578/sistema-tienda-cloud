@@ -106,6 +106,9 @@ async def _registrar_abono_en_corte(
     folio = f"A-{etiquetas['dia_str'].replace('-', '')}-{secuencia:03d}"
     documento = {
         "tienda_id": tienda_id,
+        # Los abonos de fiado son de Modo Tienda.
+        "store_id": tienda_id,
+        "business_mode": "retail",
         "folio": folio,
         "items": [
             {

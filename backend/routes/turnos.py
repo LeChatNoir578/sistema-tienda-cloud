@@ -12,6 +12,7 @@ from pymongo import ReturnDocument
 
 from ..database import get_db
 from ..dependencies import (
+    filtro_modo,
     get_current_tienda,
     get_current_user,
     nombre_empleado,
@@ -44,7 +45,16 @@ async def _ventas_del_turno(
     quien: Optional[str] = None,
 ) -> dict[str, float]:
     """Suma y cuenta las ventas del rango (opcionalmente de una persona)."""
-    filtro: dict[str, Any] = {"tienda_id": tienda_id, "fecha": {"$gte": desde}}
+    modo = "retail"
+    if ObjectId.is_valid(tienda_id):
+        tienda = await get_db().negocios.find_one(
+            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+        )
+        modo = (tienda or {}).get("business_mode") or "retail"
+    filtro: dict[str, Any] = {
+        **filtro_modo(tienda_id, modo),
+        "fecha": {"$gte": desde},
+    }
     if hasta is not None:
         filtro["fecha"]["$lte"] = hasta
     if quien:

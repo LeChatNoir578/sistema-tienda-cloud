@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
@@ -9,6 +11,7 @@ import '../utils/navigation.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/register_business_dialog.dart';
 import '../services/api_service.dart';
+import '../services/offline_queue.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
@@ -56,6 +59,8 @@ class _LoginScreenState extends State<LoginScreen> {
     // Recuerda el último usuario (la contraseña nunca se guarda).
     _usuario = TextEditingController(text: ApiConfig.usuarioGuardado);
     _api = widget.api ?? ApiService();
+    // Al volver al login no debe quedar nada en memoria de la sesión previa.
+    unawaited(OfflineQueue.instance.limpiarMemoria());
     _cargarTema();
     if (widget.mensaje != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -123,6 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
       role: resultado.role,
       employeeName: resultado.employeeName,
       businessMode: resultado.businessMode ?? 'retail',
+      storeId: resultado.storeId,
     );
     if (!mounted) {
       return;
@@ -180,6 +186,7 @@ class _LoginScreenState extends State<LoginScreen> {
         employeeName: resultado.employeeName,
         // El backend es la verdad absoluta: si no manda modo, es retail.
         businessMode: resultado.businessMode ?? 'retail',
+        storeId: resultado.storeId,
       );
       if (!mounted) {
         return;

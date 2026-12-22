@@ -16,6 +16,7 @@ class ApiConfig {
   static const String _roleKey = 'user_role';
   static const String _employeeKey = 'employee_name';
   static const String _modeKey = 'business_mode';
+  static const String _storeKey = 'store_id';
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -39,6 +40,7 @@ class ApiConfig {
   static String? _role;
   static String? _employeeName;
   static String _businessMode = 'retail';
+  static String? _storeId;
 
   /// Avisa cuando cambia el modo de negocio (para re-tematizar al instante).
   static final ValueNotifier<int> modeRevision = ValueNotifier<int>(0);
@@ -68,6 +70,9 @@ class ApiConfig {
     return nombre;
   }
 
+  /// Tienda autenticada (para separar cachés y colas por negocio).
+  static String? get storeId => _storeId;
+
   /// Modo del negocio: 'retail' (tienda) o 'food' (comida).
   static String get businessMode => _businessMode;
   static bool get esModoComida => _businessMode == 'food';
@@ -94,6 +99,7 @@ class ApiConfig {
       _role = prefs.getString(_roleKey);
       _employeeName = prefs.getString(_employeeKey);
       _businessMode = prefs.getString(_modeKey) ?? 'retail';
+      _storeId = prefs.getString(_storeKey);
     } catch (_) {
       // Si el almacenamiento no está disponible se usan los valores por defecto.
     }
@@ -135,11 +141,15 @@ class ApiConfig {
     String? role,
     String? employeeName,
     String? businessMode,
+    String? storeId,
   }) async {
     _token = token;
     _tienda = tienda;
     if (role != null) _role = role;
     if (employeeName != null) _employeeName = employeeName;
+    if (storeId != null && storeId.isNotEmpty) {
+      _storeId = storeId;
+    }
     if (businessMode != null && businessMode.isNotEmpty) {
       if (_businessMode != businessMode) {
         modeRevision.value += 1;
@@ -157,6 +167,9 @@ class ApiConfig {
       if (businessMode != null && businessMode.isNotEmpty) {
         await prefs.setString(_modeKey, businessMode);
       }
+      if (storeId != null && storeId.isNotEmpty) {
+        await prefs.setString(_storeKey, storeId);
+      }
     } catch (_) {
       // La sesión queda en memoria aunque falle la persistencia.
     }
@@ -168,6 +181,7 @@ class ApiConfig {
     _tienda = null;
     _role = null;
     _employeeName = null;
+    _storeId = null;
     if (_businessMode != 'retail') {
       modeRevision.value += 1;
     }
@@ -179,6 +193,7 @@ class ApiConfig {
       await prefs.remove(_roleKey);
       await prefs.remove(_employeeKey);
       await prefs.remove(_modeKey);
+      await prefs.remove(_storeKey);
     } catch (_) {
       // Nada que limpiar si el storage no está disponible.
     }
