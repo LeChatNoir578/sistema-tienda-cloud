@@ -344,6 +344,7 @@ class ApiService {
     String? category,
     int? limit,
     int skip = 0,
+    String? modulo,
   }) async {
     final term = q.trim();
     final query = <String, String>{
@@ -354,6 +355,7 @@ class ApiService {
         'category': category.trim(),
       if (limit != null) 'limit': '$limit',
       if (skip > 0) 'skip': '$skip',
+      if (modulo != null && modulo.isNotEmpty) 'modulo': modulo,
     };
     final data = await _request(
       'GET',
@@ -412,6 +414,7 @@ class ApiService {
     double? precioVenta,
     int? cantidad,
     String? categoria,
+    String? modulo,
     dynamic especificaciones,
     bool limpiarEspecificaciones = false,
   }) async {
@@ -421,6 +424,7 @@ class ApiService {
       'precio_venta': ?precioVenta,
       'cantidad': ?cantidad,
       'categoria': ?categoria,
+      'modulo': ?modulo,
       if (especificaciones != null || limpiarEspecificaciones)
         'especificaciones': especificaciones,
     };

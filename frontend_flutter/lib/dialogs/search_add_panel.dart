@@ -26,10 +26,14 @@ class SearchAddPanel extends StatefulWidget {
     required this.api,
     required this.cuenta,
     required this.onCuentaCambiada,
+    this.modulo,
   });
 
   final ApiService api;
   final Cuenta cuenta;
+
+  /// Inventario del módulo activo (retail, hardware...).
+  final String? modulo;
 
   /// Se llama al agregar unidades para que el diálogo padre refresque total.
   final VoidCallback onCuentaCambiada;
@@ -82,7 +86,10 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
       _error = null;
     });
     try {
-      final productos = await widget.api.getProductos(q: term);
+      final productos = await widget.api.getProductos(
+        q: term,
+        modulo: widget.modulo,
+      );
       if (!mounted || requestId != _requestId) {
         return;
       }

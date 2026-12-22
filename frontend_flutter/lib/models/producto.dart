@@ -20,6 +20,7 @@ class Producto {
     this.empaque,
     this.proveedor,
     this.minimo,
+    this.modulo,
     this.actualizadoEn,
   });
 
@@ -46,6 +47,9 @@ class Producto {
   final double? empaque;
   final String? proveedor;
   final double? minimo;
+
+  /// Módulo dueño: retail, food, livestock o hardware (null = Tienda).
+  final String? modulo;
   final DateTime? actualizadoEn;
 
   factory Producto.fromJson(Map<String, dynamic> json) {
@@ -69,6 +73,7 @@ class Producto {
       empaque: (json['bulk_pack_size'] as num?)?.toDouble(),
       proveedor: json['supplier'] as String?,
       minimo: (json['min_stock'] as num?)?.toDouble(),
+      modulo: json['modulo']?.toString(),
       actualizadoEn: DateTime.tryParse(
         (json['actualizado_en'] ?? '').toString(),
       )?.toLocal(),
@@ -99,6 +104,7 @@ class Producto {
       empaque: empaque,
       proveedor: proveedor,
       minimo: minimo,
+      modulo: modulo,
       actualizadoEn: actualizadoEn,
     );
   }
@@ -158,6 +164,7 @@ class ProductoInput {
     this.empaque,
     this.proveedor,
     this.minimo,
+    this.modulo,
   });
 
   final String nombre;
@@ -175,6 +182,7 @@ class ProductoInput {
   final double? empaque;
   final String? proveedor;
   final double? minimo;
+  final String? modulo;
 
   Map<String, dynamic> toJson() {
     return {
@@ -193,6 +201,7 @@ class ProductoInput {
       'bulk_pack_size': ?empaque,
       'supplier': ?proveedor,
       'min_stock': ?minimo,
+      'modulo': ?modulo,
     };
   }
 }

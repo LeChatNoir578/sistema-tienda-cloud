@@ -85,7 +85,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
       });
     }
     try {
-      final productos = await _api.getProductos(limit: 500);
+      final productos = await _api.getProductos(limit: 500, modulo: 'hardware');
       final cotizaciones = await _api.getCotizaciones();
       if (!mounted) return;
       setState(() {
@@ -183,6 +183,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
             ubicacion: nueva['location']?.toString(),
             unidad: nueva['unit_type']?.toString() ?? 'pza',
             proveedor: nueva['supplier']?.toString(),
+            modulo: 'hardware',
           ),
         );
         await _cargar();
@@ -295,6 +296,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
       api: _api,
       theme: _theme,
       cuenta: _cuenta,
+      modulo: 'hardware',
       catalogo: _productos,
     );
     if (!mounted) return;

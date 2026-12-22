@@ -178,6 +178,14 @@ async def listar_productos(
     category: Optional[str] = Query(
         default=None, max_length=80, description="Filtrar por categoría"
     ),
+    modulo: Optional[str] = Query(
+        default=None,
+        max_length=20,
+        description=(
+            "Inventario por módulo: retail (incluye los antiguos sin etiqueta), "
+            "food, livestock o hardware"
+        ),
+    ),
     limit: Optional[int] = Query(
         default=None,
         ge=0,
@@ -219,6 +227,22 @@ async def listar_productos(
     }:
         categoria_filtro = ""
 
+    if modulo and modulo.strip():
+        elegido = modulo.strip()
+        if elegido == "retail":
+            # Los productos antiguos sin etiqueta siguen siendo de Mi Tienda.
+            condiciones.append(
+                {
+                    "$or": [
+                        {"modulo": "retail"},
+                        {"modulo": {"$exists": False}},
+                        {"modulo": None},
+                    ]
+                }
+            )
+        else:
+            condiciones.append({"modulo": elegido})
+
     if categoria_filtro:
         condiciones.append(
             {
@@ -249,7 +273,9 @@ async def listar_productos(
 
     # Paginación: con filtros se devuelve todo salvo que el cliente pida un
     # límite; sin filtros se limita a 50 para no saturar el celular.
-    hay_filtros = bool(termino or pending_only or libres or categoria_filtro)
+    hay_filtros = bool(
+        termino or pending_only or libres or categoria_filtro or modulo
+    )
     efectivo = limit
     if efectivo is None:
         efectivo = 0 if hay_filtros else 50
@@ -328,6 +354,7 @@ async def alta_express(
             payload.nombre, payload.codigo_barras, categoria, especificaciones
         ),
         "client_tx_id": payload.client_tx_id,
+        "modulo": payload.modulo,
         "actualizado_en": ahora,
     }
 
@@ -442,6 +469,7 @@ async def crear_producto(
         "needs_completion": (precio <= 0) and not payload.is_free_item,
         "is_free_item": payload.is_free_item,
         "client_tx_id": payload.client_tx_id,
+        "modulo": payload.modulo,
         # Ferretería (opcionales).
         "sku": payload.sku,
         "brand": payload.brand,
@@ -548,6 +576,8 @@ async def actualizar_producto(
         cambios["categoria"] = payload.categoria.strip() or CATEGORIA_GENERAL
     if "is_free_item" in campos and payload.is_free_item is not None:
         cambios["is_free_item"] = payload.is_free_item
+    if "modulo" in campos:
+        cambios["modulo"] = payload.modulo
     for campo_hw in (
         "sku",
         "brand",

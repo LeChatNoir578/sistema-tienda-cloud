@@ -62,6 +62,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   late final TextEditingController _especificaciones;
   late int _cantidad;
   late String _categoria;
+  late String _modulo;
 
   bool _guardando = false;
   String? _error;
@@ -84,6 +85,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
     _cantidad = widget.producto.cantidad;
     final categoriaActual = widget.producto.categoria.trim();
     _categoria = categoriaActual.isEmpty ? kCategoriaGeneral : categoriaActual;
+    _modulo = widget.producto.modulo ?? 'retail';
   }
 
   @override
@@ -127,6 +129,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
         precioVenta: precio,
         cantidad: _cantidad,
         categoria: _categoria,
+        modulo: _modulo,
         especificaciones: specs,
         limpiarEspecificaciones: specs == null,
       );
@@ -154,6 +157,79 @@ class _EditProductDialogState extends State<EditProductDialog> {
   }
 
   /// Selector de categoría de un toque (catálogo oficial + valor actual).
+  /// Módulo dueño del producto (separa los inventarios).
+  Widget _buildModulo() {
+    const opciones = <(String, String)>[
+      ('retail', 'Tienda'),
+      ('food', 'Comida'),
+      ('livestock', 'Ganado'),
+      ('hardware', 'Ferretería'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'MÓDULO / INVENTARIO',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.1,
+            color: AppTheme.mint.withValues(alpha: 0.85),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (valor, label) in opciones)
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => setState(() => _modulo = valor),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _modulo == valor
+                          ? AppTheme.accentForMode(valor)
+                          : AppTheme.glassSurface.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: _modulo == valor
+                            ? AppTheme.accentForMode(valor)
+                            : AppTheme.glassBorder,
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: _modulo == valor
+                            ? AppTheme.onAccentForMode(valor)
+                            : AppTheme.ivory,
+                        fontSize: 13.5,
+                        fontWeight: _modulo == valor
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Mover el producto a otro módulo no borra nada.',
+          style: TextStyle(fontSize: 11, color: AppTheme.mint),
+        ),
+      ],
+    );
+  }
+
   Widget _buildCategoria() {
     final opciones = <String>[
       ...CategoryService.instance.categorias.value,
@@ -369,6 +445,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
                     minLines: 3,
                     keyboardType: TextInputType.multiline,
                   ),
+                  const SizedBox(height: 16),
+                  _buildModulo(),
                   const SizedBox(height: 16),
                   _buildCategoria(),
                   const SizedBox(height: 20),

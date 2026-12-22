@@ -57,6 +57,7 @@ class CheckoutDialog extends StatefulWidget {
     required this.theme,
     required this.cuenta,
     this.catalogo = const <Producto>[],
+    this.modulo,
   });
 
   final ApiService api;
@@ -66,12 +67,16 @@ class CheckoutDialog extends StatefulWidget {
   /// Catálogo local en memoria para la pistola escáner (sin ir al servidor).
   final List<Producto> catalogo;
 
+  /// Inventario del módulo activo (retail, hardware...).
+  final String? modulo;
+
   static Future<CheckoutResult?> show(
     BuildContext context, {
     required ApiService api,
     required ScreenTheme theme,
     required Cuenta cuenta,
     List<Producto> catalogo = const <Producto>[],
+    String? modulo,
   }) {
     return showDialog<CheckoutResult>(
       context: context,
@@ -84,6 +89,7 @@ class CheckoutDialog extends StatefulWidget {
           theme: theme,
           cuenta: cuenta,
           catalogo: catalogo,
+          modulo: modulo,
         ),
       ),
     );
@@ -984,6 +990,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               SearchAddPanel(
                 api: widget.api,
                 cuenta: _cuenta,
+                modulo: widget.modulo,
                 onCuentaCambiada: () => setState(() {}),
               )
             else if (_metodo == 'manual')
@@ -999,7 +1006,10 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 onMontoManual: _usarMontoManual,
                 onCrearProducto: _crearDesdeDictado,
                 onBuscarEnLinea: (query) async {
-                  final encontrados = await widget.api.getProductos(q: query);
+                  final encontrados = await widget.api.getProductos(
+                    q: query,
+                    modulo: widget.modulo,
+                  );
                   return encontrados.isEmpty ? null : encontrados.first;
                 },
               )

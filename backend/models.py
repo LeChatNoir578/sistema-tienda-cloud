@@ -196,6 +196,9 @@ class ProductoCreate(BaseModel):
     especificaciones: Optional[Especificaciones] = None
     is_free_item: bool = False
 
+    # Módulo dueño del producto (separa inventarios). Sin valor = Tienda.
+    modulo: Optional[Literal["retail", "food", "livestock", "hardware"]] = None
+
     # Ferretería (opcionales, no afectan a otras tiendas).
     sku: Optional[str] = Field(default=None, max_length=60)
     brand: Optional[str] = Field(default=None, max_length=80)
@@ -259,6 +262,7 @@ class ProductoOut(BaseModel):
     especificaciones: Optional[Especificaciones] = None
     needs_completion: bool = False
     is_free_item: bool = False
+    modulo: Optional[str] = None
     sku: Optional[str] = None
     brand: Optional[str] = None
     size_spec: Optional[str] = None
@@ -281,6 +285,7 @@ class ProductoExpressRequest(BaseModel):
     codigo_barras: str = Field(alias="barcode", min_length=1, max_length=80)
     nombre: str = Field(alias="name", min_length=1, max_length=160)
     client_tx_id: Optional[str] = Field(default=None, max_length=80)
+    modulo: Optional[Literal["retail", "food", "livestock", "hardware"]] = None
     especificaciones: str = Field(default="", alias="specifications", max_length=500)
     categoria: Optional[str] = Field(
         default=None, alias="category", max_length=80
@@ -337,6 +342,7 @@ class ProductoUpdate(BaseModel):
         default=None, alias="category", max_length=80
     )
     is_free_item: Optional[bool] = Field(default=None, alias="isFreeItem")
+    modulo: Optional[Literal["retail", "food", "livestock", "hardware"]] = None
     sku: Optional[str] = Field(default=None, max_length=60)
     brand: Optional[str] = Field(default=None, max_length=80)
     size_spec: Optional[str] = Field(default=None, max_length=80)

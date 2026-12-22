@@ -179,6 +179,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         q: termino,
         soloPendientes: _soloPendientes,
         category: _categoriaFiltro,
+        // Mi Tienda ve su inventario (incluye los productos antiguos).
+        modulo: 'retail',
         // Sin filtros se pagina de 50 en 50; con filtros vienen todos.
         limit: conFiltros ? null : _limite,
       );
@@ -547,6 +549,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       api: _api,
       theme: _theme,
       cuenta: _cuenta,
+      modulo: 'retail',
       // Catálogo local para la pistola escáner (sin ir al servidor).
       catalogo: _productos,
     );
@@ -606,7 +609,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
     try {
-      final productos = await _api.getProductos(limit: 500);
+      final productos = await _api.getProductos(limit: 500, modulo: 'retail');
       if (!mounted) {
         return;
       }

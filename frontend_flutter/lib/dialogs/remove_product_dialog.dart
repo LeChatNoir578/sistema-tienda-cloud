@@ -13,9 +13,16 @@ import '../widgets/glass_feedback.dart';
 
 /// Modal Crystal Glass para buscar un producto, restar unidades o eliminarlo.
 class RemoveProductDialog extends StatefulWidget {
-  const RemoveProductDialog({super.key, required this.api});
+  const RemoveProductDialog({
+    super.key,
+    required this.api,
+    this.modulo = 'retail',
+  });
 
   final ApiService api;
+
+  /// Inventario del módulo activo.
+  final String modulo;
 
   static Future<String?> show(
     BuildContext context, {
@@ -85,7 +92,10 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
     });
     try {
       // Este modal filtra localmente: necesita el inventario completo.
-      final productos = await widget.api.getProductos(limit: 500);
+      final productos = await widget.api.getProductos(
+        limit: 500,
+        modulo: widget.modulo,
+      );
       if (!mounted) {
         return;
       }
