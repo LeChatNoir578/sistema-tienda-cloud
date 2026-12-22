@@ -1279,6 +1279,8 @@ class LivestockAnimalAI(BaseModel):
     tag_id: Optional[str] = None
     mother_name_or_tag: Optional[str] = None
     father_name_or_tag: Optional[str] = None
+    mother_id: Optional[str] = None
+    father_id: Optional[str] = None
     species: Optional[str] = None
     breed: Optional[str] = None
     weight_kg: Optional[float] = None

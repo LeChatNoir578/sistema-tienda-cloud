@@ -8,7 +8,9 @@ exactos de productos.
 from __future__ import annotations
 
 import logging
-from typing import Optional
+import re
+import unicodedata
+from typing import Any, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -524,12 +526,89 @@ async def parse_food(
     )
 
 
+def _normalizar_texto(valor: Any) -> str:
+    texto = str(valor or "").strip().casefold()
+    texto = unicodedata.normalize("NFKD", texto)
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", texto)
+
+
+def _filtro_livestock(tienda_id: str) -> dict[str, Any]:
+    """Tienda + modo Ganado; los animales antiguos sin giro se conservan."""
+    return {
+        "$and": [
+            {"tienda_id": tienda_id},
+            {
+                "$or": [
+                    {"business_mode": "livestock"},
+                    {"business_mode": {"$exists": False}},
+                    {"business_mode": None},
+                    {"business_mode": ""},
+                ]
+            },
+        ]
+    }
+
+
+async def _candidatos_padres(tienda_id: str) -> list[dict[str, Any]]:
+    """Animales del mismo rancho para emparejar madre/padre dictados."""
+    return await (
+        get_db()
+        .livestock.find(
+            _filtro_livestock(tienda_id),
+            {"tag_id": 1, "species": 1, "breed": 1, "sex": 1},
+        )
+        .limit(500)
+        .to_list(None)
+    )
+
+
+def _emparejar_padre(
+    candidatos: list[dict[str, Any]], texto: Optional[str], *, madre: bool
+) -> Optional[str]:
+    """Empareja un nombre/arete dictado con un animal compatible por sexo."""
+    consulta = _normalizar_texto(texto)
+    if not consulta:
+        return None
+    permitidos = (
+        {"female", "unknown", ""} if madre else {"male", "unknown", ""}
+    )
+    validos = [
+        a
+        for a in candidatos
+        if str(a.get("sex") or "unknown").strip().lower() in permitidos
+    ]
+    exactos = [
+        a for a in validos if _normalizar_texto(a.get("tag_id")) == consulta
+    ]
+    if exactos:
+        return str(exactos[0]["_id"])
+    parciales = []
+    for a in validos:
+        tag = _normalizar_texto(a.get("tag_id"))
+        if tag and (consulta in tag or tag in consulta):
+            parciales.append(a)
+    if parciales:
+        return str(parciales[0]["_id"])
+    por_especie = []
+    for a in validos:
+        campos = " ".join(
+            _normalizar_texto(a.get(clave)) for clave in ("species", "breed")
+        )
+        if campos.strip() and consulta in campos:
+            por_especie.append(a)
+    # Especie/raza sólo si no hay duda entre varios animales.
+    if len(por_especie) == 1:
+        return str(por_especie[0]["_id"])
+    return None
+
+
 async def _contexto_ganado(tienda_id: str) -> tuple[str, str]:
     """Animales e insumos actuales del rancho para el prompt."""
     db = get_db()
     animales = await (
         db.livestock.find(
-            {"tienda_id": tienda_id},
+            _filtro_livestock(tienda_id),
             {"tag_id": 1, "species": 1, "breed": 1, "status": 1, "weight_kg": 1, "sex": 1},
         )
         .limit(80)
@@ -662,6 +741,19 @@ async def parse_livestock(
         edad_anios=anios,
         edad_meses=meses,
     ) if any(v is not None for v in animal_raw.values()) else None
+
+    if animal is not None and (
+        animal.mother_name_or_tag or animal.father_name_or_tag
+    ):
+        candidatos = await _candidatos_padres(tienda_id)
+        if animal.mother_name_or_tag:
+            animal.mother_id = _emparejar_padre(
+                candidatos, animal.mother_name_or_tag, madre=True
+            )
+        if animal.father_name_or_tag:
+            animal.father_id = _emparejar_padre(
+                candidatos, animal.father_name_or_tag, madre=False
+            )
 
     supply_raw = datos.get("supply") if isinstance(datos.get("supply"), dict) else {}
     supply = LivestockSupplyAI(

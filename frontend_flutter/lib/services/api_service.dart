@@ -1208,6 +1208,15 @@ class ApiService {
     return 'Animal eliminado.';
   }
 
+  /// Linaje completo (madre, padre y crías) en una sola llamada.
+  Future<Lineaje> getLinaje(String id) async {
+    final data = await _request('GET', '/livestock/$id/lineage');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del linaje.');
+    }
+    return Lineaje.fromJson(Map<String, dynamic>.from(data));
+  }
+
   /// Crías (hijos) registradas de un animal.
   Future<(int, List<Cria>)> getCrias(String id) async {
     final data = await _request('GET', '/livestock/$id/offspring');

@@ -3189,6 +3189,626 @@ void main() {
     expect(deltaEnviado, 1);
   });
 
+  testWidgets('Rancho: familia con padres, crías y navegación', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Rancho Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'livestock',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final laBlanca = {
+      'id': 'a1',
+      'tag_id': 'La Blanca',
+      'species': 'Borrego',
+      'breed': 'Pelibuey',
+      'weight_kg': 45.5,
+      'status': 'active',
+      'sex': 'female',
+      'offspring_count': 1,
+    };
+    final elRey = {
+      'id': 'a2',
+      'tag_id': 'El Rey',
+      'species': 'Borrego',
+      'breed': 'Dorper',
+      'weight_kg': 60,
+      'status': 'active',
+      'sex': 'male',
+      'offspring_count': 1,
+    };
+    final cria = {
+      'id': 'c1',
+      'tag_id': 'C-1',
+      'species': 'Borrego',
+      'breed': 'Pelibuey',
+      'sex': 'female',
+      'birth_date': '2025-01-01T00:00:00Z',
+      'status': 'active',
+      'weight_kg': 12,
+    };
+
+    final consultas = <String>[];
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/livestock')) {
+        return http.Response(
+          jsonEncode([laBlanca, elRey]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/ranch-supplies')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/livestock/a1/lineage')) {
+        consultas.add('a1');
+        return http.Response(
+          jsonEncode({
+            'animal': laBlanca,
+            'mother': null,
+            'father': {
+              'id': 'a2',
+              'tag_id': 'El Rey',
+              'species': 'Borrego',
+              'breed': 'Dorper',
+              'sex': 'male',
+              'status': 'active',
+            },
+            'offspring': [cria],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/livestock/c1/lineage')) {
+        consultas.add('c1');
+        return http.Response(
+          jsonEncode({
+            'animal': cria,
+            'mother': {
+              'id': 'a1',
+              'tag_id': 'La Blanca',
+              'species': 'Borrego',
+              'breed': 'Pelibuey',
+              'sex': 'female',
+              'status': 'active',
+            },
+            'father': {
+              'id': 'a2',
+              'tag_id': 'El Rey',
+              'species': 'Borrego',
+              'breed': 'Dorper',
+              'sex': 'male',
+              'status': 'active',
+            },
+            'offspring': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: RanchoScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.text('Ver familia / crías').first);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Familia de La Blanca'), findsOneWidget);
+    expect(find.text('Madre: No registrado'), findsOneWidget);
+    expect(find.textContaining('Padre: El Rey'), findsOneWidget);
+    expect(find.text('CRÍAS REGISTRADAS'), findsOneWidget);
+    expect(find.text('C-1 · 12.0 kg'), findsOneWidget);
+    expect(find.textContaining('Hembra'), findsWidgets);
+    expect(find.textContaining('Activo'), findsOneWidget);
+
+    // Tocar la cría abre su propia familia con los padres ya resueltos.
+    await tester.tap(find.text('C-1 · 12.0 kg'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Familia de C-1'), findsOneWidget);
+    expect(find.textContaining('Madre: La Blanca'), findsOneWidget);
+    expect(find.textContaining('Padre: El Rey'), findsWidgets);
+    expect(consultas, ['a1', 'c1']);
+  });
+
+  testWidgets('Rancho: linaje en el formulario con selectores filtrados', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Rancho Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'livestock',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Map<String, dynamic>? enviado;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/livestock')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'a1',
+              'tag_id': 'La Blanca',
+              'species': 'Borrego',
+              'breed': 'Pelibuey',
+              'status': 'active',
+              'sex': 'female',
+            },
+            {
+              'id': 'a2',
+              'tag_id': 'El Rey',
+              'species': 'Borrego',
+              'breed': 'Dorper',
+              'status': 'active',
+              'sex': 'male',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/ranch-supplies')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/livestock')) {
+        enviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': 'n1',
+            'tag_id': 'Nueva',
+            'species': enviado!['species'],
+            'sex': enviado!['sex'],
+            'mother_id': enviado!['mother_id'],
+            'father_id': enviado!['father_id'],
+            'status': 'active',
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: RanchoScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.text('+ Nuevo animal'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('LINAJE / PADRES'), findsOneWidget);
+    final formulario = find.byType(Form);
+    Finder enFormulario(String texto) =>
+        find.descendant(of: formulario, matching: find.text(texto));
+    expect(enFormulario('Hembra'), findsOneWidget);
+    expect(enFormulario('Macho'), findsOneWidget);
+    expect(enFormulario('Sin definir'), findsOneWidget);
+
+    // Madre: solo hembras o sin definir.
+    await tester.tap(enFormulario('Madre'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Elegir madre'), findsOneWidget);
+    final selectorMadre = find.byType(Dialog).last;
+    expect(
+      find.descendant(of: selectorMadre, matching: find.text('La Blanca')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: selectorMadre, matching: find.text('El Rey')),
+      findsNothing,
+    );
+    await tester.tap(
+      find.descendant(of: selectorMadre, matching: find.text('La Blanca')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('La Blanca · Pelibuey'), findsOneWidget);
+
+    // Padre: solo machos o sin definir.
+    await tester.tap(enFormulario('Padre / Semental'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Elegir padre / semental'), findsOneWidget);
+    final selectorPadre = find.byType(Dialog).last;
+    expect(
+      find.descendant(of: selectorPadre, matching: find.text('El Rey')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: selectorPadre, matching: find.text('La Blanca')),
+      findsNothing,
+    );
+    await tester.tap(
+      find.descendant(of: selectorPadre, matching: find.text('El Rey')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(enFormulario('Hembra'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Guardar animal'));
+    await tester.tap(find.text('Guardar animal'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(enviado, isNotNull);
+    expect(enviado!['sex'], 'female');
+    expect(enviado!['mother_id'], 'a1');
+    expect(enviado!['father_id'], 'a2');
+  });
+
+  testWidgets('Rancho: al editar no se ofrece el propio animal como madre', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Rancho Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'livestock',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/livestock')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'a1',
+              'tag_id': 'La Blanca',
+              'species': 'Borrego',
+              'status': 'active',
+              'sex': 'female',
+            },
+            {
+              'id': 'a2',
+              'tag_id': 'El Rey',
+              'species': 'Borrego',
+              'status': 'active',
+              'sex': 'male',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/ranch-supplies')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: RanchoScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.text('Editar').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(
+      find.descendant(of: find.byType(Form), matching: find.text('Madre')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final selector = find.byType(Dialog).last;
+    expect(
+      find.descendant(of: selector, matching: find.text('La Blanca')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: selector, matching: find.text('El Rey')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: selector, matching: find.text('Sin especificar')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Rancho: registrar cría preselecciona a la madre', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Rancho Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'livestock',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Map<String, dynamic>? enviado;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/livestock')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'a1',
+              'tag_id': 'La Blanca',
+              'species': 'Vaca',
+              'breed': 'Holstein',
+              'status': 'active',
+              'sex': 'female',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/ranch-supplies')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/livestock')) {
+        enviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': 'n1',
+            'tag_id': 'Cría 1',
+            'species': 'Vaca',
+            'status': 'active',
+            'sex': 'unknown',
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: RanchoScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.text('+ Registrar cría'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Especie y raza prellenadas desde la madre; madre ya elegida.
+    expect(find.text('La Blanca · Holstein'), findsOneWidget);
+    await tester.ensureVisible(find.text('Guardar animal'));
+    await tester.tap(find.text('Guardar animal'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(enviado, isNotNull);
+    expect(enviado!['species'], 'Vaca');
+    expect(enviado!['mother_id'], 'a1');
+    expect(enviado!['father_id'], isNull);
+  });
+
+  testWidgets('Rancho: la IA abre el formulario con madre/padre elegidos', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Rancho Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'livestock',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Map<String, dynamic>? enviado;
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/livestock')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'a1',
+              'tag_id': 'La Blanca',
+              'species': 'Borrego',
+              'breed': 'Pelibuey',
+              'status': 'active',
+              'sex': 'female',
+            },
+            {
+              'id': 'a2',
+              'tag_id': 'El Rey',
+              'species': 'Borrego',
+              'breed': 'Dorper',
+              'status': 'active',
+              'sex': 'male',
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/ranch-supplies')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/voice/parse-livestock')) {
+        return http.Response(
+          jsonEncode({
+            'action': 'create_animal',
+            'animal': {
+              'tag_id': 'IA-1',
+              'species': 'Borrego',
+              'sex': 'female',
+              'mother_name_or_tag': 'La Blanca',
+              'father_name_or_tag': 'El Rey',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/livestock')) {
+        enviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': 'n1',
+            'tag_id': 'IA-1',
+            'species': 'Borrego',
+            'sex': 'female',
+            'status': 'active',
+            'mother_id': enviado!['mother_id'],
+            'father_id': enviado!['father_id'],
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        builder: (context, child) => Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            AssistantFloatingBubble(navigatorKey: navigatorKey),
+          ],
+        ),
+        home: RanchoScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.byIcon(Icons.auto_awesome));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(
+      find.byType(TextField).last,
+      'registra una cría de La Blanca y El Rey',
+    );
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // El formulario se abre con los padres detectados ya seleccionados.
+    expect(find.text('Nuevo animal'), findsOneWidget);
+    expect(find.text('La Blanca · Pelibuey'), findsOneWidget);
+    expect(find.text('El Rey · Dorper'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Guardar animal'));
+    await tester.tap(find.text('Guardar animal'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(enviado, isNotNull);
+    expect(enviado!['mother_id'], 'a1');
+    expect(enviado!['father_id'], 'a2');
+  });
+
   test('Acento 80/20 por módulo y actualización inmediata', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
 

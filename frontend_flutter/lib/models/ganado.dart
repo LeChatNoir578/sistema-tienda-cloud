@@ -43,6 +43,28 @@ class Animal {
   String get nombreCorto =>
       (tagId == null || tagId!.isEmpty) ? especie : tagId!;
 
+  Animal copyWith({int? crias}) {
+    return Animal(
+      id: id,
+      tagId: tagId,
+      especie: especie,
+      raza: raza,
+      pesoKg: pesoKg,
+      nacimiento: nacimiento,
+      fotoBase64: fotoBase64,
+      notas: notas,
+      estado: estado,
+      precioVenta: precioVenta,
+      vendidoEn: vendidoEn,
+      comprador: comprador,
+      notasVenta: notasVenta,
+      sexo: sexo,
+      madreId: madreId,
+      padreId: padreId,
+      crias: crias ?? this.crias,
+    );
+  }
+
   factory Animal.fromJson(Map<String, dynamic> json) {
     DateTime? fecha(String clave) =>
         DateTime.tryParse((json[clave] ?? '').toString())?.toLocal();
@@ -110,6 +132,77 @@ class Cria {
       precioVenta: json['sale_price'] == null
           ? null
           : (json['sale_price'] as num).toDouble(),
+    );
+  }
+}
+
+/// Resumen ligero de madre/padre devuelto por `/livestock/{id}/lineage`.
+class AnimalResumen {
+  const AnimalResumen({
+    required this.id,
+    this.tagId,
+    this.especie = '',
+    this.raza = '',
+    this.sexo = 'unknown',
+    this.estado = 'active',
+  });
+
+  final String id;
+  final String? tagId;
+  final String especie;
+  final String raza;
+  final String sexo;
+  final String estado;
+
+  String get nombreCorto =>
+      (tagId == null || tagId!.isEmpty) ? especie : tagId!;
+
+  factory AnimalResumen.fromJson(Map<String, dynamic> json) {
+    return AnimalResumen(
+      id: (json['id'] ?? '').toString(),
+      tagId: json['tag_id']?.toString(),
+      especie: (json['species'] ?? '').toString(),
+      raza: (json['breed'] ?? '').toString(),
+      sexo: (json['sex'] ?? 'unknown').toString(),
+      estado: (json['status'] ?? 'active').toString(),
+    );
+  }
+}
+
+/// Linaje completo de un animal: padres, animal actual y crías.
+class Lineaje {
+  const Lineaje({
+    required this.animal,
+    this.madre,
+    this.padre,
+    this.crias = const <Cria>[],
+  });
+
+  final Animal animal;
+  final AnimalResumen? madre;
+  final AnimalResumen? padre;
+  final List<Cria> crias;
+
+  factory Lineaje.fromJson(Map<String, dynamic> json) {
+    AnimalResumen? resumen(dynamic valor) {
+      if (valor is! Map) return null;
+      return AnimalResumen.fromJson(Map<String, dynamic>.from(valor));
+    }
+
+    final animalJson = json['animal'] is Map
+        ? Map<String, dynamic>.from(json['animal'] as Map)
+        : <String, dynamic>{};
+    final criasJson = json['offspring'];
+    return Lineaje(
+      animal: Animal.fromJson(animalJson),
+      madre: resumen(json['mother']),
+      padre: resumen(json['father']),
+      crias: criasJson is List
+          ? criasJson
+                .whereType<Map>()
+                .map((e) => Cria.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
+          : const <Cria>[],
     );
   }
 }

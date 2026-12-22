@@ -48,6 +48,30 @@ def _r(valor: Any) -> float:
     return round(float(valor or 0), 2)
 
 
+def _modo_livestock() -> dict[str, Any]:
+    """Filtro de modo Ganado; los animales antiguos sin giro cuentan aquí."""
+    return {
+        "$or": [
+            {"business_mode": "livestock"},
+            {"business_mode": {"$exists": False}},
+            {"business_mode": None},
+            {"business_mode": ""},
+        ]
+    }
+
+
+def _filtro_animales(
+    tienda_id: str, extra: Optional[dict[str, Any]] = None
+) -> dict[str, Any]:
+    """Aísla animales por tienda y modo Ganado (sin tocar datos legados)."""
+    filtro: dict[str, Any] = {
+        "$and": [{"tienda_id": tienda_id}, _modo_livestock()]
+    }
+    if extra:
+        filtro["$and"].append(extra)
+    return filtro
+
+
 # ---------------------------------------------------------------------------
 # Animales
 # ---------------------------------------------------------------------------
@@ -90,13 +114,15 @@ async def _conteo_crias(tienda_id: str) -> dict[str, int]:
     """Una sola agregación: crías por madre/padre."""
     pipeline = [
         {
-            "$match": {
-                "tienda_id": tienda_id,
-                "$or": [
-                    {"mother_id": {"$nin": [None, ""]}},
-                    {"father_id": {"$nin": [None, ""]}},
-                ],
-            }
+            "$match": _filtro_animales(
+                tienda_id,
+                {
+                    "$or": [
+                        {"mother_id": {"$nin": [None, ""]}},
+                        {"father_id": {"$nin": [None, ""]}},
+                    ]
+                },
+            )
         },
         {
             "$project": {
@@ -160,7 +186,7 @@ async def _validar_padre(
             if not ObjectId.is_valid(actual):
                 continue
             doc = await get_db().livestock.find_one(
-                {"_id": ObjectId(actual), "tienda_id": tienda_id},
+                _filtro_animales(tienda_id, {"_id": ObjectId(actual)}),
                 {"mother_id": 1, "father_id": 1},
             )
             if doc is None:
@@ -169,7 +195,7 @@ async def _validar_padre(
                 if ancestro:
                     pendientes.append(str(ancestro))
     existe = await get_db().livestock.find_one(
-        {"_id": ObjectId(valor), "tienda_id": tienda_id}, {"_id": 1}
+        _filtro_animales(tienda_id, {"_id": ObjectId(valor)}), {"_id": 1}
     )
     if existe is None:
         raise HTTPException(
@@ -186,13 +212,16 @@ async def listar_ganado(
     tienda_id: str = Depends(get_current_tienda),
 ) -> list[AnimalOut]:
     """Animales del rancho con su número de crías registradas."""
-    filtro: dict[str, Any] = {"tienda_id": tienda_id}
+    extra: dict[str, Any] = {}
     if status_filtro:
-        filtro["status"] = status_filtro
+        extra["status"] = status_filtro
     if species:
-        filtro["species"] = species
+        extra["species"] = species
     documentos = await (
-        get_db().livestock.find(filtro).sort("created_at", -1).to_list(None)
+        get_db()
+        .livestock.find(_filtro_animales(tienda_id, extra))
+        .sort("created_at", -1)
+        .to_list(None)
     )
     crias = await _conteo_crias(tienda_id)
     return [
@@ -207,7 +236,7 @@ async def obtener_animal(
 ) -> AnimalOut:
     oid: ObjectId = object_id_or_400(animal_id)
     documento = await get_db().livestock.find_one(
-        {"_id": oid, "tienda_id": tienda_id}
+        _filtro_animales(tienda_id, {"_id": oid})
     )
     if documento is None:
         raise HTTPException(
@@ -225,7 +254,7 @@ async def crias_de_animal(
     """Crías donde es madre o padre (activas y vendidas, por historial)."""
     oid: ObjectId = object_id_or_400(animal_id)
     existe = await get_db().livestock.find_one(
-        {"_id": oid, "tienda_id": tienda_id}, {"_id": 1}
+        _filtro_animales(tienda_id, {"_id": oid}), {"_id": 1}
     )
     if existe is None:
         raise HTTPException(
@@ -234,10 +263,10 @@ async def crias_de_animal(
     documentos = await (
         get_db()
         .livestock.find(
-            {
-                "tienda_id": tienda_id,
-                "$or": [{"mother_id": animal_id}, {"father_id": animal_id}],
-            }
+            _filtro_animales(
+                tienda_id,
+                {"$or": [{"mother_id": animal_id}, {"father_id": animal_id}]},
+            )
         )
         .sort("birth_date", -1)
         .to_list(None)
@@ -284,7 +313,9 @@ async def linaje_de_animal(
     """Animal + madre + padre + crías en una sola llamada ligera."""
     oid: ObjectId = object_id_or_400(animal_id)
     db = get_db()
-    animal = await db.livestock.find_one({"_id": oid, "tienda_id": tienda_id})
+    animal = await db.livestock.find_one(
+        _filtro_animales(tienda_id, {"_id": oid})
+    )
     if animal is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
@@ -294,17 +325,17 @@ async def linaje_de_animal(
         if not valor or not ObjectId.is_valid(str(valor)):
             return None
         return await db.livestock.find_one(
-            {"_id": ObjectId(str(valor)), "tienda_id": tienda_id}
+            _filtro_animales(tienda_id, {"_id": ObjectId(str(valor))})
         )
 
     madre = await _parent(animal.get("mother_id"))
     padre = await _parent(animal.get("father_id"))
     crias = await (
         db.livestock.find(
-            {
-                "tienda_id": tienda_id,
-                "$or": [{"mother_id": animal_id}, {"father_id": animal_id}],
-            }
+            _filtro_animales(
+                tienda_id,
+                {"$or": [{"mother_id": animal_id}, {"father_id": animal_id}]},
+            )
         )
         .sort("birth_date", -1)
         .to_list(None)
@@ -348,6 +379,7 @@ async def crear_animal(
     ahora = _ahora()
     documento = {
         "tienda_id": tienda_id,
+        "business_mode": "livestock",
         "tag_id": (payload.tag_id or "").strip() or None,
         "species": payload.species.strip() or "Borrego",
         "breed": payload.breed.strip(),
@@ -377,7 +409,9 @@ async def actualizar_animal(
 ) -> AnimalOut:
     oid: ObjectId = object_id_or_400(animal_id)
     db = get_db()
-    actual = await db.livestock.find_one({"_id": oid, "tienda_id": tienda_id})
+    actual = await db.livestock.find_one(
+        _filtro_animales(tienda_id, {"_id": oid})
+    )
     if actual is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
@@ -396,7 +430,10 @@ async def actualizar_animal(
         "sex",
     ):
         if campo in campos:
-            cambios[campo] = getattr(payload, campo)
+            if campo == "sex":
+                cambios[campo] = payload.sex or "unknown"
+            else:
+                cambios[campo] = getattr(payload, campo)
     if "mother_id" in campos:
         cambios["mother_id"] = await _validar_padre(
             "Madre", payload.mother_id, tienda_id, propio=animal_id
@@ -412,7 +449,7 @@ async def actualizar_animal(
 
     cambios["updated_at"] = _ahora()
     actualizado = await db.livestock.find_one_and_update(
-        {"_id": oid, "tienda_id": tienda_id},
+        _filtro_animales(tienda_id, {"_id": oid}),
         {"$set": cambios},
         return_document=ReturnDocument.AFTER,
     )
@@ -430,7 +467,9 @@ async def vender_animal(
     """Finaliza el animal, guarda el precio y registra el ingreso del rancho."""
     oid: ObjectId = object_id_or_400(animal_id)
     db = get_db()
-    actual = await db.livestock.find_one({"_id": oid, "tienda_id": tienda_id})
+    actual = await db.livestock.find_one(
+        _filtro_animales(tienda_id, {"_id": oid})
+    )
     if actual is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
@@ -447,7 +486,9 @@ async def vender_animal(
         _r(payload.sale_price) if payload.sale_price is not None else None
     )
     actualizado = await db.livestock.find_one_and_update(
-        {"_id": oid, "tienda_id": tienda_id, "status": {"$ne": "sold"}},
+        _filtro_animales(
+            tienda_id, {"_id": oid, "status": {"$ne": "sold"}}
+        ),
         {
             "$set": {
                 "status": "sold",
@@ -503,7 +544,7 @@ async def eliminar_animal(
 ) -> MensajeOut:
     oid: ObjectId = object_id_or_400(animal_id)
     eliminado = await get_db().livestock.find_one_and_delete(
-        {"_id": oid, "tienda_id": tienda_id}
+        _filtro_animales(tienda_id, {"_id": oid})
     )
     if eliminado is None:
         raise HTTPException(

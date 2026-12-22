@@ -50,6 +50,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
   bool _vendidos = false;
 
   List<Animal> _animales = <Animal>[];
+  List<Animal> _animalesRancho = <Animal>[];
   List<Insumo> _insumos = <Insumo>[];
   List<Animal> _ventas = <Animal>[];
   bool _cargando = true;
@@ -94,17 +95,19 @@ class _RanchoScreenState extends State<RanchoScreen> {
       });
     }
     try {
-      final animales = await _api.getAnimales(
-        estado: _vendidos ? 'sold' : 'active',
-        especie: _especie,
-      );
+      // Una sola carga del rancho: la lista completa alimenta también los
+      // selectores de madre/padre sin depender del filtro visible.
+      final todos = await _api.getAnimales();
       final insumos = await _api.getInsumos();
-      final ventas = await _api.getAnimales(estado: 'sold');
       if (!mounted) return;
       setState(() {
-        _animales = animales;
+        _animalesRancho = todos;
+        _ventas = todos.where((a) => a.vendido).toList();
+        _animales = todos.where((a) {
+          if (_vendidos ? !a.vendido : a.estado != 'active') return false;
+          return _especie == null || a.especie == _especie;
+        }).toList();
         _insumos = insumos;
-        _ventas = ventas;
         _cargando = false;
       });
     } on ApiException catch (error) {
@@ -142,29 +145,26 @@ class _RanchoScreenState extends State<RanchoScreen> {
 
     switch (accion) {
       case 'create_animal':
-        final madreTexto = (animalJson['mother_name_or_tag'] ?? '').toString();
-        final padreTexto = (animalJson['father_name_or_tag'] ?? '').toString();
-        final madre = madreTexto.isEmpty
-            ? null
-            : _animalPorNombre({'tag_id': madreTexto});
-        final padre = padreTexto.isEmpty
-            ? null
-            : _animalPorNombre({'tag_id': padreTexto});
-        final creado = await _api.crearAnimal({
-          'mother_id': ?madre?.id,
-          'father_id': ?padre?.id,
-          'tag_id': ?animalJson['tag_id']?.toString(),
-          'species': (animalJson['species'] ?? 'Borrego').toString(),
-          'breed': ?animalJson['breed']?.toString(),
-          'weight_kg': ?(animalJson['weight_kg'] as num?)?.toDouble(),
-          'sex': ?animalJson['sex']?.toString(),
-          'notes': ?animalJson['notes']?.toString(),
-          'birth_date': ?animalJson['birth_date']?.toString(),
-          'edad_anios': ?(animalJson['edad_anios'] as num?)?.toInt(),
-          'edad_meses': ?(animalJson['edad_meses'] as num?)?.toInt(),
-        });
-        if (mounted) setState(() => _animales.insert(0, creado));
-        return 'Animal ${creado.nombreCorto} registrado.';
+        final madre =
+            _animalPorId(animalJson['mother_id']) ??
+            _animalPorNombre({
+              'tag_id': animalJson['mother_name_or_tag'],
+              'species': animalJson['species'],
+            }, sexoPreferido: 'female');
+        final padre =
+            _animalPorId(animalJson['father_id']) ??
+            _animalPorNombre({
+              'tag_id': animalJson['father_name_or_tag'],
+              'species': animalJson['species'],
+            }, sexoPreferido: 'male');
+        // La burbuja abre el formulario con lo detectado y los padres ya
+        // preseleccionados para que el usuario confirme antes de guardar.
+        await _abrirFormulario(
+          madre: madre,
+          padre: padre,
+          borrador: animalJson,
+        );
+        return 'Revisa el animal detectado y toca Guardar animal.';
       case 'update_animal':
         final animal = _animalPorNombre(animalJson);
         if (animal == null) return 'No encontré ese animal.';
@@ -178,6 +178,8 @@ class _RanchoScreenState extends State<RanchoScreen> {
           setState(() {
             final i = _animales.indexWhere((a) => a.id == actualizado.id);
             if (i >= 0) _animales[i] = actualizado;
+            final j = _animalesRancho.indexWhere((a) => a.id == actualizado.id);
+            if (j >= 0) _animalesRancho[j] = actualizado;
           });
         }
         return '${actualizado.nombreCorto} actualizado.';
@@ -223,11 +225,30 @@ class _RanchoScreenState extends State<RanchoScreen> {
     return 'No entendí el comando.';
   }
 
-  Animal? _animalPorNombre(Map<String, dynamic> datos) {
+  Animal? _animalPorId(dynamic id) {
+    final texto = (id ?? '').toString();
+    if (texto.isEmpty) return null;
+    for (final a in _animalesRancho) {
+      if (a.id == texto) return a;
+    }
+    return null;
+  }
+
+  Animal? _animalPorNombre(
+    Map<String, dynamic> datos, {
+    String? sexoPreferido,
+  }) {
     final tag = (datos['tag_id'] ?? '').toString().toLowerCase();
     final especie = (datos['species'] ?? '').toString().toLowerCase();
     final raza = (datos['breed'] ?? '').toString().toLowerCase();
-    for (final a in _animales) {
+    bool compatible(Animal a) {
+      if (sexoPreferido == null) return true;
+      final sexo = a.sexo;
+      return sexo == 'unknown' || sexo == sexoPreferido;
+    }
+
+    final candidatos = _animalesRancho.where(compatible).toList();
+    for (final a in candidatos) {
       final campos = [
         (a.tagId ?? '').toLowerCase(),
         a.especie.toLowerCase(),
@@ -235,7 +256,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
       ].join(' ');
       if (tag.isNotEmpty && campos.contains(tag)) return a;
     }
-    for (final a in _animales) {
+    for (final a in candidatos) {
       final campos = [
         (a.tagId ?? '').toLowerCase(),
         a.especie.toLowerCase(),
@@ -274,24 +295,50 @@ class _RanchoScreenState extends State<RanchoScreen> {
     Animal? animal,
     Animal? madre,
     Animal? padre,
+    Map<String, dynamic>? borrador,
   }) async {
     final guardado = await _AnimalFormDialog.show(
       context,
       api: _api,
       animal: animal,
-      animales: _animales,
+      animales: _animalesRancho,
       madreSugerida: madre,
       padreSugerido: padre,
+      borrador: borrador,
     );
     if (!mounted || guardado == null) return;
     setState(() {
-      final index = _animales.indexWhere((a) => a.id == guardado.id);
-      if (index >= 0) {
-        _animales[index] = guardado;
+      final enRancho = _animalesRancho.indexWhere((a) => a.id == guardado.id);
+      if (enRancho >= 0) {
+        _animalesRancho[enRancho] = guardado;
       } else {
+        _animalesRancho.insert(0, guardado);
+      }
+
+      final visible = _animales.indexWhere((a) => a.id == guardado.id);
+      final coincide = _animalesVisibles(guardado);
+      if (visible >= 0 && !coincide) {
+        _animales.removeAt(visible);
+      } else if (visible >= 0) {
+        _animales[visible] = guardado;
+      } else if (coincide) {
         _animales.insert(0, guardado);
       }
+
+      final enVentas = _ventas.indexWhere((a) => a.id == guardado.id);
+      if (guardado.vendido && enVentas < 0) {
+        _ventas.insert(0, guardado);
+      } else if (guardado.vendido) {
+        _ventas[enVentas] = guardado;
+      } else if (enVentas >= 0) {
+        _ventas.removeAt(enVentas);
+      }
     });
+  }
+
+  bool _animalesVisibles(Animal a) {
+    if (_vendidos ? !a.vendido : a.estado != 'active') return false;
+    return _especie == null || a.especie == _especie;
   }
 
   Future<void> _abrirFamilia(Animal animal) async {
@@ -299,7 +346,6 @@ class _RanchoScreenState extends State<RanchoScreen> {
       context,
       api: _api,
       animal: animal,
-      animales: _animales,
       onRegistrarCria: (madre, padre) =>
           _abrirFormulario(madre: madre, padre: padre),
       onEditar: (animal) => _abrirFormulario(animal: animal),
@@ -329,7 +375,11 @@ class _RanchoScreenState extends State<RanchoScreen> {
     try {
       final mensaje = await _api.eliminarAnimal(animal.id);
       if (!mounted) return;
-      setState(() => _animales.removeWhere((a) => a.id == animal.id));
+      setState(() {
+        _animales.removeWhere((a) => a.id == animal.id);
+        _animalesRancho.removeWhere((a) => a.id == animal.id);
+        _ventas.removeWhere((a) => a.id == animal.id);
+      });
       _snack(mensaje);
     } on ApiException catch (error) {
       _snack(error.message);
@@ -673,6 +723,10 @@ class _RanchoScreenState extends State<RanchoScreen> {
 
   // ------------------------------ Ganado ------------------------------
   Widget _buildGanado() {
+    // Un solo mapa por build: evita recorrer la lista por cada tarjeta.
+    final nombres = <String, String>{
+      for (final a in _animalesRancho) a.id: a.nombreCorto,
+    };
     const especies = <(String?, String)>[
       (null, 'Todos'),
       ('Borrego', 'Borregos'),
@@ -758,13 +812,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
                       padding: const EdgeInsets.only(bottom: 10),
                       child: _AnimalCard(
                         animal: animal,
-                        nombreDe: (id) {
-                          if (id == null) return null;
-                          for (final a in _animales) {
-                            if (a.id == id) return a.nombreCorto;
-                          }
-                          return null;
-                        },
+                        nombreDe: (id) => id == null ? null : nombres[id],
                         onRegistrarCria: () => _abrirFormulario(
                           madre: animal.sexo == 'female' ? animal : null,
                           padre: animal.sexo == 'male' ? animal : null,
@@ -1330,8 +1378,8 @@ class _AnimalCard extends StatelessWidget {
                   label: 'Ver familia / crías',
                   icon: Icons.account_tree_outlined,
                   filled: true,
-                  tint: AppTheme.accentActual,
-                  foreground: AppTheme.onAccentActual,
+                  tint: AppTheme.acentoLivestock,
+                  foreground: AppTheme.onAccentForMode('livestock'),
                   fontSize: 12,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   onPressed: onFamilia,
@@ -1572,6 +1620,339 @@ class _Selector extends StatelessWidget {
   }
 }
 
+/// Campo compacto de madre/padre: abre un selector buscable.
+class _ParentField extends StatelessWidget {
+  const _ParentField({
+    required this.etiqueta,
+    required this.icono,
+    required this.valor,
+    required this.animales,
+    required this.hembras,
+    required this.onChanged,
+    this.excluirId,
+  });
+
+  final String etiqueta;
+  final IconData icono;
+  final String? valor;
+  final List<Animal> animales;
+  final bool hembras;
+  final String? excluirId;
+  final ValueChanged<String?> onChanged;
+
+  Animal? get _elegido {
+    for (final a in animales) {
+      if (a.id == valor) return a;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final elegido = _elegido;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: GlassContainer(
+        onTap: () async {
+          final id = await _AnimalPickerDialog.show(
+            context,
+            titulo: etiqueta,
+            animales: animales,
+            hembras: hembras,
+            excluirId: excluirId,
+            seleccionado: valor,
+          );
+          if (id != null) onChanged(id.isEmpty ? null : id);
+        },
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        borderRadius: 14,
+        blur: 0,
+        showShadow: false,
+        borderColor: elegido == null
+            ? AppTheme.glassBorder
+            : AppTheme.acentoLivestock.withValues(alpha: 0.55),
+        child: Row(
+          children: [
+            Icon(icono, size: 18, color: AppTheme.mint),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    etiqueta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                      color: AppTheme.mint.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  Text(
+                    elegido == null
+                        ? 'Sin especificar'
+                        : '${elegido.nombreCorto} · '
+                              '${elegido.raza.isEmpty ? elegido.especie : elegido.raza}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: elegido == null ? AppTheme.mint : AppTheme.ivory,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.search_rounded, size: 18, color: AppTheme.mint),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Selector buscable de madre/padre dentro del mismo rancho.
+class _AnimalPickerDialog extends StatefulWidget {
+  const _AnimalPickerDialog({
+    required this.titulo,
+    required this.animales,
+    required this.hembras,
+    this.excluirId,
+    this.seleccionado,
+  });
+
+  final String titulo;
+  final List<Animal> animales;
+  final bool hembras;
+  final String? excluirId;
+  final String? seleccionado;
+
+  static Future<String?> show(
+    BuildContext context, {
+    required String titulo,
+    required List<Animal> animales,
+    required bool hembras,
+    String? excluirId,
+    String? seleccionado,
+  }) {
+    return showDialog<String>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _AnimalPickerDialog(
+        titulo: titulo,
+        animales: animales,
+        hembras: hembras,
+        excluirId: excluirId,
+        seleccionado: seleccionado,
+      ),
+    );
+  }
+
+  @override
+  State<_AnimalPickerDialog> createState() => _AnimalPickerDialogState();
+}
+
+class _AnimalPickerDialogState extends State<_AnimalPickerDialog> {
+  final _busqueda = TextEditingController();
+  String _consulta = '';
+
+  @override
+  void dispose() {
+    _busqueda.dispose();
+    super.dispose();
+  }
+
+  List<Animal> get _filtrados {
+    final q = _consulta.trim().toLowerCase();
+    return widget.animales.where((a) {
+      if (a.id == widget.excluirId) return false;
+      final sexo = a.sexo;
+      final sirve =
+          sexo == 'unknown' ||
+          (widget.hembras ? sexo == 'female' : sexo == 'male');
+      if (!sirve) return false;
+      if (q.isEmpty) return true;
+      final campos = [a.tagId ?? '', a.especie, a.raza].join(' ').toLowerCase();
+      return campos.contains(q);
+    }).toList()..sort((a, b) => a.nombreCorto.compareTo(b.nombreCorto));
+  }
+
+  String _sexoTexto(String sexo) => switch (sexo) {
+    'female' => 'Hembra',
+    'male' => 'Macho',
+    _ => 'Sin definir',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final filtrados = _filtrados;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 480,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: GlassContainer(
+          padding: const EdgeInsets.all(16),
+          borderRadius: 22,
+          blur: 0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.hembras
+                          ? 'Elegir madre'
+                          : 'Elegir padre / semental',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                  ),
+                  GlassIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Cerrar',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              GlassTextField(
+                controller: _busqueda,
+                hint: 'Buscar arete, especie o raza',
+                icon: Icons.search_rounded,
+                autofocus: true,
+                onChanged: (v) => setState(() => _consulta = v),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: filtrados.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return _opcion(
+                        titulo: 'Sin especificar',
+                        icono: Icons.block_rounded,
+                        seleccionado:
+                            widget.seleccionado == null ||
+                            widget.seleccionado!.isEmpty,
+                        onTap: () => Navigator.of(context).pop(''),
+                      );
+                    }
+                    final a = filtrados[index - 1];
+                    return _opcion(
+                      titulo: a.nombreCorto,
+                      subtitulo:
+                          '${a.especie}${a.raza.isEmpty ? '' : ' · ${a.raza}'}'
+                          '${a.vendido ? ' · Finalizado' : ''}',
+                      icono: a.sexo == 'female'
+                          ? Icons.female_rounded
+                          : a.sexo == 'male'
+                          ? Icons.male_rounded
+                          : Icons.help_outline_rounded,
+                      sexo: _sexoTexto(a.sexo),
+                      seleccionado: widget.seleccionado == a.id,
+                      onTap: () => Navigator.of(context).pop(a.id),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _opcion({
+    required String titulo,
+    required IconData icono,
+    required VoidCallback onTap,
+    String? subtitulo,
+    String? sexo,
+    bool seleccionado = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: GlassContainer(
+          onTap: onTap,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          borderRadius: 12,
+          blur: 0,
+          showShadow: false,
+          borderColor: seleccionado
+              ? AppTheme.acentoLivestock
+              : AppTheme.glassBorder,
+          child: Row(
+            children: [
+              Icon(icono, size: 18, color: AppTheme.mint),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      titulo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                    if (subtitulo != null)
+                      Text(
+                        subtitulo,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.mint,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (sexo != null)
+                GlassChip(
+                  label: sexo,
+                  color: AppTheme.acentoLivestock,
+                  textColor: AppTheme.ivory,
+                  fontSize: 9.5,
+                ),
+              if (seleccionado) ...[
+                const SizedBox(width: 6),
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 16,
+                  color: AppTheme.acentoLivestock,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Alta/edición de un animal con sexo, padres y foto comprimida.
 class _AnimalFormDialog extends StatefulWidget {
   const _AnimalFormDialog({
@@ -1580,6 +1961,7 @@ class _AnimalFormDialog extends StatefulWidget {
     this.animal,
     this.madreSugerida,
     this.padreSugerido,
+    this.borrador,
   });
 
   final ApiService api;
@@ -1587,6 +1969,7 @@ class _AnimalFormDialog extends StatefulWidget {
   final Animal? animal;
   final Animal? madreSugerida;
   final Animal? padreSugerido;
+  final Map<String, dynamic>? borrador;
 
   static Future<Animal?> show(
     BuildContext context, {
@@ -1595,6 +1978,7 @@ class _AnimalFormDialog extends StatefulWidget {
     Animal? animal,
     Animal? madreSugerida,
     Animal? padreSugerido,
+    Map<String, dynamic>? borrador,
   }) {
     return showDialog<Animal>(
       context: context,
@@ -1605,6 +1989,7 @@ class _AnimalFormDialog extends StatefulWidget {
         animal: animal,
         madreSugerida: madreSugerida,
         padreSugerido: padreSugerido,
+        borrador: borrador,
       ),
     );
   }
@@ -1658,8 +2043,33 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
       _foto = animal.fotoBase64;
       _usarFecha = true;
     } else {
-      _madreId = widget.madreSugerida?.id;
-      _padreId = widget.padreSugerido?.id;
+      final borrador = widget.borrador ?? const <String, dynamic>{};
+      _tag.text = (borrador['tag_id'] ?? '').toString();
+      _notas.text = (borrador['notes'] ?? '').toString();
+      _raza.text = (borrador['breed'] ?? '').toString();
+      final peso = borrador['weight_kg'];
+      if (peso is num && peso > 0) _peso.text = peso.toStringAsFixed(1);
+      final especie = (borrador['species'] ?? '').toString();
+      if (especie.isNotEmpty) {
+        _especie = _especies.contains(especie) ? especie : 'Otro';
+      }
+      final sexo = (borrador['sex'] ?? '').toString();
+      if (sexo == 'female' || sexo == 'male') _sexo = sexo;
+      final nacimiento = DateTime.tryParse(
+        (borrador['birth_date'] ?? '').toString(),
+      );
+      if (nacimiento != null) {
+        _nacimiento = nacimiento;
+        _usarFecha = true;
+      } else if (borrador['edad_anios'] != null ||
+          borrador['edad_meses'] != null) {
+        _usarFecha = false;
+        _anios.text = (borrador['edad_anios'] ?? '').toString();
+        _meses.text = (borrador['edad_meses'] ?? '').toString();
+      }
+
+      _madreId = widget.madreSugerida?.id ?? borrador['mother_id']?.toString();
+      _padreId = widget.padreSugerido?.id ?? borrador['father_id']?.toString();
       if (widget.madreSugerida != null) {
         _especie = _especies.contains(widget.madreSugerida!.especie)
             ? widget.madreSugerida!.especie
@@ -1683,23 +2093,6 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
     _meses.dispose();
     _notas.dispose();
     super.dispose();
-  }
-
-  List<(String, String)> _opciones(bool hembras) {
-    final propio = widget.animal?.id;
-    final lista = <(String, String)>[('', 'Sin especificar')];
-    for (final a in widget.animales) {
-      if (a.id == propio) continue;
-      final sirve =
-          a.sexo == 'unknown' ||
-          (hembras ? a.sexo == 'female' : a.sexo == 'male');
-      if (!sirve) continue;
-      lista.add((
-        a.id,
-        '${a.nombreCorto} · ${a.raza.isEmpty ? a.especie : a.raza}',
-      ));
-    }
-    return lista;
   }
 
   Future<void> _elegirFoto() async {
@@ -1779,6 +2172,7 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
           child: GlassContainer(
             padding: const EdgeInsets.all(20),
             borderRadius: 24,
+            blur: 0,
             child: Form(
               key: _formKey,
               child: Column(
@@ -1871,7 +2265,7 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
                     textInputAction: TextInputAction.next,
                   ),
                   const SizedBox(height: 10),
-                  _etiqueta('SEXO'),
+                  _etiqueta('LINAJE / PADRES'),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
@@ -1888,29 +2282,31 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
                         onTap: () => setState(() => _sexo = 'male'),
                       ),
                       _Chip(
-                        label: 'Sin especificar',
+                        label: 'Sin definir',
                         selected: _sexo == 'unknown',
                         onTap: () => setState(() => _sexo = 'unknown'),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  _Selector(
-                    etiqueta: 'Madre (opcional)',
+                  const SizedBox(height: 8),
+                  _ParentField(
+                    etiqueta: 'Madre',
                     icono: Icons.female_rounded,
-                    valor: _madreId ?? '',
-                    opciones: _opciones(true),
-                    onChanged: (v) =>
-                        setState(() => _madreId = v.isEmpty ? null : v),
+                    valor: _madreId,
+                    animales: widget.animales,
+                    hembras: true,
+                    excluirId: widget.animal?.id,
+                    onChanged: (v) => setState(() => _madreId = v),
                   ),
                   const SizedBox(height: 8),
-                  _Selector(
-                    etiqueta: 'Padre / Semental (opcional)',
+                  _ParentField(
+                    etiqueta: 'Padre / Semental',
                     icono: Icons.male_rounded,
-                    valor: _padreId ?? '',
-                    opciones: _opciones(false),
-                    onChanged: (v) =>
-                        setState(() => _padreId = v.isEmpty ? null : v),
+                    valor: _padreId,
+                    animales: widget.animales,
+                    hembras: false,
+                    excluirId: widget.animal?.id,
+                    onChanged: (v) => setState(() => _padreId = v),
                   ),
                   const SizedBox(height: 10),
                   _etiqueta('NACIMIENTO'),
@@ -2014,14 +2410,12 @@ class _FamiliaDialog extends StatefulWidget {
   const _FamiliaDialog({
     required this.api,
     required this.animal,
-    required this.animales,
     required this.onRegistrarCria,
     required this.onEditar,
   });
 
   final ApiService api;
   final Animal animal;
-  final List<Animal> animales;
   final Future<void> Function(Animal? madre, Animal? padre) onRegistrarCria;
   final Future<void> Function(Animal animal) onEditar;
 
@@ -2029,7 +2423,6 @@ class _FamiliaDialog extends StatefulWidget {
     BuildContext context, {
     required ApiService api,
     required Animal animal,
-    required List<Animal> animales,
     required Future<void> Function(Animal? madre, Animal? padre)
     onRegistrarCria,
     required Future<void> Function(Animal animal) onEditar,
@@ -2040,7 +2433,6 @@ class _FamiliaDialog extends StatefulWidget {
       builder: (_) => _FamiliaDialog(
         api: api,
         animal: animal,
-        animales: animales,
         onRegistrarCria: onRegistrarCria,
         onEditar: onEditar,
       ),
@@ -2052,7 +2444,7 @@ class _FamiliaDialog extends StatefulWidget {
 }
 
 class _FamiliaDialogState extends State<_FamiliaDialog> {
-  List<Cria> _crias = <Cria>[];
+  Lineaje? _linaje;
   bool _cargando = true;
   String? _error;
 
@@ -2068,10 +2460,10 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
       _error = null;
     });
     try {
-      final (_, crias) = await widget.api.getCrias(widget.animal.id);
+      final linaje = await widget.api.getLinaje(widget.animal.id);
       if (!mounted) return;
       setState(() {
-        _crias = crias;
+        _linaje = linaje;
         _cargando = false;
       });
     } on ApiException catch (error) {
@@ -2083,18 +2475,35 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'No se pudieron cargar las crías.';
+        _error = 'No se pudo cargar la familia.';
         _cargando = false;
       });
     }
   }
 
-  Animal? _porId(String? id) {
-    if (id == null || id.isEmpty) return null;
-    for (final a in widget.animales) {
-      if (a.id == id) return a;
-    }
-    return null;
+  Animal _desdeResumen(AnimalResumen r) {
+    return Animal(
+      id: r.id,
+      tagId: r.tagId,
+      especie: r.especie,
+      raza: r.raza,
+      sexo: r.sexo,
+      estado: r.estado,
+    );
+  }
+
+  Animal _desdeCria(Cria c) {
+    return Animal(
+      id: c.id,
+      tagId: c.tagId,
+      especie: c.especie,
+      raza: c.raza,
+      sexo: c.sexo,
+      nacimiento: c.nacimiento,
+      pesoKg: c.pesoKg,
+      estado: c.estado,
+      precioVenta: c.precioVenta,
+    );
   }
 
   Future<void> _abrirFicha(Animal animal) async {
@@ -2102,7 +2511,6 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
       context,
       api: widget.api,
       animal: animal,
-      animales: widget.animales,
       onRegistrarCria: widget.onRegistrarCria,
       onEditar: widget.onEditar,
     );
@@ -2111,9 +2519,10 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final animal = widget.animal;
-    final madre = _porId(animal.madreId);
-    final padre = _porId(animal.padreId);
+    final animal = _linaje?.animal ?? widget.animal;
+    final madre = _linaje?.madre;
+    final padre = _linaje?.padre;
+    final crias = _linaje?.crias ?? const <Cria>[];
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -2127,6 +2536,7 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
         child: GlassContainer(
           padding: const EdgeInsets.all(18),
           borderRadius: 24,
+          blur: 0,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2174,116 +2584,131 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _titulo('PADRES'),
-                      _ParentRow(
-                        etiqueta: 'Madre',
-                        animal: madre,
-                        onTap: madre == null ? null : () => _abrirFicha(madre),
-                      ),
-                      const SizedBox(height: 6),
-                      _ParentRow(
-                        etiqueta: 'Padre',
-                        animal: padre,
-                        onTap: padre == null ? null : () => _abrirFicha(padre),
-                      ),
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xCC334B51),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: AppTheme.accentActual,
-                            width: 2,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            AnimalFoto(foto: animal.fotoBase64, tamano: 40),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    animal.nombreCorto,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.ivory,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${animal.especie}'
-                                    '${animal.raza.isEmpty ? '' : ' · ${animal.raza}'}'
-                                    ' · ${animal.sexo == 'female'
-                                        ? 'Hembra'
-                                        : animal.sexo == 'male'
-                                        ? 'Macho'
-                                        : 'Sin definir'}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.mint,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _titulo('CRÍAS REGISTRADAS'),
                       if (_cargando)
                         const SizedBox(
-                          height: 90,
-                          child: GlassLoading(message: 'Cargando crías...'),
+                          height: 120,
+                          child: GlassLoading(message: 'Cargando familia...'),
                         )
-                      else if (_crias.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            'Aún no tiene crías registradas.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppTheme.mint,
+                      else ...[
+                        _titulo('PADRES'),
+                        _ParentRow(
+                          etiqueta: 'Madre',
+                          animal: madre == null ? null : _desdeResumen(madre),
+                          onTap: madre == null
+                              ? null
+                              : () => _abrirFicha(_desdeResumen(madre)),
+                        ),
+                        const SizedBox(height: 6),
+                        _ParentRow(
+                          etiqueta: 'Padre',
+                          animal: padre == null ? null : _desdeResumen(padre),
+                          onTap: padre == null
+                              ? null
+                              : () => _abrirFicha(_desdeResumen(padre)),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC334B51),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppTheme.acentoLivestock,
+                              width: 2,
                             ),
                           ),
-                        )
-                      else
-                        for (final cria in _crias) ...[
-                          _CriaRow(
-                            cria: cria,
-                            onTap: () {
-                              final completo = _porId(cria.id);
-                              if (completo != null) _abrirFicha(completo);
-                            },
+                          child: Row(
+                            children: [
+                              AnimalFoto(foto: animal.fotoBase64, tamano: 40),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      animal.nombreCorto,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.ivory,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${animal.especie}'
+                                      '${animal.raza.isEmpty ? '' : ' · ${animal.raza}'}'
+                                      ' · ${animal.sexo == 'female'
+                                          ? 'Hembra'
+                                          : animal.sexo == 'male'
+                                          ? 'Macho'
+                                          : 'Sin definir'}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppTheme.mint,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              GlassChip(
+                                label: animal.sexo == 'female'
+                                    ? 'Hembra'
+                                    : animal.sexo == 'male'
+                                    ? 'Macho'
+                                    : 'Sin definir',
+                                color: AppTheme.acentoLivestock,
+                                textColor: AppTheme.ivory,
+                                fontSize: 9.5,
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 6),
-                        ],
-                      const SizedBox(height: 10),
-                      GlassButton(
-                        label: '+ Registrar cría',
-                        icon: Icons.child_care_rounded,
-                        primary: true,
-                        fontSize: 14.5,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        onPressed: () async {
-                          await widget.onRegistrarCria(
-                            animal.sexo == 'female' ? animal : null,
-                            animal.sexo == 'male' ? animal : null,
-                          );
-                          if (mounted) await _cargar();
-                        },
-                      ),
+                        ),
+                        const SizedBox(height: 12),
+                        _titulo('CRÍAS REGISTRADAS'),
+                        if (crias.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Aún no tiene crías registradas.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.mint,
+                              ),
+                            ),
+                          )
+                        else
+                          for (final cria in crias) ...[
+                            _CriaRow(
+                              cria: cria,
+                              onTap: () => _abrirFicha(_desdeCria(cria)),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                        const SizedBox(height: 10),
+                        GlassButton(
+                          label: '+ Registrar cría',
+                          icon: Icons.child_care_rounded,
+                          filled: true,
+                          tint: AppTheme.acentoLivestock,
+                          foreground: AppTheme.onAccentForMode('livestock'),
+                          fontSize: 14.5,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          onPressed: () async {
+                            await widget.onRegistrarCria(
+                              animal.sexo == 'female' ? animal : null,
+                              animal.sexo == 'male' ? animal : null,
+                            );
+                            if (mounted) await _cargar();
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -2341,7 +2766,7 @@ class _ParentRow extends StatelessWidget {
           Expanded(
             child: Text(
               animal == null
-                  ? '$etiqueta: sin registrar'
+                  ? '$etiqueta: No registrado'
                   : '$etiqueta: ${animal!.nombreCorto} · ${animal!.raza.isEmpty ? animal!.especie : animal!.raza}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -2372,10 +2797,7 @@ class _CriaRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasta = cria.estado == 'sold' ? null : null;
-    final edad = cria.nacimiento == null
-        ? ''
-        : edadTexto(cria.nacimiento!, hasta: hasta);
+    final edad = cria.nacimiento == null ? '' : edadTexto(cria.nacimiento!);
     return GlassContainer(
       onTap: onTap,
       padding: const EdgeInsets.all(10),
