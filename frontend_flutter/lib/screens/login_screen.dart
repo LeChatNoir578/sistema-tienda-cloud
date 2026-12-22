@@ -17,6 +17,7 @@ import '../widgets/landscape_background.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
 import 'food_screen.dart';
+import 'rancho_screen.dart';
 
 /// Pantalla 1: inicio de sesión minimalista con tarjeta Crystal Glass.
 class LoginScreen extends StatefulWidget {
@@ -182,13 +183,14 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       // El superadmin va a su panel, nunca al POS de una tienda.
-      Navigator.of(context).pushReplacement(
-        resultado.role == 'superadmin'
-            ? AdminScreen.route()
-            : (resultado.businessMode == 'food'
-                  ? FoodScreen.route()
-                  : DashboardScreen.route()),
-      );
+      final Route<void> destino = resultado.role == 'superadmin'
+          ? AdminScreen.route()
+          : switch (resultado.businessMode) {
+              'food' => FoodScreen.route(),
+              'livestock' => RanchoScreen.route(),
+              _ => DashboardScreen.route(),
+            };
+      Navigator.of(context).pushReplacement(destino);
     } on ApiException catch (error) {
       // El detalle real sólo se registra para depuración.
       debugPrint('Login falló: ${error.statusCode} · ${error.message}');

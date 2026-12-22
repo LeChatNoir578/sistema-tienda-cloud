@@ -37,6 +37,7 @@ import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
 import 'deudores_screen.dart';
 import 'food_screen.dart';
+import 'rancho_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
 import 'reportes_dashboard_screen.dart';
@@ -887,6 +888,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             }
             if (modo == 'food') {
               Navigator.of(context).pushReplacement(FoodScreen.route());
+            } else if (modo == 'livestock') {
+              Navigator.of(context).pushReplacement(RanchoScreen.route());
             }
           case 'idioma':
             await IdiomaRegionDialog.show(

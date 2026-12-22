@@ -1,0 +1,2244 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+
+import '../config/api_config.dart';
+import '../config/screen_theme.dart';
+import '../dialogs/backup_dialog.dart';
+import '../dialogs/onboarding_dialog.dart';
+import '../models/ganado.dart';
+import '../services/api_service.dart';
+import '../theme/app_theme.dart';
+import '../utils/cambiar_modo.dart';
+import '../utils/edad.dart';
+import '../utils/foto_picker.dart';
+import '../utils/formatters.dart';
+import '../utils/navigation.dart';
+import '../widgets/glass_button.dart';
+import '../widgets/glass_container.dart';
+import '../widgets/glass_feedback.dart';
+import '../widgets/landscape_background.dart';
+import 'dashboard_screen.dart';
+import 'deudores_screen.dart';
+import 'empleados_screen.dart';
+import 'food_screen.dart';
+import 'login_screen.dart';
+
+/// Modo Ganado / Rancho: animales con genealogía y almacén de pastura.
+class RanchoScreen extends StatefulWidget {
+  const RanchoScreen({super.key, this.api});
+
+  final ApiService? api;
+
+  static Route<void> route() => instantRoute<void>(const RanchoScreen());
+
+  @override
+  State<RanchoScreen> createState() => _RanchoScreenState();
+}
+
+class _RanchoScreenState extends State<RanchoScreen> {
+  late final ApiService _api;
+  final ScreenTheme _theme = ScreenTheme.dashboardFallback;
+
+  int _seccion = 0; // 0 Ganado · 1 Pastura
+  String? _especie;
+  bool _vendidos = false;
+
+  List<Animal> _animales = <Animal>[];
+  List<Insumo> _insumos = <Insumo>[];
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.api ?? ApiService();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _api.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    if (mounted) {
+      setState(() {
+        if (_animales.isEmpty && _insumos.isEmpty) _cargando = true;
+        _error = null;
+      });
+    }
+    try {
+      final animales = await _api.getAnimales(
+        estado: _vendidos ? 'sold' : 'active',
+        especie: _especie,
+      );
+      final insumos = await _api.getInsumos();
+      if (!mounted) return;
+      setState(() {
+        _animales = animales;
+        _insumos = insumos;
+        _cargando = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _cargando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo cargar el rancho. Revisa tu internet.';
+        _cargando = false;
+      });
+    }
+  }
+
+  void _snack(String mensaje) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  // ------------------------------ Ajustes ------------------------------
+  Future<void> _cerrarSesion() async {
+    await ApiConfig.clearSession();
+    if (!mounted) return;
+    Navigator.of(
+      context,
+    ).pushAndRemoveUntil(LoginScreen.route(), (route) => false);
+  }
+
+  // ------------------------------ Animales ------------------------------
+  Future<void> _abrirFormulario({
+    Animal? animal,
+    Animal? madre,
+    Animal? padre,
+  }) async {
+    final guardado = await _AnimalFormDialog.show(
+      context,
+      api: _api,
+      animal: animal,
+      animales: _animales,
+      madreSugerida: madre,
+      padreSugerido: padre,
+    );
+    if (!mounted || guardado == null) return;
+    setState(() {
+      final index = _animales.indexWhere((a) => a.id == guardado.id);
+      if (index >= 0) {
+        _animales[index] = guardado;
+      } else {
+        _animales.insert(0, guardado);
+      }
+    });
+  }
+
+  Future<void> _abrirFamilia(Animal animal) async {
+    await _FamiliaDialog.show(
+      context,
+      api: _api,
+      animal: animal,
+      animales: _animales,
+      onRegistrarCria: (madre, padre) =>
+          _abrirFormulario(madre: madre, padre: padre),
+      onEditar: (animal) => _abrirFormulario(animal: animal),
+    );
+    if (mounted) await _cargar();
+  }
+
+  Future<void> _vender(Animal animal) async {
+    final precio = await _VenderDialog.show(context, animal: animal);
+    if (!mounted || precio == null) return;
+    try {
+      await _api.venderAnimal(animal.id, precio: precio);
+      if (!mounted) return;
+      _snack('${animal.nombreCorto} vendido.');
+      await _cargar();
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
+  }
+
+  Future<void> _eliminarAnimal(Animal animal) async {
+    final confirmar = await _confirmar(
+      '¿Borrar este animal?',
+      'Se eliminará ${animal.nombreCorto} del rancho.',
+    );
+    if (!confirmar) return;
+    try {
+      final mensaje = await _api.eliminarAnimal(animal.id);
+      if (!mounted) return;
+      setState(() => _animales.removeWhere((a) => a.id == animal.id));
+      _snack(mensaje);
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
+  }
+
+  // ------------------------------ Insumos ------------------------------
+  Future<void> _abrirInsumo({Insumo? insumo}) async {
+    final guardado = await _InsumoFormDialog.show(
+      context,
+      api: _api,
+      insumo: insumo,
+    );
+    if (!mounted || guardado == null) return;
+    setState(() {
+      final index = _insumos.indexWhere((i) => i.id == guardado.id);
+      if (index >= 0) {
+        _insumos[index] = guardado;
+      } else {
+        _insumos.add(guardado);
+        _insumos.sort((a, b) => a.nombre.compareTo(b.nombre));
+      }
+    });
+  }
+
+  Future<void> _ajustarInsumo(Insumo insumo, double delta) async {
+    try {
+      final actualizado = await _api.actualizarInsumo(insumo.id, {
+        'delta': delta,
+      });
+      if (!mounted) return;
+      setState(() {
+        final index = _insumos.indexWhere((i) => i.id == insumo.id);
+        if (index >= 0) _insumos[index] = actualizado;
+      });
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
+  }
+
+  Future<void> _eliminarInsumo(Insumo insumo) async {
+    final confirmar = await _confirmar('¿Borrar este insumo?', insumo.nombre);
+    if (!confirmar) return;
+    try {
+      final mensaje = await _api.eliminarInsumo(insumo.id);
+      if (!mounted) return;
+      setState(() => _insumos.removeWhere((i) => i.id == insumo.id));
+      _snack(mensaje);
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
+  }
+
+  Future<bool> _confirmar(String titulo, String detalle) async {
+    final resultado = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.glassSurface,
+        title: Text(titulo),
+        content: Text(detalle),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(
+              'Sí, borrar',
+              style: TextStyle(color: AppTheme.terracottaLight),
+            ),
+          ),
+        ],
+      ),
+    );
+    return resultado ?? false;
+  }
+
+  // ------------------------------ Build ------------------------------
+  @override
+  Widget build(BuildContext context) {
+    return GlassThemeScope(
+      theme: _theme,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: LandscapeBackground(
+          safeArea: true,
+          assetPath: _theme.assetPath,
+          scrimOverlay: _theme.scrimOverlay,
+          fallbackGradient: _theme.fallbackGradient,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildTopBar(),
+                const SizedBox(height: 10),
+                _buildSelector(),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: _cargando
+                      ? const GlassLoading(message: 'Cargando el rancho...')
+                      : _error != null && _animales.isEmpty && _insumos.isEmpty
+                      ? GlassEmptyState(
+                          icon: Icons.cloud_off_rounded,
+                          title: 'No se pudo conectar',
+                          message: _error!,
+                          action: SizedBox(
+                            width: 180,
+                            child: GlassButton(
+                              label: 'Reintentar',
+                              icon: Icons.refresh_rounded,
+                              onPressed: _cargar,
+                            ),
+                          ),
+                        )
+                      : _seccion == 0
+                      ? _buildGanado()
+                      : _buildPastura(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
+    return GlassContainer(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      borderRadius: 20,
+      blur: 0,
+      child: Row(
+        children: [
+          const GlassIcon(
+            icon: Icons.pets_rounded,
+            size: 44,
+            iconSize: 22,
+            color: AppTheme.sand,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${ApiConfig.tienda ?? 'Mi Rancho'} · Ganado',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  ApiConfig.isOwner
+                      ? 'Dueño'
+                      : 'Cajero: ${ApiConfig.employeeName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppTheme.mint),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Ajustes',
+            color: const Color(0xF21C3D42),
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppTheme.glassBorder),
+            ),
+            onSelected: (valor) async {
+              switch (valor) {
+                case 'modo':
+                  final modo = await cambiarModoNegocio(context, _api);
+                  if (!mounted || modo == null) return;
+                  if (modo == 'food') {
+                    Navigator.of(context).pushReplacement(FoodScreen.route());
+                  } else if (modo == 'retail') {
+                    Navigator.of(
+                      context,
+                    ).pushReplacement(DashboardScreen.route());
+                  }
+                case 'fiado':
+                  await Navigator.of(context).push(DeudoresScreen.route());
+                case 'empleados':
+                  await Navigator.of(context).push(EmpleadosScreen.route());
+                case 'respaldo':
+                  await BackupDialog.show(context, api: _api, theme: _theme);
+                case 'guia':
+                  await OnboardingDialog.show(context);
+                case 'salir':
+                  await _cerrarSesion();
+              }
+            },
+            itemBuilder: (context) => [
+              _ajuste('modo', Icons.swap_horiz_rounded, 'Modo de negocio'),
+              _ajuste('fiado', Icons.menu_book_rounded, 'Fiado / Libreta'),
+              if (ApiConfig.isOwner)
+                _ajuste('empleados', Icons.badge_outlined, 'Empleados'),
+              if (ApiConfig.isOwner)
+                _ajuste('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
+              _ajuste('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
+              _ajuste('salir', Icons.logout_rounded, 'Cerrar sesión'),
+            ],
+            child: const GlassIcon(
+              icon: Icons.settings_outlined,
+              size: 44,
+              iconSize: 22,
+              color: AppTheme.sand,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _ajuste(String valor, IconData icono, String texto) {
+    return PopupMenuItem<String>(
+      value: valor,
+      height: 46,
+      child: Row(
+        children: [
+          Icon(icono, size: 19, color: AppTheme.sand),
+          const SizedBox(width: 10),
+          Expanded(child: Text(texto, style: const TextStyle(fontSize: 14.5))),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSelector() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppTheme.glassSurface.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.glassBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _Tab(
+              label: 'Ganado',
+              icon: Icons.pets_rounded,
+              selected: _seccion == 0,
+              onTap: () => setState(() => _seccion = 0),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _Tab(
+              label: 'Pastura y almacén',
+              icon: Icons.inventory_2_outlined,
+              selected: _seccion == 1,
+              onTap: () => setState(() => _seccion = 1),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------ Ganado ------------------------------
+  Widget _buildGanado() {
+    const especies = <(String?, String)>[
+      (null, 'Todos'),
+      ('Borrego', 'Borregos'),
+      ('Vaca', 'Vacas'),
+      ('Chivo', 'Chivos'),
+      ('Caballo', 'Caballos'),
+      ('Otro', 'Otros'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (final (valor, label) in especies)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: _Chip(
+                    label: label,
+                    selected: _especie == valor,
+                    onTap: () {
+                      setState(() => _especie = valor);
+                      _cargar();
+                    },
+                  ),
+                ),
+              _Chip(
+                label: _vendidos ? 'Vendidos / Finalizados' : 'Activos',
+                selected: _vendidos,
+                icon: _vendidos
+                    ? Icons.inventory_2_outlined
+                    : Icons.check_circle_outline_rounded,
+                onTap: () {
+                  setState(() => _vendidos = !_vendidos);
+                  _cargar();
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        GlassButton(
+          label: '+ Nuevo animal',
+          icon: Icons.add_rounded,
+          primary: true,
+          fontSize: 15.5,
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          onPressed: () => _abrirFormulario(),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: _animales.isEmpty
+              ? GlassEmptyState(
+                  icon: Icons.pets_outlined,
+                  title: 'Aún no hay animales',
+                  message:
+                      'Toca "+ Nuevo animal" para registrar el primero: foto, peso, edad y sus crías.',
+                  action: SizedBox(
+                    width: 210,
+                    child: GlassButton(
+                      label: 'Nuevo animal',
+                      icon: Icons.add_rounded,
+                      onPressed: () => _abrirFormulario(),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  key: PageStorageKey<String>(
+                    'rancho_${_especie ?? 'todos'}_$_vendidos',
+                  ),
+                  addAutomaticKeepAlives: false,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: _animales.length,
+                  itemBuilder: (context, index) {
+                    final animal = _animales[index];
+                    return Padding(
+                      key: ValueKey(animal.id),
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _AnimalCard(
+                        animal: animal,
+                        onEditar: () => _abrirFormulario(animal: animal),
+                        onVender: animal.vendido ? null : () => _vender(animal),
+                        onFamilia: () => _abrirFamilia(animal),
+                        onEliminar: () => _eliminarAnimal(animal),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ------------------------------ Pastura ------------------------------
+  Widget _buildPastura() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassButton(
+          label: '+ Nuevo insumo',
+          icon: Icons.add_rounded,
+          primary: true,
+          fontSize: 15.5,
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          onPressed: () => _abrirInsumo(),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: _insumos.isEmpty
+              ? GlassEmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Sin pastura ni alimento',
+                  message:
+                      'Registra pacas, bultos, medicamentos o herramientas para llevar el control.',
+                  action: SizedBox(
+                    width: 210,
+                    child: GlassButton(
+                      label: 'Nuevo insumo',
+                      icon: Icons.add_rounded,
+                      onPressed: () => _abrirInsumo(),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  key: const PageStorageKey<String>('rancho_insumos'),
+                  addAutomaticKeepAlives: false,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: _insumos.length,
+                  itemBuilder: (context, index) {
+                    final insumo = _insumos[index];
+                    return Padding(
+                      key: ValueKey(insumo.id),
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _InsumoCard(
+                        insumo: insumo,
+                        onSurtir: () => _ajustarInsumo(insumo, 1),
+                        onUsar: insumo.cantidad <= 0
+                            ? null
+                            : () => _ajustarInsumo(insumo, -1),
+                        onEditar: () => _abrirInsumo(insumo: insumo),
+                        onEliminar: () => _eliminarInsumo(insumo),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+// =========================================================================
+// Widgets
+// =========================================================================
+
+class _Tab extends StatelessWidget {
+  const _Tab({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.sand : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 17,
+                color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.sand : const Color(0xCC334B51),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? AppTheme.sand : AppTheme.glassBorder,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Foto cuadrada desde el data URL base64 (o ícono si no hay).
+class AnimalFoto extends StatelessWidget {
+  const AnimalFoto({super.key, required this.foto, this.tamano = 64});
+
+  final String? foto;
+  final double tamano;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget contenido;
+    final data = foto ?? '';
+    if (data.contains(',')) {
+      try {
+        contenido = Image.memory(
+          base64Decode(data.split(',').last),
+          width: tamano,
+          height: tamano,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _icono(),
+        );
+      } catch (_) {
+        contenido = _icono();
+      }
+    } else {
+      contenido = _icono();
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(width: tamano, height: tamano, child: contenido),
+    );
+  }
+
+  Widget _icono() => Container(
+    width: tamano,
+    height: tamano,
+    color: const Color(0xCC1F3B40),
+    child: const Icon(Icons.pets_rounded, color: AppTheme.sand, size: 30),
+  );
+}
+
+class _AnimalCard extends StatelessWidget {
+  const _AnimalCard({
+    required this.animal,
+    required this.onEditar,
+    required this.onVender,
+    required this.onFamilia,
+    required this.onEliminar,
+  });
+
+  final Animal animal;
+  final VoidCallback onEditar;
+  final VoidCallback? onVender;
+  final VoidCallback onFamilia;
+  final VoidCallback onEliminar;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasta = animal.vendido ? animal.vendidoEn : null;
+    final edad = animal.nacimiento == null
+        ? ''
+        : edadTexto(animal.nacimiento!, hasta: hasta);
+
+    return GlassContainer(
+      padding: const EdgeInsets.all(12),
+      borderRadius: 18,
+      blur: 0,
+      showShadow: false,
+      borderColor: AppTheme.glassBorder,
+      gradient: const LinearGradient(
+        colors: [Color(0xCC334B51), Color(0xB31F3B40)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AnimalFoto(foto: animal.fotoBase64),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${animal.especie}${animal.raza.isEmpty ? '' : ' · ${animal.raza}'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                    Text(
+                      animal.nombreCorto,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.mint,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        GlassChip(
+                          label: '${animal.pesoKg.toStringAsFixed(1)} kg',
+                          icon: Icons.scale_outlined,
+                          color: AppTheme.sand,
+                          textColor: AppTheme.sand,
+                          fontSize: 10.5,
+                        ),
+                        if (edad.isNotEmpty)
+                          GlassChip(
+                            label: edad,
+                            icon: Icons.cake_outlined,
+                            color: AppTheme.mint,
+                            textColor: AppTheme.mint,
+                            fontSize: 10.5,
+                          ),
+                        if (animal.crias > 0)
+                          GlassChip(
+                            label:
+                                '${animal.crias} ${animal.crias == 1 ? 'cría' : 'crías'}',
+                            icon: Icons.child_care_rounded,
+                            color: AppTheme.sand,
+                            textColor: AppTheme.sand,
+                            fontSize: 10.5,
+                          ),
+                        if (animal.vendido)
+                          const GlassChip(
+                            label: 'FINALIZADO',
+                            icon: Icons.check_circle_outline_rounded,
+                            color: AppTheme.terracottaLight,
+                            textColor: AppTheme.terracottaLight,
+                            fontSize: 10.5,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              GlassIconButton(
+                icon: Icons.delete_outline_rounded,
+                size: 34,
+                iconSize: 17,
+                color: AppTheme.roseMuted,
+                tooltip: 'Borrar animal',
+                onPressed: onEliminar,
+              ),
+            ],
+          ),
+          if (animal.vendido && animal.precioVenta != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Vendido en ${formatMoney(animal.precioVenta!)}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.sand,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: GlassButton(
+                  label: 'Editar',
+                  icon: Icons.edit_rounded,
+                  fontSize: 12.5,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  onPressed: onEditar,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: GlassButton(
+                  label: 'Familia',
+                  icon: Icons.account_tree_outlined,
+                  fontSize: 12.5,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  onPressed: onFamilia,
+                ),
+              ),
+              if (onVender != null) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: GlassButton(
+                    label: 'Vender',
+                    icon: Icons.sell_outlined,
+                    primary: true,
+                    fontSize: 12.5,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    onPressed: onVender,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InsumoCard extends StatelessWidget {
+  const _InsumoCard({
+    required this.insumo,
+    required this.onSurtir,
+    required this.onUsar,
+    required this.onEditar,
+    required this.onEliminar,
+  });
+
+  final Insumo insumo;
+  final VoidCallback onSurtir;
+  final VoidCallback? onUsar;
+  final VoidCallback onEditar;
+  final VoidCallback onEliminar;
+
+  @override
+  Widget build(BuildContext context) {
+    final bajo = insumo.bajo;
+    return GlassContainer(
+      padding: const EdgeInsets.all(12),
+      borderRadius: 14,
+      blur: 0,
+      showShadow: false,
+      borderColor: bajo
+          ? AppTheme.danger.withValues(alpha: 0.6)
+          : AppTheme.glassBorder,
+      gradient: LinearGradient(
+        colors: bajo
+            ? [AppTheme.danger.withValues(alpha: 0.14), const Color(0xB31F3B40)]
+            : const [Color(0xCC334B51), Color(0xB31F3B40)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(
+                bajo ? Icons.warning_amber_rounded : Icons.inventory_2_outlined,
+                size: 22,
+                color: bajo ? AppTheme.danger : AppTheme.sand,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  insumo.nombre,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ),
+              Text(
+                '${insumo.cantidad.toStringAsFixed(insumo.cantidad % 1 == 0 ? 0 : 1)} ${insumo.unidad}',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: bajo ? AppTheme.danger : AppTheme.sand,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${insumo.categoria} · mínimo ${insumo.minimo.toStringAsFixed(0)}'
+            '${bajo ? ' · ¡falta surtir!' : ''}',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: bajo ? AppTheme.danger : AppTheme.mint,
+              fontWeight: bajo ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: GlassButton(
+                  label: '- Usar',
+                  fontSize: 12,
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  onPressed: onUsar,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: GlassButton(
+                  label: '+ Surtir',
+                  fontSize: 12,
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  onPressed: onSurtir,
+                ),
+              ),
+              const SizedBox(width: 6),
+              GlassIconButton(
+                icon: Icons.edit_rounded,
+                size: 34,
+                iconSize: 16,
+                color: AppTheme.mint,
+                tooltip: 'Editar',
+                onPressed: onEditar,
+              ),
+              GlassIconButton(
+                icon: Icons.delete_outline_rounded,
+                size: 34,
+                iconSize: 16,
+                color: AppTheme.roseMuted,
+                tooltip: 'Borrar',
+                onPressed: onEliminar,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =========================================================================
+// Diálogos
+// =========================================================================
+
+class _Selector extends StatelessWidget {
+  const _Selector({
+    required this.etiqueta,
+    required this.valor,
+    required this.opciones,
+    required this.onChanged,
+    this.icono,
+  });
+
+  final String etiqueta;
+  final String valor;
+  final List<(String, String)> opciones;
+  final ValueChanged<String> onChanged;
+  final IconData? icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.velvetSurface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.glassBorder),
+      ),
+      child: Row(
+        children: [
+          if (icono != null) ...[
+            Icon(icono, size: 18, color: AppTheme.mint),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: valor,
+                isExpanded: true,
+                dropdownColor: AppTheme.glassSurface,
+                style: const TextStyle(
+                  color: AppTheme.ivory,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+                items: [
+                  for (final (v, l) in opciones)
+                    DropdownMenuItem<String>(
+                      value: v,
+                      child: Text(
+                        l,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => onChanged(v ?? ''),
+                hint: Text(
+                  etiqueta,
+                  style: const TextStyle(color: AppTheme.mint, fontSize: 14),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Alta/edición de un animal con sexo, padres y foto comprimida.
+class _AnimalFormDialog extends StatefulWidget {
+  const _AnimalFormDialog({
+    required this.api,
+    required this.animales,
+    this.animal,
+    this.madreSugerida,
+    this.padreSugerido,
+  });
+
+  final ApiService api;
+  final List<Animal> animales;
+  final Animal? animal;
+  final Animal? madreSugerida;
+  final Animal? padreSugerido;
+
+  static Future<Animal?> show(
+    BuildContext context, {
+    required ApiService api,
+    required List<Animal> animales,
+    Animal? animal,
+    Animal? madreSugerida,
+    Animal? padreSugerido,
+  }) {
+    return showDialog<Animal>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _AnimalFormDialog(
+        api: api,
+        animales: animales,
+        animal: animal,
+        madreSugerida: madreSugerida,
+        padreSugerido: padreSugerido,
+      ),
+    );
+  }
+
+  @override
+  State<_AnimalFormDialog> createState() => _AnimalFormDialogState();
+}
+
+class _AnimalFormDialogState extends State<_AnimalFormDialog> {
+  static const List<String> _especies = <String>[
+    'Borrego',
+    'Vaca',
+    'Chivo',
+    'Caballo',
+    'Otro',
+  ];
+
+  final _formKey = GlobalKey<FormState>();
+  final _tag = TextEditingController();
+  final _raza = TextEditingController();
+  final _peso = TextEditingController();
+  final _anios = TextEditingController();
+  final _meses = TextEditingController();
+  final _notas = TextEditingController();
+
+  late String _especie = 'Borrego';
+  String _sexo = 'unknown';
+  String? _madreId;
+  String? _padreId;
+  DateTime? _nacimiento;
+  bool _usarFecha = true;
+  String? _foto;
+
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final animal = widget.animal;
+    if (animal != null) {
+      _tag.text = animal.tagId ?? '';
+      _especie = _especies.contains(animal.especie) ? animal.especie : 'Otro';
+      _raza.text = animal.raza;
+      _peso.text = animal.pesoKg == 0 ? '' : animal.pesoKg.toStringAsFixed(1);
+      _notas.text = animal.notas ?? '';
+      _sexo = animal.sexo;
+      _madreId = animal.madreId;
+      _padreId = animal.padreId;
+      _nacimiento = animal.nacimiento;
+      _foto = animal.fotoBase64;
+      _usarFecha = true;
+    } else {
+      _madreId = widget.madreSugerida?.id;
+      _padreId = widget.padreSugerido?.id;
+      if (widget.madreSugerida != null) {
+        _especie = _especies.contains(widget.madreSugerida!.especie)
+            ? widget.madreSugerida!.especie
+            : 'Otro';
+        _raza.text = widget.madreSugerida!.raza;
+      } else if (widget.padreSugerido != null) {
+        _especie = _especies.contains(widget.padreSugerido!.especie)
+            ? widget.padreSugerido!.especie
+            : 'Otro';
+        _raza.text = widget.padreSugerido!.raza;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _tag.dispose();
+    _raza.dispose();
+    _peso.dispose();
+    _anios.dispose();
+    _meses.dispose();
+    _notas.dispose();
+    super.dispose();
+  }
+
+  List<(String, String)> _opciones(bool hembras) {
+    final propio = widget.animal?.id;
+    final lista = <(String, String)>[('', 'Sin especificar')];
+    for (final a in widget.animales) {
+      if (a.id == propio) continue;
+      if (hembras ? a.sexo != 'female' : a.sexo != 'male') continue;
+      lista.add((
+        a.id,
+        '${a.nombreCorto} · ${a.raza.isEmpty ? a.especie : a.raza}',
+      ));
+    }
+    return lista;
+  }
+
+  Future<void> _elegirFoto() async {
+    final foto = await elegirFotoComprimida();
+    if (foto != null && mounted) setState(() => _foto = foto);
+  }
+
+  Future<void> _elegirFecha() async {
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: _nacimiento ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+    );
+    if (elegida != null) setState(() => _nacimiento = elegida);
+  }
+
+  Future<void> _guardar() async {
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final datos = <String, dynamic>{
+        'tag_id': _tag.text.trim(),
+        'species': _especie,
+        'breed': _raza.text.trim(),
+        'weight_kg': double.tryParse(_peso.text.replaceAll(',', '.')) ?? 0,
+        'sex': _sexo,
+        'mother_id': _madreId,
+        'father_id': _padreId,
+        'notes': _notas.text.trim(),
+        'photo_base64': _foto,
+      };
+      if (_usarFecha) {
+        if (_nacimiento != null) {
+          datos['birth_date'] = _nacimiento!.toUtc().toIso8601String();
+        }
+      } else {
+        datos['edad_anios'] = int.tryParse(_anios.text.trim()) ?? 0;
+        datos['edad_meses'] = int.tryParse(_meses.text.trim()) ?? 0;
+      }
+
+      final Animal guardado;
+      if (widget.animal == null) {
+        guardado = await widget.api.crearAnimal(datos);
+      } else {
+        guardado = await widget.api.actualizarAnimal(widget.animal!.id, datos);
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(guardado);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo guardar el animal.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 560,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+        ),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(20),
+            borderRadius: 24,
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.animal == null
+                              ? 'Nuevo animal'
+                              : 'Editar animal',
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ivory,
+                          ),
+                        ),
+                      ),
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: 'Cerrar',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (_error != null) ...[
+                    GlassErrorBox(message: _error!),
+                    const SizedBox(height: 10),
+                  ],
+                  Row(
+                    children: [
+                      AnimalFoto(foto: _foto, tamano: 72),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: GlassButton(
+                          label: _foto == null
+                              ? 'Tomar / subir foto'
+                              : 'Cambiar foto',
+                          icon: Icons.photo_camera_outlined,
+                          fontSize: 13,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          onPressed: _elegirFoto,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  GlassTextField(
+                    controller: _tag,
+                    hint: 'Arete / nombre (ej. M-001)',
+                    icon: Icons.tag_rounded,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 10),
+                  _etiqueta('ESPECIE'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final especie in _especies)
+                        _Chip(
+                          label: especie,
+                          selected: _especie == especie,
+                          onTap: () => setState(() => _especie = especie),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  GlassTextField(
+                    controller: _raza,
+                    hint: 'Raza (ej. Pelibuey, Dorper)',
+                    icon: Icons.pets_outlined,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 10),
+                  GlassTextField(
+                    controller: _peso,
+                    hint: 'Peso en kg',
+                    icon: Icons.scale_outlined,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 10),
+                  _etiqueta('SEXO'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _Chip(
+                        label: 'Hembra',
+                        selected: _sexo == 'female',
+                        onTap: () => setState(() => _sexo = 'female'),
+                      ),
+                      _Chip(
+                        label: 'Macho',
+                        selected: _sexo == 'male',
+                        onTap: () => setState(() => _sexo = 'male'),
+                      ),
+                      _Chip(
+                        label: 'Sin especificar',
+                        selected: _sexo == 'unknown',
+                        onTap: () => setState(() => _sexo = 'unknown'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _Selector(
+                    etiqueta: 'Madre (opcional)',
+                    icono: Icons.female_rounded,
+                    valor: _madreId ?? '',
+                    opciones: _opciones(true),
+                    onChanged: (v) =>
+                        setState(() => _madreId = v.isEmpty ? null : v),
+                  ),
+                  const SizedBox(height: 8),
+                  _Selector(
+                    etiqueta: 'Padre / Semental (opcional)',
+                    icono: Icons.male_rounded,
+                    valor: _padreId ?? '',
+                    opciones: _opciones(false),
+                    onChanged: (v) =>
+                        setState(() => _padreId = v.isEmpty ? null : v),
+                  ),
+                  const SizedBox(height: 10),
+                  _etiqueta('NACIMIENTO'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _Chip(
+                        label: 'Fecha de nacimiento',
+                        selected: _usarFecha,
+                        onTap: () => setState(() => _usarFecha = true),
+                      ),
+                      _Chip(
+                        label: 'Edad aproximada',
+                        selected: !_usarFecha,
+                        onTap: () => setState(() => _usarFecha = false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_usarFecha)
+                    GlassButton(
+                      label: _nacimiento == null
+                          ? 'Elegir fecha de nacimiento'
+                          : formatDate(_nacimiento),
+                      icon: Icons.cake_outlined,
+                      onPressed: _elegirFecha,
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GlassTextField(
+                            controller: _anios,
+                            hint: 'Años',
+                            icon: Icons.event_rounded,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: GlassTextField(
+                            controller: _meses,
+                            hint: 'Meses',
+                            icon: Icons.event_note_rounded,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 10),
+                  GlassTextField(
+                    controller: _notas,
+                    hint: 'Notas: vacunas, cruzas, salud...',
+                    icon: Icons.notes_rounded,
+                    maxLines: 3,
+                    minLines: 2,
+                    keyboardType: TextInputType.multiline,
+                  ),
+                  const SizedBox(height: 16),
+                  GlassButton(
+                    label: 'Guardar animal',
+                    icon: Icons.save_outlined,
+                    primary: true,
+                    fontSize: 16,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    loading: _guardando,
+                    onPressed: _guardando ? null : _guardar,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _etiqueta(String texto) {
+    return Text(
+      texto,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.1,
+        color: AppTheme.mint.withValues(alpha: 0.85),
+      ),
+    );
+  }
+}
+
+/// Árbol familiar: padres y crías registradas.
+class _FamiliaDialog extends StatefulWidget {
+  const _FamiliaDialog({
+    required this.api,
+    required this.animal,
+    required this.animales,
+    required this.onRegistrarCria,
+    required this.onEditar,
+  });
+
+  final ApiService api;
+  final Animal animal;
+  final List<Animal> animales;
+  final Future<void> Function(Animal? madre, Animal? padre) onRegistrarCria;
+  final Future<void> Function(Animal animal) onEditar;
+
+  static Future<void> show(
+    BuildContext context, {
+    required ApiService api,
+    required Animal animal,
+    required List<Animal> animales,
+    required Future<void> Function(Animal? madre, Animal? padre)
+    onRegistrarCria,
+    required Future<void> Function(Animal animal) onEditar,
+  }) {
+    return showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _FamiliaDialog(
+        api: api,
+        animal: animal,
+        animales: animales,
+        onRegistrarCria: onRegistrarCria,
+        onEditar: onEditar,
+      ),
+    );
+  }
+
+  @override
+  State<_FamiliaDialog> createState() => _FamiliaDialogState();
+}
+
+class _FamiliaDialogState extends State<_FamiliaDialog> {
+  List<Cria> _crias = <Cria>[];
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final (_, crias) = await widget.api.getCrias(widget.animal.id);
+      if (!mounted) return;
+      setState(() {
+        _crias = crias;
+        _cargando = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _cargando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudieron cargar las crías.';
+        _cargando = false;
+      });
+    }
+  }
+
+  Animal? _porId(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final a in widget.animales) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  Future<void> _abrirFicha(Animal animal) async {
+    await _FamiliaDialog.show(
+      context,
+      api: widget.api,
+      animal: animal,
+      animales: widget.animales,
+      onRegistrarCria: widget.onRegistrarCria,
+      onEditar: widget.onEditar,
+    );
+    if (mounted) await _cargar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animal = widget.animal;
+    final madre = _porId(animal.madreId);
+    final padre = _porId(animal.padreId);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 540,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        child: GlassContainer(
+          padding: const EdgeInsets.all(18),
+          borderRadius: 24,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  AnimalFoto(foto: animal.fotoBase64, tamano: 48),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Familia de ${animal.nombreCorto}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ivory,
+                          ),
+                        ),
+                        Text(
+                          '${animal.especie}${animal.raza.isEmpty ? '' : ' · ${animal.raza}'}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.mint,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  GlassIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Cerrar',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_error != null) GlassErrorBox(message: _error!),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _titulo('PADRES'),
+                      _ParentRow(
+                        etiqueta: 'Madre',
+                        animal: madre,
+                        onTap: madre == null ? null : () => _abrirFicha(madre),
+                      ),
+                      const SizedBox(height: 6),
+                      _ParentRow(
+                        etiqueta: 'Padre',
+                        animal: padre,
+                        onTap: padre == null ? null : () => _abrirFicha(padre),
+                      ),
+                      const SizedBox(height: 12),
+                      _titulo('CRÍAS REGISTRADAS'),
+                      if (_cargando)
+                        const SizedBox(
+                          height: 90,
+                          child: GlassLoading(message: 'Cargando crías...'),
+                        )
+                      else if (_crias.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Aún no tiene crías registradas.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.mint,
+                            ),
+                          ),
+                        )
+                      else
+                        for (final cria in _crias) ...[
+                          _CriaRow(
+                            cria: cria,
+                            onTap: () {
+                              final completo = _porId(cria.id);
+                              if (completo != null) _abrirFicha(completo);
+                            },
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                      const SizedBox(height: 10),
+                      GlassButton(
+                        label: '+ Registrar cría',
+                        icon: Icons.child_care_rounded,
+                        primary: true,
+                        fontSize: 14.5,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        onPressed: () async {
+                          await widget.onRegistrarCria(
+                            animal.sexo == 'female' ? animal : null,
+                            animal.sexo == 'male' ? animal : null,
+                          );
+                          if (mounted) await _cargar();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _titulo(String texto) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        texto,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+          color: AppTheme.mint.withValues(alpha: 0.85),
+        ),
+      ),
+    );
+  }
+}
+
+class _ParentRow extends StatelessWidget {
+  const _ParentRow({
+    required this.etiqueta,
+    required this.animal,
+    required this.onTap,
+  });
+
+  final String etiqueta;
+  final Animal? animal;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassContainer(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      borderRadius: 12,
+      blur: 0,
+      showShadow: false,
+      child: Row(
+        children: [
+          Icon(
+            etiqueta == 'Madre' ? Icons.female_rounded : Icons.male_rounded,
+            size: 18,
+            color: AppTheme.sand,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              animal == null
+                  ? '$etiqueta: sin registrar'
+                  : '$etiqueta: ${animal!.nombreCorto} · ${animal!.raza.isEmpty ? animal!.especie : animal!.raza}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: animal == null ? AppTheme.mint : AppTheme.ivory,
+              ),
+            ),
+          ),
+          if (animal != null)
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppTheme.mint,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CriaRow extends StatelessWidget {
+  const _CriaRow({required this.cria, required this.onTap});
+
+  final Cria cria;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasta = cria.estado == 'sold' ? null : null;
+    final edad = cria.nacimiento == null
+        ? ''
+        : edadTexto(cria.nacimiento!, hasta: hasta);
+    return GlassContainer(
+      onTap: onTap,
+      padding: const EdgeInsets.all(10),
+      borderRadius: 12,
+      blur: 0,
+      showShadow: false,
+      child: Row(
+        children: [
+          const Icon(Icons.child_care_rounded, size: 18, color: AppTheme.sand),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${cria.tagId ?? cria.especie} · ${cria.pesoKg.toStringAsFixed(1)} kg',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+                Text(
+                  [
+                    if (edad.isNotEmpty) edad,
+                    cria.estado == 'sold' ? 'Vendido' : 'Activo',
+                    if (cria.precioVenta != null)
+                      formatMoney(cria.precioVenta!),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: AppTheme.mint),
+                ),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: AppTheme.mint,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Pide el precio de venta y finaliza el animal.
+class _VenderDialog extends StatefulWidget {
+  const _VenderDialog({required this.animal});
+
+  final Animal animal;
+
+  static Future<double?> show(BuildContext context, {required Animal animal}) {
+    return showDialog<double>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _VenderDialog(animal: animal),
+    );
+  }
+
+  @override
+  State<_VenderDialog> createState() => _VenderDialogState();
+}
+
+class _VenderDialogState extends State<_VenderDialog> {
+  final _precio = TextEditingController();
+
+  @override
+  void dispose() {
+    _precio.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.glassSurface,
+      title: Text('Vender / finalizar ${widget.animal.nombreCorto}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Se marcará como FINALIZADO y su edad se congela. El precio se suma a los ingresos del día.',
+            style: TextStyle(fontSize: 12.5),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _precio,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+            ],
+            decoration: const InputDecoration(
+              hintText: 'Precio de venta (opcional)',
+              prefixIcon: Icon(Icons.payments_outlined),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(
+            context,
+          ).pop(double.tryParse(_precio.text.replaceAll(',', '.')) ?? 0),
+          child: const Text('Sí, vender'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Alta/edición de un insumo de pastura o almacén.
+class _InsumoFormDialog extends StatefulWidget {
+  const _InsumoFormDialog({required this.api, this.insumo});
+
+  final ApiService api;
+  final Insumo? insumo;
+
+  static Future<Insumo?> show(
+    BuildContext context, {
+    required ApiService api,
+    Insumo? insumo,
+  }) {
+    return showDialog<Insumo>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _InsumoFormDialog(api: api, insumo: insumo),
+    );
+  }
+
+  @override
+  State<_InsumoFormDialog> createState() => _InsumoFormDialogState();
+}
+
+class _InsumoFormDialogState extends State<_InsumoFormDialog> {
+  static const List<String> _categorias = <String>[
+    'Pastura',
+    'Alimento',
+    'Medicamento',
+    'Herramienta',
+  ];
+  static const List<String> _unidades = <String>[
+    'paca',
+    'bulto',
+    'kg',
+    'l',
+    'pza',
+  ];
+
+  final _nombre = TextEditingController();
+  final _cantidad = TextEditingController();
+  final _minimo = TextEditingController();
+
+  String _categoria = 'Pastura';
+  String _unidad = 'paca';
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final insumo = widget.insumo;
+    if (insumo != null) {
+      _nombre.text = insumo.nombre;
+      _cantidad.text = insumo.cantidad.toString();
+      _minimo.text = insumo.minimo.toString();
+      _categoria = _categorias.contains(insumo.categoria)
+          ? insumo.categoria
+          : 'Pastura';
+      _unidad = _unidades.contains(insumo.unidad) ? insumo.unidad : 'paca';
+    }
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _cantidad.dispose();
+    _minimo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    if (_nombre.text.trim().isEmpty) {
+      setState(() => _error = 'Escribe el nombre.');
+      return;
+    }
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final cantidad =
+          double.tryParse(_cantidad.text.replaceAll(',', '.')) ?? 0;
+      final minimo = double.tryParse(_minimo.text.replaceAll(',', '.')) ?? 0;
+      final Insumo guardado;
+      if (widget.insumo == null) {
+        guardado = await widget.api.crearInsumo({
+          'name': _nombre.text.trim(),
+          'category': _categoria,
+          'quantity': cantidad,
+          'unit': _unidad,
+          'min_stock': minimo,
+        });
+      } else {
+        guardado = await widget.api.actualizarInsumo(widget.insumo!.id, {
+          'name': _nombre.text.trim(),
+          'category': _categoria,
+          'quantity': cantidad,
+          'unit': _unidad,
+          'min_stock': minimo,
+        });
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(guardado);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo guardar el insumo.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 500),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(20),
+            borderRadius: 24,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.insumo == null
+                            ? 'Nuevo insumo'
+                            : 'Editar insumo',
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.ivory,
+                        ),
+                      ),
+                    ),
+                    GlassIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Cerrar',
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (_error != null) ...[
+                  GlassErrorBox(message: _error!),
+                  const SizedBox(height: 10),
+                ],
+                GlassTextField(
+                  controller: _nombre,
+                  hint: 'Nombre (ej. Paca de alfalfa) *',
+                  icon: Icons.inventory_2_outlined,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 10),
+                _etiqueta('CATEGORÍA'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final categoria in _categorias)
+                      _Chip(
+                        label: categoria,
+                        selected: _categoria == categoria,
+                        onTap: () => setState(() => _categoria = categoria),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GlassTextField(
+                        controller: _cantidad,
+                        hint: 'Cantidad',
+                        icon: Icons.numbers_rounded,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GlassTextField(
+                        controller: _minimo,
+                        hint: 'Mínimo (alerta)',
+                        icon: Icons.warning_amber_rounded,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _etiqueta('UNIDAD'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final unidad in _unidades)
+                      _Chip(
+                        label: unidad,
+                        selected: _unidad == unidad,
+                        onTap: () => setState(() => _unidad = unidad),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                GlassButton(
+                  label: 'Guardar insumo',
+                  icon: Icons.save_outlined,
+                  primary: true,
+                  fontSize: 16,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  loading: _guardando,
+                  onPressed: _guardando ? null : _guardar,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _etiqueta(String texto) {
+    return Text(
+      texto,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.1,
+        color: AppTheme.mint.withValues(alpha: 0.85),
+      ),
+    );
+  }
+}

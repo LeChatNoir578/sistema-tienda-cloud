@@ -148,6 +148,7 @@ class AppStrings {
       'sin_internet_guardado': 'Sin internet · Guardado en este cel ({n})',
       'subir_ahora': 'Subir ahora',
       'todo_guardado_nube': 'Todo quedó guardado en la nube',
+      'modo_ganado': 'Ganado / Rancho',
     },
     'en': <String, String>{
       'app_nombre': 'Store System',
@@ -270,6 +271,7 @@ class AppStrings {
       'sin_internet_guardado': 'No internet · Saved on this phone ({n})',
       'subir_ahora': 'Upload now',
       'todo_guardado_nube': 'Everything is saved in the cloud',
+      'modo_ganado': 'Livestock / Ranch',
     },
     'ur': <String, String>{
       'app_nombre': 'سسٹم دکان',
@@ -392,6 +394,7 @@ class AppStrings {
       'sin_internet_guardado': 'انٹرنیٹ نہیں · اس فون میں محفوظ ({n})',
       'subir_ahora': 'ابھی اپ لوڈ کریں',
       'todo_guardado_nube': 'سب کچھ کلاؤڈ میں محفوظ ہو گیا',
+      'modo_ganado': 'مویشی / فارم',
     },
   };
 

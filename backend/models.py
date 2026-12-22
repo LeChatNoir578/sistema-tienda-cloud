@@ -67,7 +67,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=60)
     password: str = Field(min_length=6, max_length=200)
     nombre_tienda: str = Field(min_length=2, max_length=120)
-    business_mode: Literal["retail", "food"] = "retail"
+    business_mode: Literal["retail", "food", "livestock"] = "retail"
 
     @field_validator("username")
     @classmethod
@@ -916,7 +916,7 @@ class CheckoutPedidoOut(BaseModel):
 class StoreConfigUpdate(BaseModel):
     """Cambio de modo de negocio desde Ajustes (solo dueño)."""
 
-    business_mode: Literal["retail", "food"]
+    business_mode: Literal["retail", "food", "livestock"]
 
 
 class StoreSettingsUpdate(BaseModel):
@@ -1046,3 +1046,107 @@ class AssistantAction(BaseModel):
 class AssistantResponse(BaseModel):
     reply: str
     actions: list[AssistantAction] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Modo Ganado / Rancho
+# ---------------------------------------------------------------------------
+class AnimalCreate(BaseModel):
+    tag_id: Optional[str] = Field(default=None, max_length=60)
+    species: str = Field(default="Borrego", max_length=60)
+    breed: str = Field(default="", max_length=80)
+    weight_kg: float = Field(default=0, ge=0, le=100_000)
+    birth_date: Optional[datetime] = None
+    edad_anios: Optional[int] = Field(default=None, ge=0, le=60)
+    edad_meses: Optional[int] = Field(default=None, ge=0, le=11)
+    photo_base64: Optional[str] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    sex: Literal["female", "male", "unknown"] = "unknown"
+    mother_id: Optional[str] = None
+    father_id: Optional[str] = None
+
+
+class AnimalUpdate(BaseModel):
+    tag_id: Optional[str] = Field(default=None, max_length=60)
+    species: Optional[str] = Field(default=None, max_length=60)
+    breed: Optional[str] = Field(default=None, max_length=80)
+    weight_kg: Optional[float] = Field(default=None, ge=0, le=100_000)
+    birth_date: Optional[datetime] = None
+    photo_base64: Optional[str] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    sex: Optional[Literal["female", "male", "unknown"]] = None
+    mother_id: Optional[str] = None
+    father_id: Optional[str] = None
+
+
+class AnimalSell(BaseModel):
+    sale_price: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+
+
+class AnimalOut(BaseModel):
+    id: str
+    tag_id: Optional[str] = None
+    species: str = "Borrego"
+    breed: str = ""
+    weight_kg: float = 0
+    birth_date: Optional[datetime] = None
+    photo_base64: Optional[str] = None
+    notes: Optional[str] = None
+    status: str = "active"
+    sale_price: Optional[float] = None
+    sold_at: Optional[datetime] = None
+    sex: str = "unknown"
+    mother_id: Optional[str] = None
+    father_id: Optional[str] = None
+    offspring_count: int = 0
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class CriaOut(BaseModel):
+    id: str
+    tag_id: Optional[str] = None
+    species: str = ""
+    breed: str = ""
+    sex: str = "unknown"
+    birth_date: Optional[datetime] = None
+    weight_kg: float = 0
+    status: str = "active"
+    sale_price: Optional[float] = None
+
+
+class CriasOut(BaseModel):
+    total: int = 0
+    crias: list[CriaOut] = Field(default_factory=list)
+
+
+class InsumoCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: Literal["Pastura", "Alimento", "Medicamento", "Herramienta"] = (
+        "Pastura"
+    )
+    quantity: float = Field(default=0, ge=0, le=10_000_000)
+    unit: Literal["paca", "bulto", "kg", "l", "pza"] = "paca"
+    min_stock: float = Field(default=0, ge=0, le=10_000_000)
+
+
+class InsumoUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=120)
+    category: Optional[
+        Literal["Pastura", "Alimento", "Medicamento", "Herramienta"]
+    ] = None
+    quantity: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+    unit: Optional[Literal["paca", "bulto", "kg", "l", "pza"]] = None
+    min_stock: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+    # Ajuste rápido atómico (+ surtir / - usar).
+    delta: Optional[float] = Field(default=None, ge=-10_000_000, le=10_000_000)
+
+
+class InsumoOut(BaseModel):
+    id: str
+    name: str
+    category: str = "Pastura"
+    quantity: float = 0
+    unit: str = "paca"
+    min_stock: float = 0
+    updated_at: Optional[datetime] = None

@@ -11,6 +11,7 @@ import '../models/admin.dart';
 import '../models/asistente.dart';
 import '../models/comida.dart';
 import '../models/deudor.dart';
+import '../models/ganado.dart';
 import '../models/empleado.dart';
 import '../models/extra.dart';
 import '../models/producto.dart';
@@ -998,6 +999,117 @@ class ApiService {
       throw ApiException(500, 'El corte tiene un formato inválido.');
     }
     return CorteComida.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  // ---------------------------------------------------------------------
+  // Modo Ganado / Rancho
+  // ---------------------------------------------------------------------
+  Future<List<Animal>> getAnimales({String? estado, String? especie}) async {
+    final data = await _request(
+      'GET',
+      '/livestock',
+      query: {'status': ?estado, 'species': ?especie},
+    );
+    if (data is! List) {
+      throw ApiException(500, 'La lista de animales es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Animal.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Animal> crearAnimal(Map<String, dynamic> datos) async {
+    final data = await _request('POST', '/livestock', body: datos);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al guardar el animal.');
+    }
+    return Animal.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Animal> actualizarAnimal(
+    String id,
+    Map<String, dynamic> cambios,
+  ) async {
+    final data = await _request('PATCH', '/livestock/$id', body: cambios);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar el animal.');
+    }
+    return Animal.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Animal> venderAnimal(String id, {double? precio}) async {
+    final data = await _request(
+      'POST',
+      '/livestock/$id/sell',
+      body: {'sale_price': ?precio},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al vender el animal.');
+    }
+    return Animal.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarAnimal(String id) async {
+    final data = await _request('DELETE', '/livestock/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Animal eliminado.';
+  }
+
+  /// Crías (hijos) registradas de un animal.
+  Future<(int, List<Cria>)> getCrias(String id) async {
+    final data = await _request('GET', '/livestock/$id/offspring');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida de las crías.');
+    }
+    final total = (data['total'] as num?)?.toInt() ?? 0;
+    final crias =
+        ((data['crias'] ?? data['offspring']) as List?)
+            ?.whereType<Map>()
+            .map((item) => Cria.fromJson(Map<String, dynamic>.from(item)))
+            .toList() ??
+        <Cria>[];
+    return (total, crias);
+  }
+
+  Future<List<Insumo>> getInsumos() async {
+    final data = await _request('GET', '/ranch-supplies');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de insumos es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Insumo.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Insumo> crearInsumo(Map<String, dynamic> datos) async {
+    final data = await _request('POST', '/ranch-supplies', body: datos);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al guardar el insumo.');
+    }
+    return Insumo.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Insumo> actualizarInsumo(
+    String id,
+    Map<String, dynamic> cambios,
+  ) async {
+    final data = await _request('PATCH', '/ranch-supplies/$id', body: cambios);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar el insumo.');
+    }
+    return Insumo.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarInsumo(String id) async {
+    final data = await _request('DELETE', '/ranch-supplies/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Insumo eliminado.';
   }
 
   // ---------------------------------------------------------------------

@@ -332,11 +332,7 @@ List<CoincidenciaVoz> coincidenciasProducto(
 
     if (puntaje >= 0.35) {
       salida.add(
-        CoincidenciaVoz(
-          producto: producto,
-          puntaje: puntaje,
-          razon: razon,
-        ),
+        CoincidenciaVoz(producto: producto, puntaje: puntaje, razon: razon),
       );
     }
   }

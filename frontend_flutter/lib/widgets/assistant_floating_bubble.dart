@@ -59,10 +59,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
       final guardado = prefs.getString(_prefsKey);
       if (guardado != null && guardado.contains(',')) {
         final partes = guardado.split(',');
-        final pos = Offset(
-          double.parse(partes[0]),
-          double.parse(partes[1]),
-        );
+        final pos = Offset(double.parse(partes[0]), double.parse(partes[1]));
         if (mounted) setState(() => _pos = pos);
       }
     } catch (_) {
@@ -112,10 +109,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
         _arrastre ??
         Offset(
           _pos.dx <= 0.5 ? 12 : size.width - _tamano - 12,
-          (_pos.dy * size.height).clamp(
-            80.0,
-            size.height - _tamano - 120,
-          ),
+          (_pos.dy * size.height).clamp(80.0, size.height - _tamano - 120),
         );
 
     return Stack(
@@ -281,9 +275,7 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
       if (!requiereConfirmacion) {
         Navigator.of(context).pop();
       }
-      messenger.showSnackBar(
-        SnackBar(content: Text(respuesta.reply)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(respuesta.reply)));
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {

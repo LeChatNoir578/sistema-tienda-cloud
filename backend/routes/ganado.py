@@ -1,0 +1,569 @@
+"""Modo Ganado / Rancho: animales, genealogía e insumos."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pymongo import ReturnDocument
+
+from ..auditoria import registrar_auditoria
+from ..database import get_db
+from ..dependencies import (
+    get_current_tienda,
+    get_current_user,
+    nombre_empleado,
+    object_id_or_400,
+)
+from ..models import (
+    AnimalCreate,
+    FacturaItem,
+    AnimalOut,
+    AnimalSell,
+    AnimalUpdate,
+    CriaOut,
+    CriasOut,
+    InsumoCreate,
+    InsumoOut,
+    InsumoUpdate,
+    MensajeOut,
+)
+from ..serializers import doc_to_api
+from ..ventas_service import registrar_cobro
+
+logger = logging.getLogger("sistema_tienda.ganado")
+
+
+def _ahora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _r(valor: Any) -> float:
+    return round(float(valor or 0), 2)
+
+
+# ---------------------------------------------------------------------------
+# Animales
+# ---------------------------------------------------------------------------
+_animales = APIRouter(dependencies=[Depends(get_current_user)])
+
+
+def _animal_out(doc: dict[str, Any], crias: int = 0) -> AnimalOut:
+    data = doc_to_api(doc) or {}
+    return AnimalOut(
+        id=data.get("id", ""),
+        tag_id=data.get("tag_id"),
+        species=data.get("species", "Borrego"),
+        breed=data.get("breed", ""),
+        weight_kg=_r(data.get("weight_kg", 0)),
+        birth_date=data.get("birth_date"),
+        photo_base64=data.get("photo_base64"),
+        notes=data.get("notes"),
+        status=data.get("status", "active"),
+        sale_price=(
+            _r(data["sale_price"]) if data.get("sale_price") is not None else None
+        ),
+        sold_at=data.get("sold_at"),
+        sex=data.get("sex", "unknown"),
+        mother_id=data.get("mother_id"),
+        father_id=data.get("father_id"),
+        offspring_count=crias,
+        created_at=data.get("created_at"),
+        updated_at=data.get("updated_at"),
+    )
+
+
+async def _conteo_crias(tienda_id: str) -> dict[str, int]:
+    """Una sola agregación: crías por madre/padre."""
+    pipeline = [
+        {
+            "$match": {
+                "tienda_id": tienda_id,
+                "$or": [
+                    {"mother_id": {"$nin": [None, ""]}},
+                    {"father_id": {"$nin": [None, ""]}},
+                ],
+            }
+        },
+        {
+            "$project": {
+                "ids": {
+                    "$setUnion": [
+                        [{"$ifNull": ["$mother_id", ""]}],
+                        [{"$ifNull": ["$father_id", ""]}],
+                    ]
+                }
+            }
+        },
+        {"$unwind": "$ids"},
+        {"$match": {"ids": {"$ne": ""}}},
+        {"$group": {"_id": "$ids", "total": {"$sum": 1}}},
+    ]
+    resultado = await get_db().livestock.aggregate(pipeline).to_list(None)
+    return {str(fila["_id"]): int(fila.get("total", 0)) for fila in resultado}
+
+
+def _nacimiento(payload: AnimalCreate) -> Optional[datetime]:
+    """Fecha real o aproximada a partir de años y meses de edad."""
+    if payload.birth_date is not None:
+        return payload.birth_date
+    if payload.edad_anios is None and payload.edad_meses is None:
+        return None
+    dias = (payload.edad_anios or 0) * 365 + (payload.edad_meses or 0) * 30
+    return _ahora() - timedelta(days=max(dias, 0))
+
+
+async def _validar_padre(
+    campo: str, valor: Optional[str], tienda_id: str, propio: Optional[str] = None
+) -> Optional[str]:
+    """Verifica que la madre/padre exista en el rancho y no sea el mismo."""
+    if valor is None or valor.strip() == "":
+        return None
+    if propio is not None and valor == propio:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Un animal no puede ser su propio padre o madre.",
+        )
+    if not ObjectId.is_valid(valor):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{campo} inválido.",
+        )
+    existe = await get_db().livestock.find_one(
+        {"_id": ObjectId(valor), "tienda_id": tienda_id}, {"_id": 1}
+    )
+    if existe is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{campo} no encontrado en este rancho.",
+        )
+    return valor
+
+
+@_animales.get("", response_model=list[AnimalOut])
+async def listar_ganado(
+    status_filtro: Optional[str] = Query(default=None, alias="status"),
+    species: Optional[str] = Query(default=None),
+    tienda_id: str = Depends(get_current_tienda),
+) -> list[AnimalOut]:
+    """Animales del rancho con su número de crías registradas."""
+    filtro: dict[str, Any] = {"tienda_id": tienda_id}
+    if status_filtro:
+        filtro["status"] = status_filtro
+    if species:
+        filtro["species"] = species
+    documentos = await (
+        get_db().livestock.find(filtro).sort("created_at", -1).to_list(None)
+    )
+    crias = await _conteo_crias(tienda_id)
+    return [
+        _animal_out(doc, crias.get(str(doc["_id"]), 0)) for doc in documentos
+    ]
+
+
+@_animales.get("/{animal_id}", response_model=AnimalOut)
+async def obtener_animal(
+    animal_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> AnimalOut:
+    oid: ObjectId = object_id_or_400(animal_id)
+    documento = await get_db().livestock.find_one(
+        {"_id": oid, "tienda_id": tienda_id}
+    )
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
+        )
+    crias = await _conteo_crias(tienda_id)
+    return _animal_out(documento, crias.get(animal_id, 0))
+
+
+@_animales.get("/{animal_id}/offspring", response_model=CriasOut)
+async def crias_de_animal(
+    animal_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> CriasOut:
+    """Crías donde es madre o padre (activas y vendidas, por historial)."""
+    oid: ObjectId = object_id_or_400(animal_id)
+    existe = await get_db().livestock.find_one(
+        {"_id": oid, "tienda_id": tienda_id}, {"_id": 1}
+    )
+    if existe is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
+        )
+    documentos = await (
+        get_db()
+        .livestock.find(
+            {
+                "tienda_id": tienda_id,
+                "$or": [{"mother_id": animal_id}, {"father_id": animal_id}],
+            }
+        )
+        .sort("birth_date", -1)
+        .to_list(None)
+    )
+    return CriasOut(
+        total=len(documentos),
+        crias=[
+            CriaOut(
+                id=str(doc["_id"]),
+                tag_id=doc.get("tag_id"),
+                species=doc.get("species", ""),
+                breed=doc.get("breed", ""),
+                sex=doc.get("sex", "unknown"),
+                birth_date=doc.get("birth_date"),
+                weight_kg=_r(doc.get("weight_kg", 0)),
+                status=doc.get("status", "active"),
+                sale_price=(
+                    _r(doc["sale_price"])
+                    if doc.get("sale_price") is not None
+                    else None
+                ),
+            )
+            for doc in documentos
+        ],
+    )
+
+
+@_animales.post(
+    "", response_model=AnimalOut, status_code=status.HTTP_201_CREATED
+)
+async def crear_animal(
+    payload: AnimalCreate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> AnimalOut:
+    madre = await _validar_padre("Madre", payload.mother_id, tienda_id)
+    padre = await _validar_padre("Padre", payload.father_id, tienda_id)
+    ahora = _ahora()
+    documento = {
+        "tienda_id": tienda_id,
+        "tag_id": (payload.tag_id or "").strip() or None,
+        "species": payload.species.strip() or "Borrego",
+        "breed": payload.breed.strip(),
+        "weight_kg": _r(payload.weight_kg),
+        "birth_date": _nacimiento(payload),
+        "photo_base64": payload.photo_base64,
+        "notes": payload.notes,
+        "status": "active",
+        "sale_price": None,
+        "sold_at": None,
+        "sex": payload.sex,
+        "mother_id": madre,
+        "father_id": padre,
+        "created_at": ahora,
+        "updated_at": ahora,
+    }
+    resultado = await get_db().livestock.insert_one(documento)
+    documento["_id"] = resultado.inserted_id
+    return _animal_out(documento, 0)
+
+
+@_animales.patch("/{animal_id}", response_model=AnimalOut)
+async def actualizar_animal(
+    animal_id: str,
+    payload: AnimalUpdate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> AnimalOut:
+    oid: ObjectId = object_id_or_400(animal_id)
+    db = get_db()
+    actual = await db.livestock.find_one({"_id": oid, "tienda_id": tienda_id})
+    if actual is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
+        )
+
+    cambios: dict[str, Any] = {}
+    campos = payload.model_fields_set
+    for campo in (
+        "tag_id",
+        "species",
+        "breed",
+        "weight_kg",
+        "birth_date",
+        "photo_base64",
+        "notes",
+        "sex",
+    ):
+        if campo in campos:
+            cambios[campo] = getattr(payload, campo)
+    if "mother_id" in campos:
+        cambios["mother_id"] = await _validar_padre(
+            "Madre", payload.mother_id, tienda_id, propio=animal_id
+        )
+    if "father_id" in campos:
+        cambios["father_id"] = await _validar_padre(
+            "Padre", payload.father_id, tienda_id, propio=animal_id
+        )
+
+    if not cambios:
+        crias = await _conteo_crias(tienda_id)
+        return _animal_out(actual, crias.get(animal_id, 0))
+
+    cambios["updated_at"] = _ahora()
+    actualizado = await db.livestock.find_one_and_update(
+        {"_id": oid, "tienda_id": tienda_id},
+        {"$set": cambios},
+        return_document=ReturnDocument.AFTER,
+    )
+    crias = await _conteo_crias(tienda_id)
+    return _animal_out(actualizado or actual, crias.get(animal_id, 0))
+
+
+@_animales.post("/{animal_id}/sell", response_model=AnimalOut)
+async def vender_animal(
+    animal_id: str,
+    payload: AnimalSell,
+    usuario: dict = Depends(get_current_user),
+    tienda_id: str = Depends(get_current_tienda),
+) -> AnimalOut:
+    """Finaliza el animal, guarda el precio y registra el ingreso del rancho."""
+    oid: ObjectId = object_id_or_400(animal_id)
+    db = get_db()
+    actual = await db.livestock.find_one({"_id": oid, "tienda_id": tienda_id})
+    if actual is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
+        )
+    if actual.get("status") == "sold":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este animal ya fue vendido.",
+        )
+
+    ahora = _ahora()
+    precio = (
+        _r(payload.sale_price) if payload.sale_price is not None else None
+    )
+    actualizado = await db.livestock.find_one_and_update(
+        {"_id": oid, "tienda_id": tienda_id, "status": {"$ne": "sold"}},
+        {
+            "$set": {
+                "status": "sold",
+                "sale_price": precio,
+                "sold_at": ahora,
+                "updated_at": ahora,
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if actualizado is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este animal ya fue vendido.",
+        )
+
+    if precio and precio > 0:
+        try:
+            await registrar_cobro(
+                [
+                    # Renglón libre: no toca inventario de productos.
+                    FacturaItem(
+                        producto_id=None,
+                        nombre=(
+                            f"Venta ganado · {actual.get('species', '')} "
+                            f"{actual.get('tag_id') or ''}".strip()
+                        ),
+                        cantidad=1,
+                        precio_unitario=precio,
+                        is_free_item=True,
+                    )
+                ],
+                usuario_id=str(usuario["_id"]),
+                tienda_id=tienda_id,
+                entry_method="manual",
+                created_by=nombre_empleado(usuario),
+                created_by_role=str(usuario.get("role") or "owner"),
+            )
+        except Exception:  # noqa: BLE001 - la venta del animal ya quedó
+            logger.exception("No se pudo registrar el ingreso de la venta")
+
+    crias = await _conteo_crias(tienda_id)
+    return _animal_out(actualizado, crias.get(animal_id, 0))
+
+
+@_animales.delete("/{animal_id}", response_model=MensajeOut)
+async def eliminar_animal(
+    animal_id: str,
+    usuario: dict = Depends(get_current_user),
+    tienda_id: str = Depends(get_current_tienda),
+) -> MensajeOut:
+    oid: ObjectId = object_id_or_400(animal_id)
+    eliminado = await get_db().livestock.find_one_and_delete(
+        {"_id": oid, "tienda_id": tienda_id}
+    )
+    if eliminado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
+        )
+    await registrar_auditoria(
+        "delete_livestock",
+        actor=usuario,
+        store_id=tienda_id,
+        details={
+            "animal": eliminado.get("tag_id") or eliminado.get("species"),
+            "animal_id": animal_id,
+        },
+    )
+    return MensajeOut(
+        ok=True,
+        mensaje=(
+            f"Animal '{eliminado.get('tag_id') or eliminado.get('species', '')}' "
+            "eliminado"
+        ),
+        id=str(oid),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Pastura y almacén
+# ---------------------------------------------------------------------------
+_insumos = APIRouter(dependencies=[Depends(get_current_user)])
+
+
+def _insumo_out(doc: dict[str, Any]) -> InsumoOut:
+    data = doc_to_api(doc) or {}
+    return InsumoOut(
+        id=data.get("id", ""),
+        name=data.get("name", ""),
+        category=data.get("category", "Pastura"),
+        quantity=_r(data.get("quantity", 0)),
+        unit=data.get("unit", "paca"),
+        min_stock=_r(data.get("min_stock", 0)),
+        updated_at=data.get("updated_at"),
+    )
+
+
+@_insumos.get("", response_model=list[InsumoOut])
+async def listar_insumos(
+    tienda_id: str = Depends(get_current_tienda),
+) -> list[InsumoOut]:
+    documentos = await (
+        get_db().ranch_supplies.find({"tienda_id": tienda_id}).sort(
+            "name", 1
+        ).to_list(None)
+    )
+    return [_insumo_out(doc) for doc in documentos]
+
+
+@_insumos.post(
+    "", response_model=InsumoOut, status_code=status.HTTP_201_CREATED
+)
+async def crear_insumo(
+    payload: InsumoCreate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> InsumoOut:
+    documento = {
+        "tienda_id": tienda_id,
+        "name": payload.name.strip(),
+        "category": payload.category,
+        "quantity": _r(payload.quantity),
+        "unit": payload.unit,
+        "min_stock": _r(payload.min_stock),
+        "updated_at": _ahora(),
+    }
+    resultado = await get_db().ranch_supplies.insert_one(documento)
+    documento["_id"] = resultado.inserted_id
+    return _insumo_out(documento)
+
+
+@_insumos.patch("/{supply_id}", response_model=InsumoOut)
+async def actualizar_insumo(
+    supply_id: str,
+    payload: InsumoUpdate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> InsumoOut:
+    oid: ObjectId = object_id_or_400(supply_id)
+    db = get_db()
+
+    if payload.delta is not None:
+        filtro: dict[str, Any] = {"_id": oid, "tienda_id": tienda_id}
+        if payload.delta < 0:
+            filtro["quantity"] = {"$gte": -payload.delta}
+        conjunto: dict[str, Any] = {"updated_at": _ahora()}
+        for campo in ("name", "category", "unit", "min_stock"):
+            valor = getattr(payload, campo)
+            if valor is not None:
+                conjunto[campo] = valor
+        actualizado = await db.ranch_supplies.find_one_and_update(
+            filtro,
+            {
+                "$inc": {"quantity": payload.delta},
+                "$set": conjunto,
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        if actualizado is None:
+            existe = await db.ranch_supplies.find_one(
+                {"_id": oid, "tienda_id": tienda_id}, {"_id": 1}
+            )
+            if existe is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Insumo no encontrado",
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No hay suficiente cantidad para usar.",
+            )
+        return _insumo_out(actualizado)
+
+    cambios: dict[str, Any] = {}
+    for campo in ("name", "category", "quantity", "unit", "min_stock"):
+        valor = getattr(payload, campo)
+        if valor is not None:
+            cambios[campo] = valor
+    if not cambios:
+        documento = await db.ranch_supplies.find_one(
+            {"_id": oid, "tienda_id": tienda_id}
+        )
+        if documento is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Insumo no encontrado",
+            )
+        return _insumo_out(documento)
+
+    cambios["updated_at"] = _ahora()
+    actualizado = await db.ranch_supplies.find_one_and_update(
+        {"_id": oid, "tienda_id": tienda_id},
+        {"$set": cambios},
+        return_document=ReturnDocument.AFTER,
+    )
+    if actualizado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Insumo no encontrado"
+        )
+    return _insumo_out(actualizado)
+
+
+@_insumos.delete("/{supply_id}", response_model=MensajeOut)
+async def eliminar_insumo(
+    supply_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> MensajeOut:
+    oid: ObjectId = object_id_or_400(supply_id)
+    eliminado = await get_db().ranch_supplies.find_one_and_delete(
+        {"_id": oid, "tienda_id": tienda_id}
+    )
+    if eliminado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Insumo no encontrado"
+        )
+    return MensajeOut(
+        ok=True,
+        mensaje=f"Insumo '{eliminado.get('name', '')}' eliminado",
+        id=str(oid),
+    )
+
+
+router = APIRouter()
+router.include_router(_animales, prefix="/livestock", tags=["Ganado"])
+
+router_insumos = APIRouter()
+router_insumos.include_router(
+    _insumos, prefix="/ranch-supplies", tags=["Pastura y almacén"]
+)

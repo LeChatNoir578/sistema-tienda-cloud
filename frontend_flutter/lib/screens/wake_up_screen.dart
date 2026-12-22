@@ -10,6 +10,7 @@ import '../widgets/curved_lines_loader.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
 import 'food_screen.dart';
+import 'rancho_screen.dart';
 import 'login_screen.dart';
 
 /// Pantalla de arranque: se muestra mientras el servidor despierta.
@@ -154,10 +155,12 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
       destino = LoginScreen.route();
     } else if (ApiConfig.role == 'superadmin') {
       destino = AdminScreen.route();
-    } else if (ApiConfig.esModoComida) {
-      destino = FoodScreen.route();
     } else {
-      destino = DashboardScreen.route();
+      destino = switch (ApiConfig.businessMode) {
+        'food' => FoodScreen.route(),
+        'livestock' => RanchoScreen.route(),
+        _ => DashboardScreen.route(),
+      };
     }
     Navigator.of(context).pushReplacement(destino);
   }

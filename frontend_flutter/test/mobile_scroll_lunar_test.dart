@@ -32,7 +32,9 @@ import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/config/app_settings.dart';
 import 'package:sistema_tienda_cloud/l10n/app_strings.dart';
 import 'package:sistema_tienda_cloud/utils/barcode.dart';
+import 'package:sistema_tienda_cloud/utils/edad.dart';
 import 'package:sistema_tienda_cloud/utils/formatters.dart';
+import 'package:sistema_tienda_cloud/screens/rancho_screen.dart';
 import 'package:sistema_tienda_cloud/utils/voice_order_parser.dart';
 import 'package:sistema_tienda_cloud/widgets/hid_scanner_listener.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
@@ -2740,5 +2742,139 @@ void main() {
       'Alfa',
       'Zeta',
     ]);
+  });
+
+  test('Edad del ganado en años, meses y días', () {
+    expect(
+      edadTexto(DateTime(2025, 9, 21), hasta: DateTime(2026, 12, 21)),
+      '1 año, 3 meses',
+    );
+    expect(
+      edadTexto(DateTime(2026, 8, 21), hasta: DateTime(2026, 12, 21)),
+      '4 meses',
+    );
+    expect(
+      edadTexto(DateTime(2026, 12, 19), hasta: DateTime(2026, 12, 21)),
+      '2 días',
+    );
+  });
+
+  testWidgets('Rancho: tarjetas, finalizado y pastura con alerta', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Rancho Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    double? deltaEnviado;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/livestock')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'a1',
+              'tag_id': 'M-001',
+              'species': 'Borrego',
+              'breed': 'Pelibuey',
+              'weight_kg': 45.5,
+              'birth_date': '2024-01-15T00:00:00Z',
+              'status': 'active',
+              'sex': 'female',
+              'offspring_count': 2,
+            },
+            {
+              'id': 'a2',
+              'tag_id': 'V-010',
+              'species': 'Vaca',
+              'breed': 'Holstein',
+              'weight_kg': 480,
+              'birth_date': '2020-05-01T00:00:00Z',
+              'status': 'sold',
+              'sale_price': 1200,
+              'sold_at': '2026-12-01T00:00:00Z',
+              'sex': 'female',
+              'offspring_count': 0,
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/ranch-supplies')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 's1',
+              'name': 'Paca de alfalfa',
+              'category': 'Pastura',
+              'quantity': 1,
+              'unit': 'paca',
+              'min_stock': 2,
+            },
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'PATCH' && path.contains('/ranch-supplies/')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        deltaEnviado = (body['delta'] as num?)?.toDouble();
+        return http.Response(
+          jsonEncode({
+            'id': 's1',
+            'name': 'Paca de alfalfa',
+            'category': 'Pastura',
+            'quantity': 2,
+            'unit': 'paca',
+            'min_stock': 2,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: RanchoScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('M-001'), findsOneWidget);
+    expect(find.text('Borrego · Pelibuey'), findsOneWidget);
+    expect(find.text('45.5 kg'), findsOneWidget);
+    expect(find.text('2 crías'), findsOneWidget);
+    expect(find.text('FINALIZADO'), findsOneWidget);
+    expect(find.textContaining('Vendido en'), findsOneWidget);
+
+    // Pastura con alerta y ajuste rápido.
+    await tester.tap(find.text('Pastura y almacén'));
+    await tester.pump();
+    expect(find.text('Paca de alfalfa'), findsOneWidget);
+    expect(find.textContaining('¡falta surtir!'), findsOneWidget);
+
+    await tester.tap(find.text('+ Surtir'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(deltaEnviado, 1);
   });
 }

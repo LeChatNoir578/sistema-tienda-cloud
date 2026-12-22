@@ -196,13 +196,22 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                           onTap: () => setState(() => _modo = 'retail'),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: _ModoOpcion(
                           icon: Icons.restaurant_outlined,
                           label: AppSettings.t('modo_comida_restaurante'),
                           selected: _modo == 'food',
                           onTap: () => setState(() => _modo = 'food'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _ModoOpcion(
+                          icon: Icons.pets_outlined,
+                          label: AppSettings.t('modo_ganado'),
+                          selected: _modo == 'livestock',
+                          onTap: () => setState(() => _modo = 'livestock'),
                         ),
                       ),
                     ],

@@ -25,6 +25,7 @@ import 'dashboard_screen.dart';
 import 'deudores_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
+import 'rancho_screen.dart';
 import 'corte_meseros_screen.dart';
 
 /// Interfaz del Modo Comida: pedido, cuentas abiertas, cocina y menú.
@@ -543,6 +544,8 @@ class _FoodScreenState extends State<FoodScreen> {
                     Navigator.of(
                       context,
                     ).pushReplacement(DashboardScreen.route());
+                  } else if (modo == 'livestock') {
+                    Navigator.of(context).pushReplacement(RanchoScreen.route());
                   }
                 case 'idioma':
                   await IdiomaRegionDialog.show(

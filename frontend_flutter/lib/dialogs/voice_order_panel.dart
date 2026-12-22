@@ -118,9 +118,7 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
 
   void _agregarSugerencia(SugerenciaVoz sugerencia, Producto producto) {
     final cantidad = _cantidades[sugerencia.consulta] ?? sugerencia.cantidad;
-    widget.onAgregar([
-      VoiceCartItem(producto: producto, cantidad: cantidad),
-    ]);
+    widget.onAgregar([VoiceCartItem(producto: producto, cantidad: cantidad)]);
     setState(() => _sugerencias.remove(sugerencia));
   }
 
@@ -178,10 +176,7 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
                             _estadoTexto,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: _estadoColor,
-                            ),
+                            style: TextStyle(fontSize: 11, color: _estadoColor),
                           ),
                         ),
                       ],
@@ -203,10 +198,7 @@ class _VoiceOrderPanelState extends State<VoiceOrderPanel> {
               ),
               child: Text(
                 _transcripcion,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: AppTheme.ivory,
-                ),
+                style: const TextStyle(fontSize: 13.5, color: AppTheme.ivory),
               ),
             ),
           ],
@@ -330,10 +322,7 @@ class _OpcionSugerida extends StatelessWidget {
                   specs.isEmpty ? producto.categoria : specs,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: AppTheme.mint,
-                  ),
+                  style: const TextStyle(fontSize: 10.5, color: AppTheme.mint),
                 ),
               ],
             ),

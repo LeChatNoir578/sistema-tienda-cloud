@@ -105,10 +105,7 @@ Future<bool> ejecutarAccion(
 
   switch (accion.type) {
     case 'add_to_cart':
-      final producto = await _resolverProducto(
-        contexto,
-        accion.productQuery,
-      );
+      final producto = await _resolverProducto(contexto, accion.productQuery);
       if (producto == null) {
         if (context.mounted) {
           _avisar(context, 'No encontré "${accion.productQuery ?? ''}".');
@@ -142,17 +139,11 @@ Future<bool> ejecutarAccion(
     case 'sort_cart':
       cuenta.ordenar(accion.sortBy ?? 'name');
     case 'update_price':
-      final producto = await _resolverProducto(
-        contexto,
-        accion.productQuery,
-      );
+      final producto = await _resolverProducto(contexto, accion.productQuery);
       final precio = accion.newPrice;
       if (producto == null || precio == null) {
         if (context.mounted) {
-          _avisar(
-            context,
-            'No encontré el producto para cambiar el precio.',
-          );
+          _avisar(context, 'No encontré el producto para cambiar el precio.');
         }
         return false;
       }

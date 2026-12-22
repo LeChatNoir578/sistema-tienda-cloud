@@ -177,6 +177,28 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         [("created_at", DESCENDING)], name="ix_error_logs_fecha"
     )
 
+    # Modo Ganado: animales (con genealogía) e insumos por tienda.
+    await db.livestock.create_index(
+        [("tienda_id", ASCENDING), ("status", ASCENDING)],
+        name="ix_livestock_tienda_estado",
+    )
+    await db.livestock.create_index(
+        [("tienda_id", ASCENDING), ("species", ASCENDING)],
+        name="ix_livestock_tienda_especie",
+    )
+    await db.livestock.create_index(
+        [("tienda_id", ASCENDING), ("mother_id", ASCENDING)],
+        name="ix_livestock_tienda_madre",
+    )
+    await db.livestock.create_index(
+        [("tienda_id", ASCENDING), ("father_id", ASCENDING)],
+        name="ix_livestock_tienda_padre",
+    )
+    await db.ranch_supplies.create_index(
+        [("tienda_id", ASCENDING), ("name", ASCENDING)],
+        name="ix_ranch_supplies_tienda_nombre",
+    )
+
     # Turnos de caja por tienda.
     await db.shifts.create_index(
         [("tienda_id", ASCENDING), ("status", ASCENDING), ("opened_at", DESCENDING)],
