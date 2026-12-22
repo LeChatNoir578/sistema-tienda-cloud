@@ -1299,6 +1299,19 @@ class ApiService {
         .toList();
   }
 
+  /// Interpreta una frase libre del Modo Comida (pedido, platillo o insumo).
+  Future<Map<String, dynamic>> parseComida(String texto) async {
+    final data = await _request(
+      'POST',
+      '/voice/parse-food',
+      body: {'text': texto},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del asistente.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
   /// Convierte una transcripción en datos de producto con Groq (backend).
   Future<Map<String, dynamic>> parseProductoVoz(
     String texto, {

@@ -247,6 +247,29 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
       _enviando = true;
       _error = null;
     });
+
+    // En Modo Comida el comando lo ejecuta la pantalla de comida.
+    final ejecutarComida = contexto.ejecutarComida;
+    if (ejecutarComida != null) {
+      try {
+        final respuesta = await ejecutarComida(comando);
+        if (!mounted) return;
+        _texto.clear();
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop();
+        messenger.showSnackBar(SnackBar(content: Text(respuesta)));
+      } on ApiException catch (error) {
+        if (mounted) setState(() => _error = error.message);
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = 'No se pudo ejecutar el comando.');
+        }
+      } finally {
+        if (mounted) setState(() => _enviando = false);
+      }
+      return;
+    }
+
     try {
       final carrito = contexto.cuenta.items
           .map(

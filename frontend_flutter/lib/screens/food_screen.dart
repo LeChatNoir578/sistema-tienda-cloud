@@ -11,6 +11,11 @@ import '../dialogs/backup_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
 import '../models/comida.dart';
+import '../models/cuenta.dart';
+import '../models/ganado.dart';
+import '../models/producto.dart';
+import '../services/assistant_bridge.dart';
+import '../utils/voice_order_parser.dart';
 import '../models/turno.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
@@ -51,6 +56,9 @@ class _FoodScreenState extends State<FoodScreen> {
   List<MenuItem> _menu = <MenuItem>[];
   List<PedidoAbierto> _pedidos = <PedidoAbierto>[];
   Turno? _turno;
+
+  /// Contexto que usa la burbuja flotante del asistente.
+  final Cuenta _cuentaAsistente = Cuenta();
   final List<PedidoItem> _borrador = <PedidoItem>[];
 
   bool _cargando = true;
@@ -62,6 +70,21 @@ class _FoodScreenState extends State<FoodScreen> {
     _api = widget.api ?? ApiService();
     _cargar();
     _cargarTurno();
+
+    // Burbuja de IA: en Modo Comida ejecuta pedidos, platillos e insumos.
+    AssistantBridge.instance.registrar(
+      this,
+      AssistantContexto(
+        cuenta: _cuentaAsistente,
+        catalogo: () => const <Producto>[],
+        api: _api,
+        refrescar: () {
+          if (mounted) setState(() {});
+        },
+        modo: 'comida',
+        ejecutarComida: _ejecutarAsistenteComida,
+      ),
+    );
   }
 
   Future<void> _cargarTurno() async {
@@ -111,6 +134,7 @@ class _FoodScreenState extends State<FoodScreen> {
 
   @override
   void dispose() {
+    AssistantBridge.instance.desregistrar(this);
     _api.dispose();
     super.dispose();
   }
@@ -473,6 +497,175 @@ class _FoodScreenState extends State<FoodScreen> {
         ),
       ),
     );
+  }
+
+  /// Ejecuta lo que pidió el asistente de comida y responde un texto breve.
+  Future<String> _ejecutarAsistenteComida(String texto) async {
+    final datos = await _api.parseComida(texto);
+    final accion = (datos['action'] ?? '').toString();
+    final orden = datos['order'] is Map
+        ? Map<String, dynamic>.from(datos['order'] as Map)
+        : <String, dynamic>{};
+
+    List<PedidoItem> resolverItems() {
+      final items = <PedidoItem>[];
+      for (final crudo
+          in ((orden['items'] as List?) ?? const []).whereType<Map>()) {
+        final nombre = (crudo['name'] ?? '').toString();
+        final platillo = _platilloPorNombre(nombre);
+        final cantidad = (crudo['quantity'] as num?)?.toInt() ?? 1;
+        final modificadores = ((crudo['modifiers'] as List?) ?? const [])
+            .map((m) => m.toString())
+            .toList();
+        final extra = platillo == null
+            ? 0.0
+            : _extraModificadores(platillo, modificadores);
+        items.add(
+          PedidoItem(
+            nombre: platillo?.nombre ?? nombre,
+            cantidad: cantidad < 1 ? 1 : cantidad,
+            precio: (platillo?.precio ?? 0) + extra,
+            modificadores: modificadores,
+            notas: (crudo['notes'] ?? '').toString(),
+          ),
+        );
+      }
+      return items;
+    }
+
+    switch (accion) {
+      case 'create_order':
+      case 'add_to_order':
+        final items = resolverItems();
+        if (items.isEmpty) return 'No entendí qué platillos pedir.';
+        if (accion == 'add_to_order') {
+          final etiqueta = (orden['label'] ?? '').toString().toLowerCase();
+          PedidoAbierto? pedido;
+          for (final p in _pedidos) {
+            if (etiqueta.isEmpty ||
+                p.etiqueta.toLowerCase().contains(etiqueta)) {
+              pedido = p;
+              break;
+            }
+          }
+          if (pedido == null) return 'No encontré esa cuenta abierta.';
+          await _api.actualizarPedido(
+            pedido.id,
+            items: [...pedido.items, ...items],
+          );
+          await _cargar();
+          return 'Agregado a ${pedido.etiqueta}.';
+        }
+        final tipo = (orden['order_type'] ?? 'table').toString();
+        final etiqueta = (orden['label'] ?? '').toString().trim();
+        final abierto = await _api.crearPedido(
+          tipo: tipo,
+          etiqueta: etiqueta.isNotEmpty
+              ? etiqueta
+              : (tipo == 'table' ? 'Mesa' : 'Para llevar'),
+          items: items,
+          cliente: orden['customer_name']?.toString(),
+          telefono: orden['customer_phone']?.toString(),
+        );
+        await _cargar();
+        return 'Pedido abierto: ${abierto.etiqueta} '
+            '(${formatMoney(abierto.total)}).';
+      case 'create_menu_item':
+        final mi = datos['menu_item'] is Map
+            ? Map<String, dynamic>.from(datos['menu_item'] as Map)
+            : <String, dynamic>{};
+        final nombre = (mi['name'] ?? '').toString().trim();
+        if (nombre.isEmpty) return 'Falta el nombre del platillo.';
+        await _api.crearMenu(
+          MenuItem(
+            id: '',
+            nombre: nombre,
+            categoria: (mi['category'] ?? 'General').toString(),
+            precio: (mi['price'] as num?)?.toDouble() ?? 0,
+            costo: (mi['cost'] as num?)?.toDouble() ?? 0,
+          ),
+        );
+        await _cargar();
+        return 'Platillo $nombre creado.';
+      case 'update_ingredient':
+        final ing = datos['ingredient'] is Map
+            ? Map<String, dynamic>.from(datos['ingredient'] as Map)
+            : <String, dynamic>{};
+        final nombre = (ing['name'] ?? '').toString().trim();
+        final delta = (ing['delta'] as num?)?.toDouble() ?? 0;
+        final unidad = ing['unit']?.toString();
+        if (nombre.isEmpty || delta == 0) return 'No entendí el insumo.';
+        final insumos = await _api.getInsumos();
+        final insumo = _insumoPorNombre(insumos, nombre);
+        if (insumo == null) {
+          if (delta <= 0) return 'No encontré el insumo $nombre.';
+          await _api.crearInsumo({
+            'name': nombre,
+            'category': 'Pastura',
+            'quantity': delta,
+            'unit': unidad ?? 'pza',
+            'min_stock': 0,
+          });
+          return 'Insumo $nombre registrado.';
+        }
+        await _api.actualizarInsumo(insumo.id, {
+          'delta': delta,
+          'unit': ?unidad,
+        });
+        return 'Insumo $nombre ${delta > 0 ? 'surtido' : 'usado'}.';
+    }
+    return 'No entendí el comando.';
+  }
+
+  MenuItem? _platilloPorNombre(String consulta) {
+    final q = normalizarVoz(consulta);
+    if (q.isEmpty || _menu.isEmpty) return null;
+    for (final item in _menu) {
+      if (normalizarVoz(item.nombre) == q) return item;
+    }
+    for (final item in _menu) {
+      final nombre = normalizarVoz(item.nombre);
+      if (nombre.contains(q) || q.contains(nombre)) return item;
+    }
+    MenuItem? mejor;
+    var mejorPuntaje = 0.0;
+    final tokensQ = q.split(' ').toSet();
+    for (final item in _menu) {
+      final tokens = normalizarVoz(item.nombre).split(' ').toSet();
+      final comunes = tokensQ.intersection(tokens).length;
+      final puntaje = comunes / (tokensQ.isEmpty ? 1 : tokensQ.length);
+      if (puntaje > mejorPuntaje) {
+        mejorPuntaje = puntaje;
+        mejor = item;
+      }
+    }
+    return mejorPuntaje >= 0.5 ? mejor : null;
+  }
+
+  double _extraModificadores(MenuItem platillo, List<String> modificadores) {
+    var extra = 0.0;
+    for (final grupo in platillo.grupos.whereType<Map>()) {
+      for (final opcion in (grupo['options'] as List? ?? const [])) {
+        if (opcion is Map) {
+          final nombre = (opcion['name'] ?? '').toString().toLowerCase();
+          if (modificadores.any((m) => m.toLowerCase() == nombre)) {
+            extra += (opcion['extra_price'] as num?)?.toDouble() ?? 0;
+          }
+        }
+      }
+    }
+    return extra;
+  }
+
+  Insumo? _insumoPorNombre(List<Insumo> insumos, String consulta) {
+    final q = normalizarVoz(consulta);
+    for (final insumo in insumos) {
+      final nombre = normalizarVoz(insumo.nombre);
+      if (nombre == q || nombre.contains(q) || q.contains(nombre)) {
+        return insumo;
+      }
+    }
+    return null;
   }
 
   Widget _buildTopBar() {

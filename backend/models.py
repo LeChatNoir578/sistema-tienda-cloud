@@ -1150,3 +1150,50 @@ class InsumoOut(BaseModel):
     unit: str = "paca"
     min_stock: float = 0
     updated_at: Optional[datetime] = None
+
+
+# ---------------------------------------------------------------------------
+# Asistente de Comida (voz / texto libre)
+# ---------------------------------------------------------------------------
+class VoiceParseFood(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class FoodOrderItemAI(BaseModel):
+    name: str = ""
+    quantity: int = Field(default=1, ge=1, le=100_000)
+    modifiers: list[str] = Field(default_factory=list)
+    notes: str = ""
+
+
+class FoodOrderAI(BaseModel):
+    order_type: Optional[Literal["table", "takeout", "delivery"]] = None
+    label: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_phone: Optional[str] = None
+    items: list[FoodOrderItemAI] = Field(default_factory=list)
+
+
+class FoodMenuItemAI(BaseModel):
+    name: Optional[str] = None
+    category: Optional[str] = None
+    price: Optional[float] = None
+    cost: Optional[float] = None
+
+
+class FoodIngredientAI(BaseModel):
+    name: Optional[str] = None
+    unit: Optional[str] = None
+    delta: Optional[float] = None
+
+
+class FoodAssistantOut(BaseModel):
+    action: Literal[
+        "create_order",
+        "add_to_order",
+        "create_menu_item",
+        "update_ingredient",
+    ] = "create_order"
+    order: Optional[FoodOrderAI] = None
+    menu_item: Optional[FoodMenuItemAI] = None
+    ingredient: Optional[FoodIngredientAI] = None

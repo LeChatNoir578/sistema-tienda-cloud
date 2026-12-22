@@ -16,7 +16,16 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from .. import config
 from ..database import get_db
 from ..dependencies import get_current_tienda, get_current_user
-from ..models import VoiceParseProduct, VoiceParsedProduct
+from ..models import (
+    FoodAssistantOut,
+    FoodIngredientAI,
+    FoodMenuItemAI,
+    FoodOrderAI,
+    FoodOrderItemAI,
+    VoiceParseFood,
+    VoiceParseProduct,
+    VoiceParsedProduct,
+)
 
 logger = logging.getLogger("sistema_tienda.voz")
 
@@ -234,6 +243,15 @@ async def _llamar_groq_chat(texto: str, categorias: list[str]) -> dict:
         f"Categorías existentes: {lista_categorias}. "
         "No agregues explicaciones ni texto fuera del JSON."
     )
+    return await _chat_json(
+        texto,
+        sistema,
+        "No se pudo entender el producto. Intenta de nuevo.",
+    )
+
+
+async def _chat_json(texto: str, sistema: str, generico: str) -> dict:
+    """Pide un objeto JSON al modelo de chat (con respaldo de modelo)."""
     headers = {"Authorization": f"Bearer {config.GROQ_API_KEY}"}
     cuerpo = {
         "model": config.GROQ_CHAT_MODEL,
@@ -264,10 +282,7 @@ async def _llamar_groq_chat(texto: str, categorias: list[str]) -> dict:
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=_detalle_groq(
-                respuesta.status_code,
-                "No se pudo entender el producto. Intenta de nuevo.",
-            ),
+            detail=_detalle_groq(respuesta.status_code, generico),
         )
     import json
 
@@ -332,4 +347,169 @@ async def parse_product(
         price=round(precio, 2),
         quantity=cantidad,
         specifications=str(datos.get("specifications") or "").strip(),
+    )
+
+
+async def _contexto_comida(tienda_id: str) -> tuple[str, str, str]:
+    """Nombres actuales de menú, cuentas abiertas e insumos."""
+    db = get_db()
+    menu = await (
+        db.menu_items.find({"tienda_id": tienda_id}, {"name": 1, "category": 1, "price": 1})
+        .limit(80)
+        .to_list(None)
+    )
+    pedidos = await (
+        db.open_orders.find(
+            {"tienda_id": tienda_id, "cobrada": False},
+            {"label": 1, "order_type": 1, "items.name": 1},
+        )
+        .limit(40)
+        .to_list(None)
+    )
+    insumos = await (
+        db.ranch_supplies.find({"tienda_id": tienda_id}, {"name": 1, "unit": 1})
+        .limit(80)
+        .to_list(None)
+    )
+
+    menu_txt = ", ".join(
+        f"{m.get('name')} ({m.get('category', 'General')} ${m.get('price', 0)})"
+        for m in menu
+    ) or "(vacío)"
+    pedidos_txt = "; ".join(
+        f"{o.get('label')} [{o.get('order_type', 'table')}]: "
+        + ", ".join(i.get("name", "") for i in o.get("items", []))
+        for o in pedidos
+    ) or "(ninguna)"
+    insumos_txt = ", ".join(
+        f"{i.get('name')} ({i.get('unit', 'pza')})" for i in insumos
+    ) or "(vacío)"
+    return menu_txt, pedidos_txt, insumos_txt
+
+
+@router.post("/parse-food", response_model=FoodAssistantOut)
+async def parse_food(
+    payload: VoiceParseFood,
+    tienda_id: str = Depends(get_current_tienda),
+) -> FoodAssistantOut:
+    """Interpreta una frase libre y devuelve la intención estructurada de comida."""
+    if not config.GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El dictado no está configurado en el servidor.",
+        )
+
+    menu_txt, pedidos_txt, insumos_txt = await _contexto_comida(tienda_id)
+    sistema = (
+        "Eres el asistente de un restaurante/fonda. Recibes una frase del "
+        "personal y devuelves SOLO un objeto JSON con esta forma exacta: "
+        '{"action": "create_order|add_to_order|create_menu_item|update_ingredient", '
+        '"order": {"order_type": "table|takeout|delivery" o null, "label": texto '
+        'o null, "customer_name": texto o null, "customer_phone": texto o null, '
+        '"items": [{"name": texto, "quantity": entero, "modifiers": [texto], '
+        '"notes": texto}]}, "menu_item": {"name": texto o null, "category": '
+        'texto o null, "price": número o null, "cost": número o null}, '
+        '"ingredient": {"name": texto o null, "unit": texto o null, "delta": '
+        "número o null}}. "
+        "Reglas: deja en null lo que NO se mencionó y no inventes datos. Usa "
+        "create_order para un pedido nuevo, add_to_order si se agrega a una "
+        "cuenta existente, create_menu_item para dar de alta/editar un platillo "
+        "y update_ingredient para registrar o surtir insumos (delta positivo al "
+        "surtir, negativo al usar). Normaliza 'mesa 3' a label 'Mesa 3' y "
+        "order_type 'table'. "
+        f"Menú actual: {menu_txt}. "
+        f"Cuentas abiertas: {pedidos_txt}. "
+        f"Insumos: {insumos_txt}."
+    )
+
+    try:
+        datos = await _chat_json(
+            payload.text,
+            sistema,
+            "No se pudo entender el pedido. Intenta de nuevo.",
+        )
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="El asistente tardó demasiado. Intenta de nuevo.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo interpretar el pedido")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo entender el pedido. Intenta de nuevo.",
+        ) from exc
+
+    accion = str(datos.get("action") or "create_order").strip()
+    if accion not in (
+        "create_order",
+        "add_to_order",
+        "create_menu_item",
+        "update_ingredient",
+    ):
+        accion = "create_order"
+
+    def _texto(valor: Any) -> Optional[str]:
+        if valor is None:
+            return None
+        limpio = str(valor).strip()
+        return limpio or None
+
+    def _numero(valor: Any) -> Optional[float]:
+        try:
+            return round(float(valor), 2) if valor is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    order_raw = datos.get("order") if isinstance(datos.get("order"), dict) else {}
+    tipo = _texto(order_raw.get("order_type"))
+    if tipo not in ("table", "takeout", "delivery"):
+        tipo = None
+    items = []
+    for item in (order_raw.get("items") or [])[:50]:
+        if not isinstance(item, dict):
+            continue
+        nombre = _texto(item.get("name"))
+        if nombre is None:
+            continue
+        items.append(
+            FoodOrderItemAI(
+                name=nombre,
+                quantity=max(int(item.get("quantity") or 1), 1),
+                modifiers=[
+                    str(m) for m in (item.get("modifiers") or []) if str(m).strip()
+                ],
+                notes=str(item.get("notes") or "").strip(),
+            )
+        )
+    order = FoodOrderAI(
+        order_type=tipo,
+        label=_texto(order_raw.get("label")),
+        customer_name=_texto(order_raw.get("customer_name")),
+        customer_phone=_texto(order_raw.get("customer_phone")),
+        items=items,
+    ) if any([tipo, order_raw.get("label"), items]) else None
+
+    menu_raw = datos.get("menu_item") if isinstance(datos.get("menu_item"), dict) else {}
+    menu_item = FoodMenuItemAI(
+        name=_texto(menu_raw.get("name")),
+        category=_texto(menu_raw.get("category")),
+        price=_numero(menu_raw.get("price")),
+        cost=_numero(menu_raw.get("cost")),
+    ) if any(v is not None for v in menu_raw.values()) else None
+
+    ing_raw = datos.get("ingredient") if isinstance(datos.get("ingredient"), dict) else {}
+    ingredient = FoodIngredientAI(
+        name=_texto(ing_raw.get("name")),
+        unit=_texto(ing_raw.get("unit")),
+        delta=_numero(ing_raw.get("delta")),
+    ) if any(v is not None for v in ing_raw.values()) else None
+
+    return FoodAssistantOut(
+        action=accion,
+        order=order,
+        menu_item=menu_item,
+        ingredient=ingredient,
     )
