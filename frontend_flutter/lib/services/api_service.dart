@@ -10,6 +10,7 @@ import '../config/app_settings.dart';
 import '../models/admin.dart';
 import '../models/asistente.dart';
 import '../models/comida.dart';
+import '../models/cotizacion.dart';
 import '../models/deudor.dart';
 import '../models/ganado.dart';
 import '../models/empleado.dart';
@@ -999,6 +1000,87 @@ class ApiService {
       throw ApiException(500, 'El corte tiene un formato inválido.');
     }
     return CorteComida.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  // ---------------------------------------------------------------------
+  // Modo Ferretería: cotizaciones y asistente
+  // ---------------------------------------------------------------------
+  Future<List<Cotizacion>> getCotizaciones({String? estado}) async {
+    final data = await _request(
+      'GET',
+      '/hardware-quotes',
+      query: estado == null || estado.isEmpty ? null : {'status': estado},
+    );
+    if (data is! List) {
+      throw ApiException(500, 'La lista de cotizaciones es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Cotizacion.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Cotizacion> crearCotizacion({
+    String? cliente,
+    String? telefono,
+    String? proyecto,
+    required List<CotizacionItem> items,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/hardware-quotes',
+      body: {
+        'customer_name': ?cliente,
+        'customer_phone': ?telefono,
+        'project_name': ?proyecto,
+        'items': items.map((i) => i.toJson()).toList(),
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear la cotización.');
+    }
+    return Cotizacion.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Cotizacion> actualizarCotizacion(
+    String id,
+    Map<String, dynamic> cambios,
+  ) async {
+    final data = await _request('PATCH', '/hardware-quotes/$id', body: cambios);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar la cotización.');
+    }
+    return Cotizacion.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarCotizacion(String id) async {
+    final data = await _request('DELETE', '/hardware-quotes/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Cotización eliminada.';
+  }
+
+  /// Convierte la cotización en venta (cobra y descuenta inventario).
+  Future<Map<String, dynamic>> convertirCotizacion(String id) async {
+    final data = await _request('POST', '/hardware-quotes/$id/convert-to-sale');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al convertir la cotización.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// Interpreta lenguaje libre de ferretería (medidas, calibres, fracciones).
+  Future<Map<String, dynamic>> parseHardware(String texto) async {
+    final data = await _request(
+      'POST',
+      '/voice/parse-hardware',
+      body: {'text': texto},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del asistente.');
+    }
+    return Map<String, dynamic>.from(data);
   }
 
   // ---------------------------------------------------------------------

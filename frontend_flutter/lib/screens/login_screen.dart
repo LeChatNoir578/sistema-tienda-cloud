@@ -18,6 +18,7 @@ import '../widgets/landscape_background.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
 import 'food_screen.dart';
+import 'hardware_screen.dart';
 import 'rancho_screen.dart';
 
 /// Pantalla 1: inicio de sesión minimalista con tarjeta Crystal Glass.
@@ -189,6 +190,7 @@ class _LoginScreenState extends State<LoginScreen> {
           : switch (resultado.businessMode) {
               'food' => FoodScreen.route(),
               'livestock' => RanchoScreen.route(),
+              'hardware' => HardwareScreen.route(),
               _ => DashboardScreen.route(),
             };
       Navigator.of(context).pushReplacement(destino);

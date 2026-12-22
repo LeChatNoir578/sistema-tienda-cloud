@@ -26,6 +26,10 @@ from ..models import (
     FoodMenuItemAI,
     FoodOrderAI,
     FoodOrderItemAI,
+    HardwareAssistantOut,
+    HardwareItemAI,
+    HardwareNewProductAI,
+    VoiceParseHardware,
     VoiceParseFood,
     VoiceParseProduct,
     VoiceParsedProduct,
@@ -662,3 +666,141 @@ async def parse_livestock(
     ) if any(v is not None for v in supply_raw.values()) else None
 
     return LivestockAssistantOut(action=accion, animal=animal, supply=supply)
+
+
+@router.post("/parse-hardware", response_model=HardwareAssistantOut)
+async def parse_hardware(
+    payload: VoiceParseHardware,
+    tienda_id: str = Depends(get_current_tienda),
+) -> HardwareAssistantOut:
+    """Interpreta lenguaje libre de ferretería (medidas, calibres, fracciones)."""
+    if not config.GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El dictado no está configurado en el servidor.",
+        )
+
+    productos = await (
+        get_db()
+        .productos.find(
+            {"tienda_id": tienda_id},
+            {"nombre": 1, "marca": 1, "brand": 1, "size_spec": 1,
+             "precio_venta": 1, "cantidad": 1},
+        )
+        .limit(80)
+        .to_list(None)
+    )
+    lista = ", ".join(
+        f"{p.get('nombre')} {p.get('brand') or p.get('marca') or ''} "
+        f"{p.get('size_spec') or ''} (${p.get('precio_venta', 0)}, "
+        f"stock {p.get('cantidad', 0)})"
+        for p in productos
+    ) or "(vacío)"
+
+    sistema = (
+        "Eres el asistente de una ferretería. Recibes una frase del personal y "
+        "devuelves SOLO un objeto JSON con esta forma exacta: "
+        '{"action": "add_to_sale|create_quote|create_product|restock_product", '
+        '"customer_name": texto o null, "project_name": texto o null, '
+        '"items": [{"name": texto, "size_spec": texto o null, "quantity": '
+        'número, "unit_type": "pza|metro|kg|litro|caja|bulto" o null, '
+        '"unit_price": número o null}], "new_product": {"name": texto o null, '
+        '"brand": texto o null, "size_spec": texto o null, "location": texto o '
+        'null, "unit_type": texto o null, "price": número o null, "quantity": '
+        'número o null, "supplier": texto o null}}. '
+        "Reglas: deja en null lo NO mencionado y no inventes datos. Interpreta "
+        "fracciones y calibres (1/2\" -> 1/2 pulgada, calibre 12) en size_spec. "
+        "Usa add_to_sale para una venta normal, create_quote si piden "
+        "cotización/presupuesto (incluye cliente o proyecto), create_product "
+        "si es un producto nuevo y restock_product si llega mercancía "
+        "(quantity positiva). quantity puede ser decimal (2.5 metros). "
+        f"Productos de la tienda: {lista}."
+    )
+
+    try:
+        datos = await _chat_json(
+            payload.text,
+            sistema,
+            "No se pudo entender la frase de ferretería. Intenta de nuevo.",
+        )
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="El asistente tardó demasiado. Intenta de nuevo.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo interpretar la frase de ferretería")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo entender la frase. Intenta de nuevo.",
+        ) from exc
+
+    accion = str(datos.get("action") or "add_to_sale").strip()
+    if accion not in (
+        "add_to_sale",
+        "create_quote",
+        "create_product",
+        "restock_product",
+    ):
+        accion = "add_to_sale"
+
+    def _texto(valor: Any) -> Optional[str]:
+        if valor is None:
+            return None
+        limpio = str(valor).strip()
+        return limpio or None
+
+    def _numero(valor: Any) -> Optional[float]:
+        if valor is None:
+            return None
+        texto_num = str(valor).strip().replace(",", ".")
+        try:
+            return round(float(texto_num), 3)
+        except (TypeError, ValueError):
+            return None
+
+    items: list[HardwareItemAI] = []
+    for bruto in (datos.get("items") or [])[:60]:
+        if not isinstance(bruto, dict):
+            continue
+        nombre = _texto(bruto.get("name"))
+        if nombre is None:
+            continue
+        unidad = _texto(bruto.get("unit_type"))
+        if unidad not in ("pza", "metro", "kg", "litro", "caja", "bulto"):
+            unidad = None
+        items.append(
+            HardwareItemAI(
+                name=nombre,
+                size_spec=_texto(bruto.get("size_spec")),
+                quantity=max(_numero(bruto.get("quantity")) or 1, 0.001),
+                unit_type=unidad,
+                unit_price=_numero(bruto.get("unit_price")),
+            )
+        )
+
+    nueva_raw = (
+        datos.get("new_product")
+        if isinstance(datos.get("new_product"), dict)
+        else {}
+    )
+    nueva = HardwareNewProductAI(
+        name=_texto(nueva_raw.get("name")),
+        brand=_texto(nueva_raw.get("brand")),
+        size_spec=_texto(nueva_raw.get("size_spec")),
+        location=_texto(nueva_raw.get("location")),
+        unit_type=_texto(nueva_raw.get("unit_type")),
+        price=_numero(nueva_raw.get("price")),
+        quantity=_numero(nueva_raw.get("quantity")),
+        supplier=_texto(nueva_raw.get("supplier")),
+    ) if any(v is not None for v in nueva_raw.values()) else None
+
+    return HardwareAssistantOut(
+        action=accion,
+        customer_name=_texto(datos.get("customer_name")),
+        project_name=_texto(datos.get("project_name")),
+        items=items,
+        new_product=nueva,
+    )

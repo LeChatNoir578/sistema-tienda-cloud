@@ -12,6 +12,14 @@ class Producto {
     this.especificaciones,
     this.needsCompletion = false,
     this.isFreeItem = false,
+    this.sku,
+    this.marca,
+    this.medida,
+    this.ubicacion,
+    this.unidad = 'pza',
+    this.empaque,
+    this.proveedor,
+    this.minimo,
     this.actualizadoEn,
   });
 
@@ -28,6 +36,16 @@ class Producto {
 
   /// `true` para productos libres / a granel (sin código, no descuentan stock).
   final bool isFreeItem;
+
+  // Campos de ferretería (opcionales en otras tiendas).
+  final String? sku;
+  final String? marca;
+  final String? medida;
+  final String? ubicacion;
+  final String unidad;
+  final double? empaque;
+  final String? proveedor;
+  final double? minimo;
   final DateTime? actualizadoEn;
 
   factory Producto.fromJson(Map<String, dynamic> json) {
@@ -43,6 +61,14 @@ class Producto {
       especificaciones: json['especificaciones'],
       needsCompletion: json['needs_completion'] as bool? ?? false,
       isFreeItem: json['is_free_item'] as bool? ?? false,
+      sku: json['sku'] as String?,
+      marca: json['brand'] as String?,
+      medida: json['size_spec'] as String?,
+      ubicacion: json['location'] as String?,
+      unidad: (json['unit_type'] ?? 'pza').toString(),
+      empaque: (json['bulk_pack_size'] as num?)?.toDouble(),
+      proveedor: json['supplier'] as String?,
+      minimo: (json['min_stock'] as num?)?.toDouble(),
       actualizadoEn: DateTime.tryParse(
         (json['actualizado_en'] ?? '').toString(),
       )?.toLocal(),
@@ -65,6 +91,14 @@ class Producto {
       especificaciones: especificaciones,
       needsCompletion: needsCompletion ?? this.needsCompletion,
       isFreeItem: isFreeItem ?? this.isFreeItem,
+      sku: sku,
+      marca: marca,
+      medida: medida,
+      ubicacion: ubicacion,
+      unidad: unidad,
+      empaque: empaque,
+      proveedor: proveedor,
+      minimo: minimo,
       actualizadoEn: actualizadoEn,
     );
   }
@@ -116,6 +150,14 @@ class ProductoInput {
     this.codigoBarras,
     this.especificaciones,
     this.isFreeItem = false,
+    this.sku,
+    this.marca,
+    this.medida,
+    this.ubicacion,
+    this.unidad = 'pza',
+    this.empaque,
+    this.proveedor,
+    this.minimo,
   });
 
   final String nombre;
@@ -125,6 +167,14 @@ class ProductoInput {
   final String categoria;
   final dynamic especificaciones;
   final bool isFreeItem;
+  final String? sku;
+  final String? marca;
+  final String? medida;
+  final String? ubicacion;
+  final String unidad;
+  final double? empaque;
+  final String? proveedor;
+  final double? minimo;
 
   Map<String, dynamic> toJson() {
     return {
@@ -135,6 +185,14 @@ class ProductoInput {
       'categoria': categoria,
       'especificaciones': especificaciones,
       'is_free_item': isFreeItem,
+      'sku': ?sku,
+      'brand': ?marca,
+      'size_spec': ?medida,
+      'location': ?ubicacion,
+      'unit_type': unidad,
+      'bulk_pack_size': ?empaque,
+      'supplier': ?proveedor,
+      'min_stock': ?minimo,
     };
   }
 }

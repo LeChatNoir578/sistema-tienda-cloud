@@ -67,7 +67,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=60)
     password: str = Field(min_length=6, max_length=200)
     nombre_tienda: str = Field(min_length=2, max_length=120)
-    business_mode: Literal["retail", "food", "livestock"] = "retail"
+    business_mode: Literal["retail", "food", "livestock", "hardware"] = "retail"
 
     @field_validator("username")
     @classmethod
@@ -196,6 +196,16 @@ class ProductoCreate(BaseModel):
     especificaciones: Optional[Especificaciones] = None
     is_free_item: bool = False
 
+    # Ferretería (opcionales, no afectan a otras tiendas).
+    sku: Optional[str] = Field(default=None, max_length=60)
+    brand: Optional[str] = Field(default=None, max_length=80)
+    size_spec: Optional[str] = Field(default=None, max_length=80)
+    location: Optional[str] = Field(default=None, max_length=120)
+    unit_type: Literal["pza", "metro", "kg", "litro", "caja", "bulto"] = "pza"
+    bulk_pack_size: Optional[float] = Field(default=None, ge=0, le=1_000_000)
+    supplier: Optional[str] = Field(default=None, max_length=120)
+    min_stock: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+
     @field_validator("nombre")
     @classmethod
     def _nombre_limpio(cls, value: str) -> str:
@@ -243,12 +253,20 @@ class ProductoOut(BaseModel):
     id: str
     nombre: str
     codigo_barras: Optional[str] = None
-    cantidad: int
+    cantidad: float
     precio_venta: float
     categoria: str
     especificaciones: Optional[Especificaciones] = None
     needs_completion: bool = False
     is_free_item: bool = False
+    sku: Optional[str] = None
+    brand: Optional[str] = None
+    size_spec: Optional[str] = None
+    location: Optional[str] = None
+    unit_type: str = "pza"
+    bulk_pack_size: Optional[float] = None
+    supplier: Optional[str] = None
+    min_stock: Optional[float] = None
     actualizado_en: Optional[datetime] = None
 
 
@@ -319,6 +337,16 @@ class ProductoUpdate(BaseModel):
         default=None, alias="category", max_length=80
     )
     is_free_item: Optional[bool] = Field(default=None, alias="isFreeItem")
+    sku: Optional[str] = Field(default=None, max_length=60)
+    brand: Optional[str] = Field(default=None, max_length=80)
+    size_spec: Optional[str] = Field(default=None, max_length=80)
+    location: Optional[str] = Field(default=None, max_length=120)
+    unit_type: Optional[
+        Literal["pza", "metro", "kg", "litro", "caja", "bulto"]
+    ] = None
+    bulk_pack_size: Optional[float] = Field(default=None, ge=0, le=1_000_000)
+    supplier: Optional[str] = Field(default=None, max_length=120)
+    min_stock: Optional[float] = Field(default=None, ge=0, le=10_000_000)
 
     @field_validator("nombre")
     @classmethod
@@ -916,7 +944,7 @@ class CheckoutPedidoOut(BaseModel):
 class StoreConfigUpdate(BaseModel):
     """Cambio de modo de negocio desde Ajustes (solo dueño)."""
 
-    business_mode: Literal["retail", "food", "livestock"]
+    business_mode: Literal["retail", "food", "livestock", "hardware"]
 
 
 class StoreSettingsUpdate(BaseModel):
@@ -1235,3 +1263,78 @@ class LivestockAssistantOut(BaseModel):
     ] = "unknown"
     animal: Optional[LivestockAnimalAI] = None
     supply: Optional[LivestockSupplyAI] = None
+
+
+# ---------------------------------------------------------------------------
+# Modo Ferretería: cotizaciones y asistente
+# ---------------------------------------------------------------------------
+class CotizacionItem(BaseModel):
+    item_id: Optional[str] = Field(default=None, max_length=60)
+    name: str = Field(min_length=1, max_length=160)
+    size_spec: Optional[str] = Field(default=None, max_length=80)
+    qty: float = Field(default=1, ge=0.001, le=1_000_000)
+    unit_type: Literal["pza", "metro", "kg", "litro", "caja", "bulto"] = "pza"
+    unit_price: float = Field(default=0, ge=0, le=100_000_000)
+    subtotal: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+
+
+class CotizacionCreate(BaseModel):
+    customer_name: Optional[str] = Field(default=None, max_length=120)
+    customer_phone: Optional[str] = Field(default=None, max_length=40)
+    project_name: Optional[str] = Field(default=None, max_length=160)
+    items: list[CotizacionItem] = Field(min_length=1, max_length=200)
+    expires_at: Optional[datetime] = None
+
+
+class CotizacionUpdate(BaseModel):
+    customer_name: Optional[str] = Field(default=None, max_length=120)
+    customer_phone: Optional[str] = Field(default=None, max_length=40)
+    project_name: Optional[str] = Field(default=None, max_length=160)
+    items: Optional[list[CotizacionItem]] = None
+    status: Optional[Literal["pending", "approved", "cancelled"]] = None
+    expires_at: Optional[datetime] = None
+
+
+class CotizacionOut(BaseModel):
+    id: str
+    customer_name: Optional[str] = None
+    customer_phone: Optional[str] = None
+    project_name: Optional[str] = None
+    items: list[CotizacionItem] = Field(default_factory=list)
+    total: float = 0
+    status: str = "pending"
+    created_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+
+
+class VoiceParseHardware(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class HardwareItemAI(BaseModel):
+    name: str = ""
+    size_spec: Optional[str] = None
+    quantity: float = 1
+    unit_type: Optional[str] = None
+    unit_price: Optional[float] = None
+
+
+class HardwareNewProductAI(BaseModel):
+    name: Optional[str] = None
+    brand: Optional[str] = None
+    size_spec: Optional[str] = None
+    location: Optional[str] = None
+    unit_type: Optional[str] = None
+    price: Optional[float] = None
+    quantity: Optional[float] = None
+    supplier: Optional[str] = None
+
+
+class HardwareAssistantOut(BaseModel):
+    action: Literal[
+        "add_to_sale", "create_quote", "create_product", "restock_product"
+    ] = "add_to_sale"
+    customer_name: Optional[str] = None
+    project_name: Optional[str] = None
+    items: list[HardwareItemAI] = Field(default_factory=list)
+    new_product: Optional[HardwareNewProductAI] = None

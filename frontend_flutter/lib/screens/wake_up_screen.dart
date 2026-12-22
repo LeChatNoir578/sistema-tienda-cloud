@@ -10,6 +10,7 @@ import '../widgets/curved_lines_loader.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
 import 'food_screen.dart';
+import 'hardware_screen.dart';
 import 'rancho_screen.dart';
 import 'login_screen.dart';
 
@@ -159,6 +160,7 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
       destino = switch (ApiConfig.businessMode) {
         'food' => FoodScreen.route(),
         'livestock' => RanchoScreen.route(),
+        'hardware' => HardwareScreen.route(),
         _ => DashboardScreen.route(),
       };
     }

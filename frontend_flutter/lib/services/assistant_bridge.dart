@@ -15,6 +15,7 @@ class AssistantContexto {
     this.abrirCobro,
     this.ejecutarComida,
     this.ejecutarGanado,
+    this.ejecutarHardware,
     this.modo = 'tienda',
   });
 
@@ -31,6 +32,9 @@ class AssistantContexto {
 
   /// En Modo Ganado: ejecuta el comando y devuelve la respuesta breve.
   final Future<String> Function(String texto)? ejecutarGanado;
+
+  /// En Modo Ferretería: ejecuta el comando y devuelve la respuesta breve.
+  final Future<String> Function(String texto)? ejecutarHardware;
 }
 
 /// Puente global entre la burbuja flotante y la pantalla activa.

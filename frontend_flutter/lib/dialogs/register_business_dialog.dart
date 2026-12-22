@@ -186,9 +186,12 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Expanded(
+                      SizedBox(
+                        width: 150,
                         child: _ModoOpcion(
                           icon: Icons.storefront_outlined,
                           label: AppSettings.t('modo_tienda_abarrotes'),
@@ -196,8 +199,8 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                           onTap: () => setState(() => _modo = 'retail'),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
+                      SizedBox(
+                        width: 150,
                         child: _ModoOpcion(
                           icon: Icons.restaurant_outlined,
                           label: AppSettings.t('modo_comida_restaurante'),
@@ -205,13 +208,22 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                           onTap: () => setState(() => _modo = 'food'),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
+                      SizedBox(
+                        width: 150,
                         child: _ModoOpcion(
                           icon: Icons.pets_outlined,
                           label: AppSettings.t('modo_ganado'),
                           selected: _modo == 'livestock',
                           onTap: () => setState(() => _modo = 'livestock'),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 150,
+                        child: _ModoOpcion(
+                          icon: Icons.handyman_outlined,
+                          label: 'Ferretería',
+                          selected: _modo == 'hardware',
+                          onTap: () => setState(() => _modo = 'hardware'),
                         ),
                       ),
                     ],

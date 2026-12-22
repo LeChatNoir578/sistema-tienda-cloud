@@ -38,6 +38,13 @@ Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
             selected: actual == 'livestock',
             onTap: () => Navigator.of(context).pop('livestock'),
           ),
+          const SizedBox(height: 8),
+          _ModoOpcion(
+            icon: Icons.handyman_outlined,
+            label: 'Modo Ferretería',
+            selected: actual == 'hardware',
+            onTap: () => Navigator.of(context).pop('hardware'),
+          ),
         ],
       ),
       actions: [

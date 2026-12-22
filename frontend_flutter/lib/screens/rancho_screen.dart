@@ -27,6 +27,7 @@ import 'dashboard_screen.dart';
 import 'deudores_screen.dart';
 import 'empleados_screen.dart';
 import 'food_screen.dart';
+import 'hardware_screen.dart';
 import 'login_screen.dart';
 
 /// Modo Ganado / Rancho: animales con genealogía y almacén de pastura.
@@ -502,6 +503,10 @@ class _RanchoScreenState extends State<RanchoScreen> {
                   if (!mounted || modo == null) return;
                   if (modo == 'food') {
                     Navigator.of(context).pushReplacement(FoodScreen.route());
+                  } else if (modo == 'hardware') {
+                    Navigator.of(
+                      context,
+                    ).pushReplacement(HardwareScreen.route());
                   } else if (modo == 'retail') {
                     Navigator.of(
                       context,

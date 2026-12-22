@@ -442,6 +442,15 @@ async def crear_producto(
         "needs_completion": (precio <= 0) and not payload.is_free_item,
         "is_free_item": payload.is_free_item,
         "client_tx_id": payload.client_tx_id,
+        # Ferretería (opcionales).
+        "sku": payload.sku,
+        "brand": payload.brand,
+        "size_spec": payload.size_spec,
+        "location": payload.location,
+        "unit_type": payload.unit_type,
+        "bulk_pack_size": payload.bulk_pack_size,
+        "supplier": payload.supplier,
+        "min_stock": payload.min_stock,
         "busqueda": _texto_busqueda(
             payload.nombre,
             payload.codigo_barras,
@@ -539,6 +548,18 @@ async def actualizar_producto(
         cambios["categoria"] = payload.categoria.strip() or CATEGORIA_GENERAL
     if "is_free_item" in campos and payload.is_free_item is not None:
         cambios["is_free_item"] = payload.is_free_item
+    for campo_hw in (
+        "sku",
+        "brand",
+        "size_spec",
+        "location",
+        "unit_type",
+        "bulk_pack_size",
+        "supplier",
+        "min_stock",
+    ):
+        if campo_hw in campos:
+            cambios[campo_hw] = getattr(payload, campo_hw)
 
     if not cambios:
         return ProductoOut(**doc_to_api(actual))
