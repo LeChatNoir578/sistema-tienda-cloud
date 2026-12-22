@@ -415,6 +415,8 @@ async def _seed_superadmin(db: AsyncIOMotorDatabase) -> None:
     email = config.SUPERADMIN_EMAIL.strip().lower()
     existente = await db.usuarios.find_one({"username": email})
     if existente is not None:
+        # La variable de entorno es la fuente de verdad: si cambias
+        # SUPERADMIN_PASSWORD en Render, el nuevo valor aplica al desplegar.
         await db.usuarios.update_one(
             {"_id": existente["_id"]},
             {
@@ -423,6 +425,9 @@ async def _seed_superadmin(db: AsyncIOMotorDatabase) -> None:
                     "rol": "superadmin",
                     "display_name": "Super Admin",
                     "active": True,
+                    "password_hash": hash_password(
+                        config.SUPERADMIN_PASSWORD
+                    ),
                 }
             },
         )
