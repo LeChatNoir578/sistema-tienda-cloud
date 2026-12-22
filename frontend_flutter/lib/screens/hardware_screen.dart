@@ -444,7 +444,6 @@ class _HardwareScreenState extends State<HardwareScreen> {
             },
             itemBuilder: (context) => [
               _ajuste('modo', Icons.swap_horiz_rounded, 'Modo de negocio'),
-              _ajuste('fiado', Icons.menu_book_rounded, 'Fiado / Libreta'),
               if (ApiConfig.isOwner)
                 _ajuste('empleados', Icons.badge_outlined, 'Empleados'),
               if (ApiConfig.isOwner)

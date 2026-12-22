@@ -24,7 +24,6 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'dashboard_screen.dart';
-import 'deudores_screen.dart';
 import 'empleados_screen.dart';
 import 'food_screen.dart';
 import 'hardware_screen.dart';
@@ -52,6 +51,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
 
   List<Animal> _animales = <Animal>[];
   List<Insumo> _insumos = <Insumo>[];
+  List<Animal> _ventas = <Animal>[];
   bool _cargando = true;
   String? _error;
 
@@ -99,10 +99,12 @@ class _RanchoScreenState extends State<RanchoScreen> {
         especie: _especie,
       );
       final insumos = await _api.getInsumos();
+      final ventas = await _api.getAnimales(estado: 'sold');
       if (!mounted) return;
       setState(() {
         _animales = animales;
         _insumos = insumos;
+        _ventas = ventas;
         _cargando = false;
       });
     } on ApiException catch (error) {
@@ -434,6 +436,8 @@ class _RanchoScreenState extends State<RanchoScreen> {
                             ),
                           ),
                         )
+                      : _seccion == 2
+                      ? _buildVentas()
                       : _seccion == 0
                       ? _buildGanado()
                       : _buildPastura(),
@@ -512,8 +516,6 @@ class _RanchoScreenState extends State<RanchoScreen> {
                       context,
                     ).pushReplacement(DashboardScreen.route());
                   }
-                case 'fiado':
-                  await Navigator.of(context).push(DeudoresScreen.route());
                 case 'empleados':
                   await Navigator.of(context).push(EmpleadosScreen.route());
                 case 'respaldo':
@@ -526,7 +528,6 @@ class _RanchoScreenState extends State<RanchoScreen> {
             },
             itemBuilder: (context) => [
               _ajuste('modo', Icons.swap_horiz_rounded, 'Modo de negocio'),
-              _ajuste('fiado', Icons.menu_book_rounded, 'Fiado / Libreta'),
               if (ApiConfig.isOwner)
                 _ajuste('empleados', Icons.badge_outlined, 'Empleados'),
               if (ApiConfig.isOwner)
@@ -581,10 +582,19 @@ class _RanchoScreenState extends State<RanchoScreen> {
           const SizedBox(width: 4),
           Expanded(
             child: _Tab(
-              label: 'Pastura y almacén',
+              label: 'Pastura',
               icon: Icons.inventory_2_outlined,
               selected: _seccion == 1,
               onTap: () => setState(() => _seccion = 1),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _Tab(
+              label: 'Ventas',
+              icon: Icons.sell_outlined,
+              selected: _seccion == 2,
+              onTap: () => setState(() => _seccion = 2),
             ),
           ),
         ],
@@ -693,6 +703,164 @@ class _RanchoScreenState extends State<RanchoScreen> {
   }
 
   // ------------------------------ Pastura ------------------------------
+  Future<void> _registrarVenta() async {
+    final vendido = await _VentaDialog.show(context, api: _api);
+    if (!mounted || vendido == null) return;
+    _snack('${vendido.nombreCorto} vendido.');
+    await _cargar();
+  }
+
+  Widget _buildVentas() {
+    final total = _ventas.fold<double>(
+      0,
+      (suma, a) => suma + (a.precioVenta ?? 0),
+    );
+    final ahora = DateTime.now();
+    final delMes = _ventas
+        .where(
+          (a) =>
+              a.vendidoEn != null &&
+              a.vendidoEn!.year == ahora.year &&
+              a.vendidoEn!.month == ahora.month,
+        )
+        .fold<double>(0, (suma, a) => suma + (a.precioVenta ?? 0));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassContainer(
+          padding: const EdgeInsets.all(14),
+          borderRadius: 16,
+          blur: 0,
+          showShadow: false,
+          borderColor: AppTheme.glassBorder,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'TOTAL VENDIDO',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.1,
+                  color: AppTheme.mint.withValues(alpha: 0.85),
+                ),
+              ),
+              Text(
+                formatMoney(total),
+                style: const TextStyle(
+                  fontSize: 30,
+                  height: 1.05,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.8,
+                  color: AppTheme.sand,
+                ),
+              ),
+              Text(
+                '${_ventas.length} animales vendidos · este mes ${formatMoney(delMes)}',
+                style: const TextStyle(fontSize: 11.5, color: AppTheme.mint),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        GlassButton(
+          label: '+ Registrar venta',
+          icon: Icons.sell_outlined,
+          filled: true,
+          tint: AppTheme.accentActual,
+          foreground: AppTheme.onAccentActual,
+          fontSize: 15,
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          onPressed: _registrarVenta,
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: _ventas.isEmpty
+              ? const GlassEmptyState(
+                  icon: Icons.sell_outlined,
+                  title: 'Sin ventas registradas',
+                  message:
+                      'Cuando vendas un animal aparecerá aquí con su precio y comprador.',
+                )
+              : ListView.builder(
+                  key: const PageStorageKey<String>('rancho_ventas'),
+                  addAutomaticKeepAlives: false,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(250),
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: _ventas.length,
+                  itemBuilder: (context, index) {
+                    final animal = _ventas[index];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: GlassContainer(
+                        padding: const EdgeInsets.all(12),
+                        borderRadius: 14,
+                        blur: 0,
+                        showShadow: false,
+                        borderColor: AppTheme.glassBorder,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.sell_outlined,
+                              size: 22,
+                              color: AppTheme.sand,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${animal.nombreCorto} · ${animal.especie}'
+                                    '${animal.raza.isEmpty ? '' : ' / ${animal.raza}'}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.ivory,
+                                    ),
+                                  ),
+                                  Text(
+                                    [
+                                      '${animal.pesoKg.toStringAsFixed(1)} kg',
+                                      if (animal.vendidoEn != null)
+                                        formatDate(animal.vendidoEn),
+                                      if ((animal.comprador ?? '').isNotEmpty)
+                                        animal.comprador!,
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.mint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              formatMoney(animal.precioVenta ?? 0),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.sand,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildPastura() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2389,6 +2557,235 @@ class _InsumoFormDialogState extends State<_InsumoFormDialog> {
         fontWeight: FontWeight.w700,
         letterSpacing: 1.1,
         color: AppTheme.mint.withValues(alpha: 0.85),
+      ),
+    );
+  }
+}
+
+/// Registra la venta de un animal activo con precio, fecha, comprador y notas.
+class _VentaDialog extends StatefulWidget {
+  const _VentaDialog({required this.api});
+
+  final ApiService api;
+
+  static Future<Animal?> show(BuildContext context, {required ApiService api}) {
+    return showDialog<Animal>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _VentaDialog(api: api),
+    );
+  }
+
+  @override
+  State<_VentaDialog> createState() => _VentaDialogState();
+}
+
+class _VentaDialogState extends State<_VentaDialog> {
+  final _precio = TextEditingController();
+  final _comprador = TextEditingController();
+  final _notas = TextEditingController();
+
+  List<Animal> _activos = <Animal>[];
+  String? _animalId;
+  DateTime _fecha = DateTime.now();
+  bool _cargando = true;
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _precio.dispose();
+    _comprador.dispose();
+    _notas.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final activos = await widget.api.getAnimales(estado: 'active');
+      if (!mounted) return;
+      setState(() {
+        _activos = activos;
+        _animalId = activos.isEmpty ? null : activos.first.id;
+        _cargando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo cargar el ganado activo.';
+        _cargando = false;
+      });
+    }
+  }
+
+  Future<void> _elegirFecha() async {
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: _fecha,
+      firstDate: DateTime.now().subtract(const Duration(days: 365 * 3)),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (elegida != null) setState(() => _fecha = elegida);
+  }
+
+  Future<void> _guardar() async {
+    if (_animalId == null) {
+      setState(() => _error = 'Elige el animal que se vendió.');
+      return;
+    }
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final vendido = await widget.api.venderAnimal(
+        _animalId!,
+        precio: double.tryParse(_precio.text.replaceAll(',', '.')),
+        comprador: _comprador.text.trim().isEmpty
+            ? null
+            : _comprador.text.trim(),
+        notas: _notas.text.trim().isEmpty ? null : _notas.text.trim(),
+        fecha: _fecha,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(vendido);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo registrar la venta.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 500,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+        ),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(20),
+            borderRadius: 24,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Registrar venta',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.ivory,
+                        ),
+                      ),
+                    ),
+                    GlassIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Cerrar',
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (_error != null) ...[
+                  GlassErrorBox(message: _error!),
+                  const SizedBox(height: 10),
+                ],
+                if (_cargando)
+                  const SizedBox(
+                    height: 80,
+                    child: GlassLoading(message: 'Cargando ganado...'),
+                  )
+                else if (_activos.isEmpty)
+                  const Text(
+                    'No hay animales activos para vender.',
+                    style: TextStyle(color: AppTheme.mint),
+                  )
+                else ...[
+                  _Selector(
+                    etiqueta: 'Elige el animal',
+                    icono: Icons.pets_outlined,
+                    valor: _animalId ?? '',
+                    opciones: [
+                      for (final a in _activos)
+                        (
+                          a.id,
+                          '${a.nombreCorto} · ${a.especie}'
+                              '${a.raza.isEmpty ? '' : ' / ${a.raza}'} · '
+                              '${a.pesoKg.toStringAsFixed(0)} kg',
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _animalId = v),
+                  ),
+                  const SizedBox(height: 10),
+                  GlassTextField(
+                    controller: _precio,
+                    hint: 'Precio de venta (\$)',
+                    icon: Icons.payments_outlined,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 10),
+                  GlassButton(
+                    label: 'Fecha: ${formatDate(_fecha)}',
+                    icon: Icons.event_rounded,
+                    onPressed: _elegirFecha,
+                  ),
+                  const SizedBox(height: 10),
+                  GlassTextField(
+                    controller: _comprador,
+                    hint: 'Comprador (opcional)',
+                    icon: Icons.person_outline_rounded,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 10),
+                  GlassTextField(
+                    controller: _notas,
+                    hint: 'Notas (opcional)',
+                    icon: Icons.notes_rounded,
+                    maxLines: 2,
+                    minLines: 1,
+                  ),
+                  const SizedBox(height: 16),
+                  GlassButton(
+                    label: 'Guardar venta',
+                    icon: Icons.check_rounded,
+                    filled: true,
+                    tint: AppTheme.accentActual,
+                    foreground: AppTheme.onAccentActual,
+                    fontSize: 16,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    loading: _guardando,
+                    onPressed: _guardando ? null : _guardar,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

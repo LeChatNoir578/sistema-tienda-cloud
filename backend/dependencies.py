@@ -148,6 +148,26 @@ async def require_superadmin(
     return usuario
 
 
+async def require_modo_retail(
+    usuario: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """El fiado / deudores solo existe en Modo Tienda (retail)."""
+    tienda_id = str(usuario.get("tienda_id") or "")
+    if ObjectId.is_valid(tienda_id):
+        tienda = await get_db().negocios.find_one(
+            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+        )
+        modo = str((tienda or {}).get("business_mode") or "retail")
+        if modo != "retail":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "El fiado / deudores solo está disponible en Modo Tienda."
+                ),
+            )
+    return usuario
+
+
 async def get_current_tienda(
     usuario: dict[str, Any] = Depends(get_current_user),
 ) -> str:

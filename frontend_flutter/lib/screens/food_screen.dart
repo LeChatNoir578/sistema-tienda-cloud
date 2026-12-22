@@ -757,7 +757,6 @@ class _FoodScreenState extends State<FoodScreen> {
               }
             },
             itemBuilder: (context) => [
-              _ajusteItem('fiado', Icons.menu_book_rounded, 'Fiado / Libreta'),
               if (ApiConfig.isOwner) ...[
                 _ajusteItem(
                   'cortes',

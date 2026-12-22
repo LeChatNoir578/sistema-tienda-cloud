@@ -19,6 +19,7 @@ from ..dependencies import (
     get_current_user,
     identidad_usuario,
     object_id_or_400,
+    require_modo_retail,
     require_owner,
 )
 from ..models import (
@@ -135,7 +136,12 @@ async def _registrar_abono_en_corte(
 
 
 # Rutas sin prefijo: se montan en /debtors y /deudores.
-_rutas = APIRouter(dependencies=[Depends(get_current_user)])
+_rutas = APIRouter(
+    dependencies=[
+        Depends(get_current_user),
+        Depends(require_modo_retail),
+    ]
+)
 
 
 @_rutas.get("", response_model=DeudorListOut)

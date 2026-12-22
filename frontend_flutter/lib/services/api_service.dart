@@ -1124,11 +1124,22 @@ class ApiService {
     return Animal.fromJson(Map<String, dynamic>.from(data));
   }
 
-  Future<Animal> venderAnimal(String id, {double? precio}) async {
+  Future<Animal> venderAnimal(
+    String id, {
+    double? precio,
+    String? comprador,
+    String? notas,
+    DateTime? fecha,
+  }) async {
     final data = await _request(
       'POST',
       '/livestock/$id/sell',
-      body: {'sale_price': ?precio},
+      body: {
+        'sale_price': ?precio,
+        'buyer_name': ?comprador,
+        'sale_notes': ?notas,
+        if (fecha != null) 'sold_at': fecha.toUtc().toIso8601String(),
+      },
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al vender el animal.');

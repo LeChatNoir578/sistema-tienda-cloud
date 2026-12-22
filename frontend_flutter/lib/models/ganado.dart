@@ -12,6 +12,8 @@ class Animal {
     this.estado = 'active',
     this.precioVenta,
     this.vendidoEn,
+    this.comprador,
+    this.notasVenta,
     this.sexo = 'unknown',
     this.madreId,
     this.padreId,
@@ -29,6 +31,8 @@ class Animal {
   final String estado; // active | sold | archived
   final double? precioVenta;
   final DateTime? vendidoEn;
+  final String? comprador;
+  final String? notasVenta;
   final String sexo; // female | male | unknown
   final String? madreId;
   final String? padreId;
@@ -57,6 +61,8 @@ class Animal {
           ? null
           : (json['sale_price'] as num).toDouble(),
       vendidoEn: fecha('sold_at'),
+      comprador: json['buyer_name']?.toString(),
+      notasVenta: json['sale_notes']?.toString(),
       sexo: (json['sex'] ?? 'unknown').toString(),
       madreId: json['mother_id']?.toString(),
       padreId: json['father_id']?.toString(),

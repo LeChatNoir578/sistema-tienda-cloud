@@ -1115,6 +1115,9 @@ class AnimalUpdate(BaseModel):
 
 class AnimalSell(BaseModel):
     sale_price: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+    buyer_name: Optional[str] = Field(default=None, max_length=120)
+    sale_notes: Optional[str] = Field(default=None, max_length=500)
+    sold_at: Optional[datetime] = None
 
 
 class AnimalOut(BaseModel):
@@ -1129,6 +1132,8 @@ class AnimalOut(BaseModel):
     status: str = "active"
     sale_price: Optional[float] = None
     sold_at: Optional[datetime] = None
+    buyer_name: Optional[str] = None
+    sale_notes: Optional[str] = None
     sex: str = "unknown"
     mother_id: Optional[str] = None
     father_id: Optional[str] = None

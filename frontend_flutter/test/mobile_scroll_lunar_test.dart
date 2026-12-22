@@ -2783,33 +2783,39 @@ void main() {
     final client = MockClient((request) async {
       final path = request.url.path;
       if (request.method == 'GET' && path.endsWith('/livestock')) {
+        final estado = request.url.queryParameters['status'];
+        final lista = <Map<String, dynamic>>[
+          {
+            'id': 'a1',
+            'tag_id': 'M-001',
+            'species': 'Borrego',
+            'breed': 'Pelibuey',
+            'weight_kg': 45.5,
+            'birth_date': '2024-01-15T00:00:00Z',
+            'status': 'active',
+            'sex': 'female',
+            'offspring_count': 2,
+          },
+          {
+            'id': 'a2',
+            'tag_id': 'V-010',
+            'species': 'Vaca',
+            'breed': 'Holstein',
+            'weight_kg': 480,
+            'birth_date': '2020-05-01T00:00:00Z',
+            'status': 'sold',
+            'sale_price': 1200,
+            'sold_at': '2026-12-01T00:00:00Z',
+            'buyer_name': 'Don Luis',
+            'sex': 'female',
+            'offspring_count': 0,
+          },
+        ];
+        final filtrada = estado == null
+            ? lista
+            : lista.where((a) => a['status'] == estado).toList();
         return http.Response(
-          jsonEncode([
-            {
-              'id': 'a1',
-              'tag_id': 'M-001',
-              'species': 'Borrego',
-              'breed': 'Pelibuey',
-              'weight_kg': 45.5,
-              'birth_date': '2024-01-15T00:00:00Z',
-              'status': 'active',
-              'sex': 'female',
-              'offspring_count': 2,
-            },
-            {
-              'id': 'a2',
-              'tag_id': 'V-010',
-              'species': 'Vaca',
-              'breed': 'Holstein',
-              'weight_kg': 480,
-              'birth_date': '2020-05-01T00:00:00Z',
-              'status': 'sold',
-              'sale_price': 1200,
-              'sold_at': '2026-12-01T00:00:00Z',
-              'sex': 'female',
-              'offspring_count': 0,
-            },
-          ]),
+          jsonEncode(filtrada),
           200,
           headers: {'content-type': 'application/json'},
         );
@@ -2863,11 +2869,17 @@ void main() {
     expect(find.text('Borrego · Pelibuey'), findsOneWidget);
     expect(find.text('45.5 kg'), findsOneWidget);
     expect(find.text('2 crías'), findsOneWidget);
-    expect(find.text('FINALIZADO'), findsOneWidget);
-    expect(find.textContaining('Vendido en'), findsOneWidget);
 
     // Pastura con alerta y ajuste rápido.
-    await tester.tap(find.text('Pastura y almacén'));
+    // Pestaña Ventas con la venta del animal vendido.
+    await tester.tap(find.text('Ventas'));
+    await tester.pump();
+    expect(find.text('TOTAL VENDIDO'), findsOneWidget);
+    expect(find.text('\$1,200.00'), findsWidgets);
+    expect(find.textContaining('1 animales vendidos'), findsOneWidget);
+    expect(find.textContaining('Don Luis'), findsOneWidget);
+
+    await tester.tap(find.text('Pastura'));
     await tester.pump();
     expect(find.text('Paca de alfalfa'), findsOneWidget);
     expect(find.textContaining('¡falta surtir!'), findsOneWidget);

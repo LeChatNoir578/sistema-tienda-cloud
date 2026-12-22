@@ -67,6 +67,8 @@ def _animal_out(doc: dict[str, Any], crias: int = 0) -> AnimalOut:
             _r(data["sale_price"]) if data.get("sale_price") is not None else None
         ),
         sold_at=data.get("sold_at"),
+        buyer_name=data.get("buyer_name"),
+        sale_notes=data.get("sale_notes"),
         sex=data.get("sex", "unknown"),
         mother_id=data.get("mother_id"),
         father_id=data.get("father_id"),
@@ -335,6 +337,7 @@ async def vender_animal(
         )
 
     ahora = _ahora()
+    fecha_venta = payload.sold_at or ahora
     precio = (
         _r(payload.sale_price) if payload.sale_price is not None else None
     )
@@ -344,7 +347,9 @@ async def vender_animal(
             "$set": {
                 "status": "sold",
                 "sale_price": precio,
-                "sold_at": ahora,
+                "sold_at": fecha_venta,
+                "buyer_name": payload.buyer_name,
+                "sale_notes": payload.sale_notes,
                 "updated_at": ahora,
             }
         },
