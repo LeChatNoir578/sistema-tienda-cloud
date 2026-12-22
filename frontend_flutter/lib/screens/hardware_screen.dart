@@ -1,8 +1,5 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
@@ -13,6 +10,7 @@ import '../models/anaquel.dart';
 import '../models/cotizacion.dart';
 import '../models/cuenta.dart';
 import '../models/producto.dart';
+import '../services/anaqueles_cache.dart';
 import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../theme/app_theme.dart';
@@ -50,6 +48,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
   List<Cotizacion> _cotizaciones = <Cotizacion>[];
   List<Producto> _productos = <Producto>[];
   List<Anaquel> _anaqueles = <Anaquel>[];
+  bool _anaquelesDelServidor = false;
   String? _anaquelFiltro; // null = todos · '' = sin anaquel · id = anaquel
   bool _cargando = true;
   String? _error;
@@ -83,37 +82,50 @@ class _HardwareScreenState extends State<HardwareScreen> {
     super.dispose();
   }
 
-  String get _anaquelesCacheKey =>
-      'cached_hardware_shelves_${ApiConfig.storeId ?? 'anon'}_hardware';
+  String get _cacheStoreId => ApiConfig.storeId ?? 'anon';
 
   Future<void> _cargarAnaquelesCache() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_anaquelesCacheKey);
-      if (raw == null || raw.isEmpty) return;
-      final datos = jsonDecode(raw);
-      if (datos is! List) return;
-      final lista = datos
-          .whereType<Map>()
-          .map((item) => Anaquel.fromJson(Map<String, dynamic>.from(item)))
-          .where((a) => a.id.isNotEmpty && a.nombre.isNotEmpty)
-          .toList();
-      if (!mounted || lista.isEmpty) return;
-      setState(() => _anaqueles = lista);
-    } catch (_) {
-      // Sin caché disponible: se usará la lista del servidor.
+    final lista = await AnaquelesCache.leer(
+      storeId: _cacheStoreId,
+      businessMode: 'hardware',
+    );
+    // Nunca pisa una respuesta más reciente del servidor.
+    if (!mounted ||
+        _anaquelesDelServidor ||
+        _anaqueles.isNotEmpty ||
+        lista == null ||
+        lista.isEmpty) {
+      return;
     }
+    setState(() => _anaqueles = lista);
   }
 
   Future<void> _guardarAnaquelesCache(List<Anaquel> lista) async {
+    await AnaquelesCache.guardar(
+      storeId: _cacheStoreId,
+      businessMode: 'hardware',
+      anaqueles: lista,
+    );
+  }
+
+  /// Recarga sólo los anaqueles (con conteo) tras asignar o borrar.
+  Future<void> _refrescarAnaqueles() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _anaquelesCacheKey,
-        jsonEncode(lista.map((a) => a.toJson()).toList()),
-      );
+      final lista = await _api.getAnaqueles();
+      await _guardarAnaquelesCache(lista);
+      if (!mounted) return;
+      setState(() {
+        _anaqueles = lista;
+        _anaquelesDelServidor = true;
+        final filtro = _anaquelFiltro;
+        if (filtro != null &&
+            filtro.isNotEmpty &&
+            !_anaqueles.any((a) => a.id == filtro)) {
+          _anaquelFiltro = null;
+        }
+      });
     } catch (_) {
-      // La caché es opcional; no bloquea la pantalla.
+      // Se conserva la lista local/caché si falla la red.
     }
   }
 
@@ -141,6 +153,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
         _cotizaciones = cotizaciones;
         if (anaqueles != null) {
           _anaqueles = anaqueles;
+          _anaquelesDelServidor = true;
           final filtro = _anaquelFiltro;
           if (filtro != null &&
               filtro.isNotEmpty &&
@@ -172,13 +185,15 @@ class _HardwareScreenState extends State<HardwareScreen> {
       ..showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
-  String? _nombreAnaquel(String? id) {
+  Anaquel? _anaquelPorId(String? id) {
     if (id == null || id.isEmpty) return null;
     for (final anaquel in _anaqueles) {
-      if (anaquel.id == id) return anaquel.nombre;
+      if (anaquel.id == id) return anaquel;
     }
     return null;
   }
+
+  String? _nombreAnaquel(String? id) => _anaquelPorId(id)?.nombre;
 
   List<Producto> get _productosFiltrados {
     final filtro = _anaquelFiltro;
@@ -210,6 +225,31 @@ class _HardwareScreenState extends State<HardwareScreen> {
     await _cargar();
   }
 
+  Future<void> _abrirProducto({Producto? producto}) async {
+    final guardado = await _ProductoHardwareDialog.show(
+      context,
+      api: _api,
+      anaqueles: _anaqueles,
+      producto: producto,
+    );
+    // Puede haberse creado un anaquel rápido dentro del formulario.
+    await _refrescarAnaqueles();
+    if (!mounted || guardado == null) return;
+    setState(() {
+      final i = _productos.indexWhere((p) => p.id == guardado.id);
+      if (i >= 0) {
+        _productos[i] = guardado;
+      } else {
+        _productos.insert(0, guardado);
+      }
+    });
+    _snack(
+      producto == null
+          ? '${guardado.nombre} agregado al inventario.'
+          : '${guardado.nombre} actualizado.',
+    );
+  }
+
   Future<void> _asignarAnaquel(Producto producto) async {
     final elegido = await _ElegirAnaquelDialog.show(
       context,
@@ -235,6 +275,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
             ? '${producto.nombre} quedó sin anaquel.'
             : '${producto.nombre} movido a ${_nombreAnaquel(nuevo) ?? 'anaquel'}.',
       );
+      await _refrescarAnaqueles();
     } on ApiException catch (error) {
       _snack(error.message);
     }
@@ -297,14 +338,18 @@ class _HardwareScreenState extends State<HardwareScreen> {
       case 'create_product':
         final nombre = (nueva['name'] ?? '').toString().trim();
         if (nombre.isEmpty) return 'Falta el nombre del producto.';
-        String? shelfId;
+        String? shelfId = (nueva['shelf_id'] ?? '').toString().trim();
+        if (shelfId.isNotEmpty && !_anaqueles.any((a) => a.id == shelfId)) {
+          shelfId = null;
+        }
         final shelfNombre = (nueva['shelf'] ?? '')
             .toString()
             .trim()
             .toLowerCase();
-        if (shelfNombre.isNotEmpty) {
+        if (shelfId == null && shelfNombre.isNotEmpty) {
           for (final anaquel in _anaqueles) {
-            if (anaquel.nombre.toLowerCase() == shelfNombre) {
+            if (anaquel.nombre.toLowerCase() == shelfNombre ||
+                (anaquel.codigo ?? '').toLowerCase() == shelfNombre) {
               shelfId = anaquel.id;
               break;
             }
@@ -803,6 +848,17 @@ class _HardwareScreenState extends State<HardwareScreen> {
               ),
             ),
           ),
+        GlassButton(
+          label: '+ Nuevo producto',
+          icon: Icons.add_rounded,
+          filled: true,
+          tint: AppTheme.acentoHardware,
+          foreground: AppTheme.onAccentForMode('hardware'),
+          fontSize: 14.5,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          onPressed: () => _abrirProducto(),
+        ),
+        const SizedBox(height: 8),
         _buildFiltroAnaqueles(),
         const SizedBox(height: 8),
         Expanded(
@@ -840,7 +896,8 @@ class _HardwareScreenState extends State<HardwareScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: _ProductoHardwareCard(
                         producto: producto,
-                        anaquelNombre: _nombreAnaquel(producto.shelfId),
+                        anaquel: _anaquelPorId(producto.shelfId),
+                        onEditar: () => _abrirProducto(producto: producto),
                         onAsignarAnaquel: () => _asignarAnaquel(producto),
                         onSurtir: () async {
                           try {
@@ -879,80 +936,58 @@ class _HardwareScreenState extends State<HardwareScreen> {
         .length;
     final chips = <Widget>[
       _AnaquelChip(
+        key: const ValueKey('anaquel-chip-todos'),
         label: 'Todos',
         selected: _anaquelFiltro == null,
         onTap: () => setState(() => _anaquelFiltro = null),
       ),
       for (final anaquel in _anaqueles)
         _AnaquelChip(
+          key: ValueKey('anaquel-chip-${anaquel.id}'),
           label: anaquel.nombre,
           selected: _anaquelFiltro == anaquel.id,
           onTap: () => setState(() {
             _anaquelFiltro = _anaquelFiltro == anaquel.id ? null : anaquel.id;
           }),
         ),
-      if (sinAnaquel > 0)
-        _AnaquelChip(
-          label: 'Sin anaquel',
-          selected: _anaquelFiltro == '',
-          onTap: () => setState(() {
-            _anaquelFiltro = _anaquelFiltro == '' ? null : '';
-          }),
-        ),
-    ];
-    return SizedBox(
-      height: 48,
-      child: Row(
-        children: [
-          Expanded(
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              addAutomaticKeepAlives: false,
-              itemCount: chips.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) => Center(child: chips[index]),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: _abrirGestorAnaqueles,
-              child: Container(
-                height: 46,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentActual.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppTheme.accentActual.withValues(alpha: 0.55),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.storage_rounded,
-                      size: 17,
-                      color: AppTheme.accentActual,
-                    ),
-                    const SizedBox(width: 5),
-                    const Text(
-                      'Anaqueles',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.ivory,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
+      _AnaquelChip(
+        key: const ValueKey('anaquel-chip-sin'),
+        label: sinAnaquel > 0 ? 'Sin asignar ($sinAnaquel)' : 'Sin asignar',
+        selected: _anaquelFiltro == '',
+        onTap: () => setState(() {
+          _anaquelFiltro = _anaquelFiltro == '' ? null : '';
+        }),
       ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 48,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < chips.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Center(child: chips[i]),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        GlassButton(
+          label: 'Gestionar anaqueles',
+          icon: Icons.storage_rounded,
+          filled: true,
+          tint: AppTheme.acentoHardware,
+          foreground: AppTheme.onAccentForMode('hardware'),
+          fontSize: 12.5,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          onPressed: _abrirGestorAnaqueles,
+        ),
+      ],
     );
   }
 }
@@ -1123,14 +1158,16 @@ class _ProductoHardwareCard extends StatelessWidget {
     required this.producto,
     required this.onSurtir,
     required this.onAgregar,
-    this.anaquelNombre,
+    required this.onEditar,
+    this.anaquel,
     this.onAsignarAnaquel,
   });
 
   final Producto producto;
   final VoidCallback onSurtir;
   final VoidCallback onAgregar;
-  final String? anaquelNombre;
+  final VoidCallback onEditar;
+  final Anaquel? anaquel;
   final VoidCallback? onAsignarAnaquel;
 
   @override
@@ -1150,90 +1187,125 @@ class _ProductoHardwareCard extends StatelessWidget {
             ? [AppTheme.danger.withValues(alpha: 0.12), const Color(0xB31F3B40)]
             : const [Color(0xCC334B51), Color(0xB31F3B40)],
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  producto.nombre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.ivory,
-                  ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      producto.nombre,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                    Text(
+                      [
+                        if ((producto.marca ?? '').isNotEmpty) producto.marca!,
+                        if ((producto.medida ?? '').isNotEmpty)
+                          producto.medida!,
+                        if ((producto.ubicacion ?? '').isNotEmpty)
+                          producto.ubicacion!,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.mint,
+                      ),
+                    ),
+                    Text(
+                      '${producto.cantidad.toStringAsFixed(producto.cantidad % 1 == 0 ? 0 : 2)} ${producto.unidad}'
+                      '${bajo ? ' · ¡resurtir!' : ''}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: bajo ? AppTheme.danger : AppTheme.mint,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  [
-                    if ((producto.marca ?? '').isNotEmpty) producto.marca!,
-                    if ((producto.medida ?? '').isNotEmpty) producto.medida!,
-                    if ((producto.ubicacion ?? '').isNotEmpty)
-                      producto.ubicacion!,
-                    if ((anaquelNombre ?? '').isNotEmpty)
-                      'Anaquel: $anaquelNombre',
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppTheme.mint),
+              ),
+              Text(
+                formatMoney(producto.precioVenta),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.sand,
                 ),
-                Text(
-                  '${producto.cantidad.toStringAsFixed(producto.cantidad % 1 == 0 ? 0 : 2)} ${producto.unidad}'
-                  '${bajo ? ' · ¡resurtir!' : ''}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: bajo ? AppTheme.danger : AppTheme.mint,
-                  ),
+              ),
+              const SizedBox(width: 6),
+              GlassIconButton(
+                icon: Icons.edit_outlined,
+                size: 34,
+                iconSize: 17,
+                color: AppTheme.sand,
+                tooltip: 'Editar producto',
+                onPressed: onEditar,
+              ),
+              if (onAsignarAnaquel != null)
+                GlassIconButton(
+                  icon: Icons.storage_rounded,
+                  size: 34,
+                  iconSize: 17,
+                  color: AppTheme.acentoHardware,
+                  tooltip: 'Asignar anaquel',
+                  onPressed: onAsignarAnaquel,
                 ),
-              ],
+              GlassIconButton(
+                icon: Icons.add_box_outlined,
+                size: 34,
+                iconSize: 17,
+                color: AppTheme.mint,
+                tooltip: 'Surtir +1',
+                onPressed: onSurtir,
+              ),
+              GlassIconButton(
+                icon: Icons.add_shopping_cart_rounded,
+                size: 34,
+                iconSize: 17,
+                color: AppTheme.sand,
+                tooltip: 'Agregar a la venta',
+                onPressed: onAgregar,
+              ),
+            ],
+          ),
+          if (anaquel != null) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: GlassChip(
+                label: _recorte(anaquel!.etiqueta),
+                icon: Icons.storage_rounded,
+                color: AppTheme.acentoHardware,
+                textColor: AppTheme.ivory,
+                fontSize: 9.5,
+              ),
             ),
-          ),
-          Text(
-            formatMoney(producto.precioVenta),
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.sand,
-            ),
-          ),
-          const SizedBox(width: 6),
-          if (onAsignarAnaquel != null)
-            GlassIconButton(
-              icon: Icons.storage_rounded,
-              size: 34,
-              iconSize: 17,
-              color: AppTheme.accentActual,
-              tooltip: 'Asignar anaquel',
-              onPressed: onAsignarAnaquel,
-            ),
-          GlassIconButton(
-            icon: Icons.add_box_outlined,
-            size: 34,
-            iconSize: 17,
-            color: AppTheme.mint,
-            tooltip: 'Surtir +1',
-            onPressed: onSurtir,
-          ),
-          GlassIconButton(
-            icon: Icons.add_shopping_cart_rounded,
-            size: 34,
-            iconSize: 17,
-            color: AppTheme.sand,
-            tooltip: 'Agregar a la venta',
-            onPressed: onAgregar,
-          ),
+          ],
         ],
       ),
     );
+  }
+
+  /// Texto corto para que el badge quepa en pantallas de 390 px.
+  String _recorte(String texto, [int max = 18]) {
+    return texto.length <= max ? texto : '${texto.substring(0, max - 1)}…';
   }
 }
 
 class _AnaquelChip extends StatelessWidget {
   const _AnaquelChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -1256,11 +1328,11 @@ class _AnaquelChip extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected
-                ? AppTheme.accentActual
+                ? AppTheme.acentoHardware
                 : AppTheme.glassSurface.withValues(alpha: 0.85),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? AppTheme.accentActual : AppTheme.glassBorder,
+              color: selected ? AppTheme.acentoHardware : AppTheme.glassBorder,
             ),
           ),
           child: Text(
@@ -1270,7 +1342,9 @@ class _AnaquelChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-              color: selected ? AppTheme.onAccentActual : AppTheme.ivory,
+              color: selected
+                  ? AppTheme.onAccentForMode('hardware')
+                  : AppTheme.ivory,
             ),
           ),
         ),
@@ -1318,7 +1392,7 @@ class _ElegirAnaquelDialog extends StatelessWidget {
                     ? Icons.radio_button_checked_rounded
                     : Icons.radio_button_unchecked_rounded,
                 size: 20,
-                color: selected ? AppTheme.accentActual : AppTheme.mint,
+                color: selected ? AppTheme.acentoHardware : AppTheme.mint,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1354,11 +1428,11 @@ class _ElegirAnaquelDialog extends StatelessWidget {
           child: ListView(
             shrinkWrap: true,
             children: [
-              _opcion(context, 'Sin anaquel', (actual ?? '').isEmpty, ''),
+              _opcion(context, 'Sin asignar', (actual ?? '').isEmpty, ''),
               for (final anaquel in anaqueles)
                 _opcion(
                   context,
-                  anaquel.nombre,
+                  anaquel.etiqueta,
                   actual == anaquel.id,
                   anaquel.id,
                 ),
@@ -1366,7 +1440,7 @@ class _ElegirAnaquelDialog extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text(
-                    'Aún no hay anaqueles. Créalos con el botón "Anaqueles".',
+                    'Aún no hay anaqueles. Créalos con "Gestionar anaqueles".',
                     style: TextStyle(fontSize: 12.5, color: AppTheme.mint),
                   ),
                 ),
@@ -1378,6 +1452,117 @@ class _ElegirAnaquelDialog extends StatelessWidget {
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancelar'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Alta/edición de un anaquel: nombre obligatorio, código y descripción.
+class _AnaquelFormDialog extends StatefulWidget {
+  const _AnaquelFormDialog({this.anaquel});
+
+  final Anaquel? anaquel;
+
+  static Future<({String nombre, String codigo, String descripcion})?> show(
+    BuildContext context, {
+    Anaquel? anaquel,
+  }) {
+    return showDialog<({String nombre, String codigo, String descripcion})>(
+      context: context,
+      builder: (_) => _AnaquelFormDialog(anaquel: anaquel),
+    );
+  }
+
+  @override
+  State<_AnaquelFormDialog> createState() => _AnaquelFormDialogState();
+}
+
+class _AnaquelFormDialogState extends State<_AnaquelFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nombre;
+  late final TextEditingController _codigo;
+  late final TextEditingController _descripcion;
+
+  @override
+  void initState() {
+    super.initState();
+    _nombre = TextEditingController(text: widget.anaquel?.nombre ?? '');
+    _codigo = TextEditingController(text: widget.anaquel?.codigo ?? '');
+    _descripcion = TextEditingController(
+      text: widget.anaquel?.descripcion ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _codigo.dispose();
+    _descripcion.dispose();
+    super.dispose();
+  }
+
+  void _guardar() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop((
+      nombre: _nombre.text.trim(),
+      codigo: _codigo.text.trim(),
+      descripcion: _descripcion.text.trim(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editando = widget.anaquel != null;
+    return AlertDialog(
+      backgroundColor: AppTheme.glassSurface,
+      title: Text(editando ? 'Editar anaquel' : 'Nuevo anaquel'),
+      content: SizedBox(
+        width: 380,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GlassTextField(
+                controller: _nombre,
+                hint: 'Nombre obligatorio (ej. Plomería)',
+                icon: Icons.storage_rounded,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
+                validator: (valor) => (valor ?? '').trim().isEmpty
+                    ? 'Escribe el nombre del anaquel.'
+                    : null,
+              ),
+              const SizedBox(height: 8),
+              GlassTextField(
+                controller: _codigo,
+                hint: 'Código / etiqueta (opcional, ej. A-1)',
+                icon: Icons.tag_rounded,
+                textInputAction: TextInputAction.next,
+              ),
+              const SizedBox(height: 8),
+              GlassTextField(
+                controller: _descripcion,
+                hint: 'Descripción (opcional)',
+                icon: Icons.notes_rounded,
+                maxLines: 2,
+                minLines: 1,
+                keyboardType: TextInputType.multiline,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          onPressed: _guardar,
+          child: Text(editando ? 'Guardar' : 'Crear'),
         ),
       ],
     );
@@ -1406,7 +1591,6 @@ class _GestorAnaquelesDialog extends StatefulWidget {
 }
 
 class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
-  final _nuevo = TextEditingController();
   late List<Anaquel> _lista;
   bool _ocupado = false;
   String? _error;
@@ -1415,37 +1599,34 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
   void initState() {
     super.initState();
     _lista = List<Anaquel>.from(widget.anaqueles);
-  }
-
-  @override
-  void dispose() {
-    _nuevo.dispose();
-    super.dispose();
+    _ordenar();
   }
 
   void _ordenar() {
-    _lista.sort(
-      (a, b) => a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase()),
-    );
+    _lista.sort((a, b) {
+      final porOrden = a.orden.compareTo(b.orden);
+      if (porOrden != 0) return porOrden;
+      return a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
+    });
   }
 
   Future<void> _agregar() async {
-    final nombre = _nuevo.text.trim();
-    if (nombre.isEmpty) {
-      setState(() => _error = 'Escribe el nombre del anaquel.');
-      return;
-    }
+    final datos = await _AnaquelFormDialog.show(context);
+    if (!mounted || datos == null) return;
     setState(() {
       _ocupado = true;
       _error = null;
     });
     try {
-      final creado = await widget.api.crearAnaquel(nombre);
+      final creado = await widget.api.crearAnaquel(
+        datos.nombre,
+        codigo: datos.codigo,
+        descripcion: datos.descripcion,
+      );
       if (!mounted) return;
       setState(() {
         _lista = [..._lista, creado];
         _ordenar();
-        _nuevo.clear();
         _ocupado = false;
       });
     } on ApiException catch (error) {
@@ -1463,35 +1644,9 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
     }
   }
 
-  Future<void> _renombrar(Anaquel anaquel) async {
-    final controlador = TextEditingController(text: anaquel.nombre);
-    final nuevo = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.glassSurface,
-        title: const Text('Renombrar anaquel'),
-        content: GlassTextField(
-          controller: controlador,
-          hint: 'Nombre del anaquel',
-          icon: Icons.edit_outlined,
-          autofocus: true,
-          onSubmitted: (valor) => Navigator.of(context).pop(valor),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controlador.text),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    controlador.dispose();
-    final limpio = (nuevo ?? '').trim();
-    if (limpio.isEmpty || limpio == anaquel.nombre || !mounted) return;
+  Future<void> _editar(Anaquel anaquel) async {
+    final datos = await _AnaquelFormDialog.show(context, anaquel: anaquel);
+    if (!mounted || datos == null) return;
     setState(() {
       _ocupado = true;
       _error = null;
@@ -1499,7 +1654,9 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
     try {
       final actualizado = await widget.api.actualizarAnaquel(
         anaquel.id,
-        limpio,
+        datos.nombre,
+        codigo: datos.codigo,
+        descripcion: datos.descripcion,
       );
       if (!mounted) return;
       setState(() {
@@ -1517,7 +1674,7 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'No se pudo renombrar el anaquel.';
+        _error = 'No se pudo editar el anaquel.';
         _ocupado = false;
       });
     }
@@ -1530,8 +1687,12 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
         backgroundColor: AppTheme.glassSurface,
         title: const Text('¿Borrar anaquel?'),
         content: Text(
-          'Los productos de "${anaquel.nombre}" se conservan, pero quedarán '
-          'sin anaquel.',
+          anaquel.productos > 0
+              ? 'El anaquel "${anaquel.nombre}" tiene '
+                    '${anaquel.productos} producto(s) asignados. '
+                    'Los productos NO se borrarán: quedarán sin anaquel.'
+              : 'Se eliminará "${anaquel.nombre}". No tiene productos '
+                    'asignados.',
         ),
         actions: [
           TextButton(
@@ -1578,7 +1739,11 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
       backgroundColor: AppTheme.glassSurface,
       title: Row(
         children: [
-          Icon(Icons.storage_rounded, color: AppTheme.accentActual, size: 22),
+          const Icon(
+            Icons.storage_rounded,
+            color: AppTheme.acentoHardware,
+            size: 22,
+          ),
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
@@ -1607,33 +1772,16 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
                 GlassErrorBox(message: _error!),
                 const SizedBox(height: 10),
               ],
-              Row(
-                children: [
-                  Expanded(
-                    child: GlassTextField(
-                      controller: _nuevo,
-                      hint: 'Nuevo anaquel (ej. Plomería)',
-                      icon: Icons.add_rounded,
-                      textInputAction: TextInputAction.done,
-                      enabled: !_ocupado,
-                      onSubmitted: (_) => _agregar(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 110,
-                    height: 48,
-                    child: GlassButton(
-                      label: 'Agregar',
-                      icon: Icons.add_rounded,
-                      primary: true,
-                      fontSize: 13,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      loading: _ocupado,
-                      onPressed: _ocupado ? null : _agregar,
-                    ),
-                  ),
-                ],
+              GlassButton(
+                label: '+ Nuevo anaquel',
+                icon: Icons.add_rounded,
+                filled: true,
+                tint: AppTheme.acentoHardware,
+                foreground: AppTheme.onAccentForMode('hardware'),
+                fontSize: 13.5,
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                loading: _ocupado,
+                onPressed: _ocupado ? null : _agregar,
               ),
               const SizedBox(height: 12),
               Flexible(
@@ -1657,19 +1805,58 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
                         itemBuilder: (context, index) {
                           final anaquel = _lista[index];
                           return ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 48),
+                            constraints: const BoxConstraints(minHeight: 56),
                             child: Row(
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    anaquel.nombre,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppTheme.ivory,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            anaquel.nombre,
+                                            style: const TextStyle(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.ivory,
+                                            ),
+                                          ),
+                                          if ((anaquel.codigo ?? '').isNotEmpty)
+                                            GlassChip(
+                                              label: anaquel.codigo!,
+                                              color: AppTheme.acentoHardware,
+                                              textColor: AppTheme.ivory,
+                                              fontSize: 9.5,
+                                            ),
+                                        ],
+                                      ),
+                                      if ((anaquel.descripcion ?? '')
+                                          .isNotEmpty)
+                                        Text(
+                                          anaquel.descripcion!,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppTheme.mint,
+                                          ),
+                                        ),
+                                      Text(
+                                        '${anaquel.productos} producto(s)',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.acentoHardware,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 GlassIconButton(
@@ -1677,17 +1864,17 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
                                   size: 36,
                                   iconSize: 18,
                                   color: AppTheme.sand,
-                                  tooltip: 'Renombrar',
+                                  tooltip: 'Editar anaquel',
                                   onPressed: _ocupado
                                       ? null
-                                      : () => _renombrar(anaquel),
+                                      : () => _editar(anaquel),
                                 ),
                                 GlassIconButton(
                                   icon: Icons.delete_outline_rounded,
                                   size: 36,
                                   iconSize: 18,
                                   color: AppTheme.roseMuted,
-                                  tooltip: 'Borrar',
+                                  tooltip: 'Borrar anaquel',
                                   onPressed: _ocupado
                                       ? null
                                       : () => _eliminar(anaquel),
@@ -1708,6 +1895,444 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
           child: const Text('Listo'),
         ),
       ],
+    );
+  }
+}
+
+/// Alta/edición de un producto de ferretería con su anaquel.
+class _ProductoHardwareDialog extends StatefulWidget {
+  const _ProductoHardwareDialog({
+    required this.api,
+    required this.anaqueles,
+    this.producto,
+  });
+
+  final ApiService api;
+  final List<Anaquel> anaqueles;
+  final Producto? producto;
+
+  static Future<Producto?> show(
+    BuildContext context, {
+    required ApiService api,
+    required List<Anaquel> anaqueles,
+    Producto? producto,
+  }) {
+    return showDialog<Producto>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _ProductoHardwareDialog(
+        api: api,
+        anaqueles: anaqueles,
+        producto: producto,
+      ),
+    );
+  }
+
+  @override
+  State<_ProductoHardwareDialog> createState() =>
+      _ProductoHardwareDialogState();
+}
+
+class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _nombre = TextEditingController();
+  final _marca = TextEditingController();
+  final _medida = TextEditingController();
+  final _ubicacion = TextEditingController();
+  final _precio = TextEditingController();
+  final _cantidad = TextEditingController(text: '1');
+  final _proveedor = TextEditingController();
+  final _minimo = TextEditingController();
+
+  late List<Anaquel> _anaqueles;
+  String? _shelfId;
+  String _unidad = 'pza';
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _anaqueles = List<Anaquel>.from(widget.anaqueles);
+    final producto = widget.producto;
+    if (producto != null) {
+      _nombre.text = producto.nombre;
+      _marca.text = producto.marca ?? '';
+      _medida.text = producto.medida ?? '';
+      _ubicacion.text = producto.ubicacion ?? '';
+      _precio.text = producto.precioVenta == 0
+          ? ''
+          : producto.precioVenta.toStringAsFixed(2);
+      _cantidad.text = producto.cantidad.toString();
+      _proveedor.text = producto.proveedor ?? '';
+      _minimo.text = producto.minimo == null
+          ? ''
+          : producto.minimo!.toStringAsFixed(1);
+      _shelfId = producto.shelfId;
+      _unidad = producto.unidad;
+    }
+    // Evita valores fuera de catálogo (anaquel borrado o unidad antigua).
+    if (_shelfId != null && !_anaqueles.any((a) => a.id == _shelfId)) {
+      _shelfId = null;
+    }
+    const unidades = {'pza', 'metro', 'kg', 'litro', 'caja', 'bulto'};
+    if (!unidades.contains(_unidad)) _unidad = 'pza';
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _marca.dispose();
+    _medida.dispose();
+    _ubicacion.dispose();
+    _precio.dispose();
+    _cantidad.dispose();
+    _proveedor.dispose();
+    _minimo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _crearAnaquelRapido() async {
+    final datos = await _AnaquelFormDialog.show(context);
+    if (!mounted || datos == null) return;
+    try {
+      final creado = await widget.api.crearAnaquel(
+        datos.nombre,
+        codigo: datos.codigo,
+        descripcion: datos.descripcion,
+      );
+      if (!mounted) return;
+      setState(() {
+        _anaqueles = [..._anaqueles, creado];
+        _shelfId = creado.id;
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _guardar() async {
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final precio = parseDecimal(_precio.text);
+    final cantidad = int.tryParse(_cantidad.text.trim());
+    if (precio == null || precio < 0) {
+      setState(() => _error = 'El precio debe ser un número válido.');
+      return;
+    }
+    if (cantidad == null || cantidad < 0) {
+      setState(() => _error = 'La cantidad debe ser un entero válido.');
+      return;
+    }
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final Producto guardado;
+      if (widget.producto == null) {
+        guardado = await widget.api.crearProducto(
+          ProductoInput(
+            nombre: _nombre.text.trim(),
+            cantidad: cantidad,
+            precioVenta: precio,
+            categoria: 'Ferretería',
+            marca: _texto(_marca),
+            medida: _texto(_medida),
+            ubicacion: _texto(_ubicacion),
+            shelfId: _shelfId,
+            unidad: _unidad,
+            proveedor: _texto(_proveedor),
+            minimo: parseDecimal(_minimo.text),
+            modulo: 'hardware',
+          ),
+        );
+      } else {
+        guardado = await widget.api
+            .actualizarProductoCampos(widget.producto!.id, {
+              'nombre': _nombre.text.trim(),
+              'cantidad': cantidad,
+              'precio_venta': precio,
+              'categoria': 'Ferretería',
+              'modulo': 'hardware',
+              'brand': _texto(_marca),
+              'size_spec': _texto(_medida),
+              'location': _texto(_ubicacion),
+              'shelf_id': _shelfId,
+              'unit_type': _unidad,
+              'supplier': _texto(_proveedor),
+              'min_stock': parseDecimal(_minimo.text),
+            });
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(guardado);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo guardar el producto.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  String? _texto(TextEditingController controlador) {
+    final limpio = controlador.text.trim();
+    return limpio.isEmpty ? null : limpio;
+  }
+
+  Widget _selector({
+    required String etiqueta,
+    required IconData icono,
+    required String valor,
+    required List<(String, String)> opciones,
+    required ValueChanged<String> onChanged,
+    Widget? extra,
+  }) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.velvetSurface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.glassBorder),
+      ),
+      child: Row(
+        children: [
+          Icon(icono, size: 18, color: AppTheme.mint),
+          const SizedBox(width: 8),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: valor,
+                isExpanded: true,
+                dropdownColor: AppTheme.glassSurface,
+                style: const TextStyle(
+                  color: AppTheme.ivory,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                hint: Text(
+                  etiqueta,
+                  style: const TextStyle(color: AppTheme.mint, fontSize: 13.5),
+                ),
+                items: [
+                  for (final (v, l) in opciones)
+                    DropdownMenuItem<String>(
+                      value: v,
+                      child: Text(
+                        l,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => onChanged(v ?? ''),
+              ),
+            ),
+          ),
+          ?extra,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editando = widget.producto != null;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 560,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+        ),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(20),
+            borderRadius: 24,
+            blur: 0,
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          editando ? 'Editar producto' : 'Nuevo producto',
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ivory,
+                          ),
+                        ),
+                      ),
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: 'Cerrar',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (_error != null) ...[
+                    GlassErrorBox(message: _error!),
+                    const SizedBox(height: 10),
+                  ],
+                  GlassTextField(
+                    controller: _nombre,
+                    hint: 'Nombre del producto',
+                    icon: Icons.handyman_rounded,
+                    textInputAction: TextInputAction.next,
+                    validator: (valor) => (valor ?? '').trim().isEmpty
+                        ? 'Escribe el nombre del producto.'
+                        : null,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GlassTextField(
+                          controller: _marca,
+                          hint: 'Marca',
+                          icon: Icons.sell_outlined,
+                          textInputAction: TextInputAction.next,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GlassTextField(
+                          controller: _medida,
+                          hint: 'Medida / calibre',
+                          icon: Icons.straighten_rounded,
+                          textInputAction: TextInputAction.next,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _selector(
+                    etiqueta: 'Anaquel / Sección',
+                    icono: Icons.storage_rounded,
+                    valor: _shelfId ?? '',
+                    opciones: [
+                      ('', 'Sin asignar'),
+                      for (final a in _anaqueles) (a.id, a.etiqueta),
+                    ],
+                    onChanged: (v) =>
+                        setState(() => _shelfId = v.isEmpty ? null : v),
+                    extra: GlassIconButton(
+                      icon: Icons.add_rounded,
+                      size: 32,
+                      iconSize: 18,
+                      color: AppTheme.acentoHardware,
+                      tooltip: 'Nuevo anaquel',
+                      onPressed: _guardando ? null : _crearAnaquelRapido,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  GlassTextField(
+                    controller: _ubicacion,
+                    hint: 'Ubicación libre (ej. Repisa 3)',
+                    icon: Icons.place_outlined,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GlassTextField(
+                          controller: _precio,
+                          hint: 'Precio',
+                          icon: Icons.payments_outlined,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          validator: (valor) =>
+                              parseDecimal(valor ?? '') == null
+                              ? 'Precio inválido.'
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GlassTextField(
+                          controller: _cantidad,
+                          hint: 'Cantidad',
+                          icon: Icons.inventory_2_outlined,
+                          keyboardType: TextInputType.number,
+                          validator: (valor) =>
+                              int.tryParse((valor ?? '').trim()) == null
+                              ? 'Cantidad inválida.'
+                              : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _selector(
+                          etiqueta: 'Unidad',
+                          icono: Icons.scale_outlined,
+                          valor: _unidad,
+                          opciones: const [
+                            ('pza', 'Pieza'),
+                            ('metro', 'Metro'),
+                            ('kg', 'Kilogramo'),
+                            ('litro', 'Litro'),
+                            ('caja', 'Caja'),
+                            ('bulto', 'Bulto'),
+                          ],
+                          onChanged: (v) => setState(() => _unidad = v),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GlassTextField(
+                          controller: _minimo,
+                          hint: 'Mínimo',
+                          icon: Icons.warning_amber_rounded,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  GlassTextField(
+                    controller: _proveedor,
+                    hint: 'Proveedor (opcional)',
+                    icon: Icons.local_shipping_outlined,
+                    textInputAction: TextInputAction.done,
+                  ),
+                  const SizedBox(height: 16),
+                  GlassButton(
+                    label: editando ? 'Guardar cambios' : 'Guardar producto',
+                    icon: Icons.save_outlined,
+                    filled: true,
+                    tint: AppTheme.acentoHardware,
+                    foreground: AppTheme.onAccentForMode('hardware'),
+                    fontSize: 15.5,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    loading: _guardando,
+                    onPressed: _guardando ? null : _guardar,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

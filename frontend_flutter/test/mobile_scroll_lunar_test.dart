@@ -23,8 +23,10 @@ import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/manual_amount_pad.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
+import 'package:sistema_tienda_cloud/services/anaqueles_cache.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
 import 'package:sistema_tienda_cloud/services/empleados_cache.dart';
+import 'package:sistema_tienda_cloud/models/anaquel.dart';
 import 'package:sistema_tienda_cloud/models/cuenta.dart';
 import 'package:sistema_tienda_cloud/models/empleado.dart';
 import 'package:sistema_tienda_cloud/models/producto.dart';
@@ -1695,6 +1697,98 @@ void main() {
     expect(
       prefs.getKeys().where((k) => k.startsWith(EmpleadosCache.prefijo)),
       isEmpty,
+    );
+  });
+
+  test('AnaquelesCache: clave por tienda y giro, sin mezclarse', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(ApiConfig.clearSession);
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Ferretería A',
+      role: 'owner',
+      businessMode: 'hardware',
+      storeId: 'store-A',
+    );
+
+    expect(
+      AnaquelesCache.clave(storeId: 'store-A', businessMode: 'hardware'),
+      'cached_hardware_shelves_store-A_hardware',
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await AnaquelesCache.guardar(
+      storeId: 'store-A',
+      businessMode: 'hardware',
+      anaqueles: const [
+        Anaquel(
+          id: 's1',
+          nombre: 'Plomería',
+          codigo: 'A-1',
+          descripcion: 'Codos y niples',
+          productos: 2,
+        ),
+      ],
+    );
+    await AnaquelesCache.guardar(
+      storeId: 'store-B',
+      businessMode: 'hardware',
+      anaqueles: const [Anaquel(id: 's2', nombre: 'Tornillería')],
+    );
+
+    expect(prefs.getString('cached_hardware_shelves'), isNull);
+    expect(
+      prefs.getString('cached_hardware_shelves_store-A_hardware'),
+      contains('Plomería'),
+    );
+    expect(
+      prefs.getString('cached_hardware_shelves_store-B_hardware'),
+      contains('Tornillería'),
+    );
+    final leidos = await AnaquelesCache.leer(
+      storeId: 'store-A',
+      businessMode: 'hardware',
+    );
+    expect(leidos, hasLength(1));
+    expect(leidos!.first.codigo, 'A-1');
+    expect(leidos.first.productos, 2);
+    // Otro giro no comparte la caché.
+    expect(
+      await AnaquelesCache.leer(storeId: 'store-A', businessMode: 'retail'),
+      isNull,
+    );
+
+    // Cerrar sesión borra memoria y disco.
+    await ApiConfig.clearSession();
+    expect(
+      prefs.getKeys().where((k) => k.startsWith(AnaquelesCache.prefijo)),
+      isEmpty,
+    );
+    expect(
+      AnaquelesCache.memoria(storeId: 'store-A', businessMode: 'hardware'),
+      isNull,
+    );
+
+    // Cambiar de giro también limpia.
+    await ApiConfig.saveSession(
+      token: 't2',
+      tienda: 'Ferretería A',
+      role: 'owner',
+      businessMode: 'hardware',
+      storeId: 'store-A',
+    );
+    await AnaquelesCache.guardar(
+      storeId: 'store-A',
+      businessMode: 'hardware',
+      anaqueles: const [Anaquel(id: 's3', nombre: 'Pintura')],
+    );
+    await ApiConfig.setBusinessMode('retail');
+    expect(
+      prefs.getKeys().where((k) => k.startsWith(AnaquelesCache.prefijo)),
+      isEmpty,
+    );
+    expect(
+      AnaquelesCache.memoria(storeId: 'store-A', businessMode: 'hardware'),
+      isNull,
     );
   });
 
@@ -4017,19 +4111,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('Todos'), findsOneWidget);
-    expect(find.text('Plomería'), findsOneWidget);
-    expect(find.text('Anaqueles'), findsWidgets);
-    expect(find.textContaining('Anaquel: Plomería'), findsOneWidget);
+    // Chip del filtro + badge del producto asignado.
+    expect(find.text('Plomería'), findsNWidgets(2));
+    expect(find.text('Gestionar anaqueles'), findsOneWidget);
     expect(find.text('Codo PVC'), findsOneWidget);
     expect(find.text('Martillo'), findsOneWidget);
 
     // Filtra por anaquel.
-    await tester.tap(find.text('Plomería'));
+    await tester.tap(find.byKey(const ValueKey('anaquel-chip-s1')));
     await tester.pump();
     expect(find.text('Codo PVC'), findsOneWidget);
     expect(find.text('Martillo'), findsNothing);
 
-    await tester.tap(find.text('Todos'));
+    await tester.tap(find.byKey(const ValueKey('anaquel-chip-todos')));
     await tester.pump();
     expect(find.text('Martillo'), findsOneWidget);
 
@@ -4040,19 +4134,357 @@ void main() {
       contains('Plomería'),
     );
 
-    // Asigna "Sin anaquel" al primer producto.
+    // Asigna "Sin asignar" al primer producto.
     await tester.tap(find.byTooltip('Asignar anaquel').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Asignar anaquel'), findsOneWidget);
-    await tester.tap(find.text('Sin anaquel'));
+    await tester.tap(find.text('Sin asignar'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(bodyPut, isNotNull);
     expect(bodyPut!.containsKey('shelf_id'), isTrue);
     expect(bodyPut!['shelf_id'], isNull);
-    expect(find.textContaining('Anaquel: Plomería'), findsNothing);
+    // Sólo queda el chip del filtro, ya no el badge del producto.
+    expect(find.text('Plomería'), findsOneWidget);
+  });
+
+  testWidgets('Ferretería: gestor crea, edita y borra anaqueles con conteo', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Ferretería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'hardware',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final shelves = <Map<String, dynamic>>[
+      {
+        'id': 's1',
+        'name': 'Plomería',
+        'code': 'A-1',
+        'description': 'Codos y niples',
+        'sort_order': 0,
+        'product_count': 3,
+      },
+    ];
+    Map<String, dynamic>? creadoBody;
+    Map<String, dynamic>? editadoBody;
+    String? borrado;
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/productos')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/hardware-quotes')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/hardware-shelves')) {
+        return http.Response(
+          jsonEncode(shelves),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/hardware-shelves')) {
+        creadoBody = jsonDecode(request.body) as Map<String, dynamic>;
+        final nuevo = {
+          'id': 's2',
+          'name': creadoBody!['nombre'],
+          'code': creadoBody!['code'],
+          'description': creadoBody!['description'],
+          'sort_order': 1,
+          'product_count': 0,
+        };
+        shelves.add(nuevo);
+        return http.Response(
+          jsonEncode(nuevo),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'PATCH' && path.endsWith('/hardware-shelves/s2')) {
+        editadoBody = jsonDecode(request.body) as Map<String, dynamic>;
+        final i = shelves.indexWhere((s) => s['id'] == 's2');
+        shelves[i] = {
+          ...shelves[i],
+          'name': editadoBody!['nombre'],
+          'code': editadoBody!['code'],
+          'description': editadoBody!['description'],
+        };
+        return http.Response(
+          jsonEncode(shelves[i]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'DELETE' && path.endsWith('/hardware-shelves/s1')) {
+        borrado = 's1';
+        shelves.removeWhere((s) => s['id'] == 's1');
+        return http.Response(
+          jsonEncode({'ok': true, 'mensaje': 'Anaquel eliminado', 'id': 's1'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: HardwareScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Inventario'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.tap(find.text('Gestionar anaqueles'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Anaqueles / Secciones'), findsOneWidget);
+    expect(find.text('Plomería'), findsWidgets);
+    expect(find.text('A-1'), findsOneWidget);
+    expect(find.text('Codos y niples'), findsOneWidget);
+    expect(find.text('3 producto(s)'), findsOneWidget);
+
+    // Crear con nombre, código y descripción.
+    await tester.tap(find.text('+ Nuevo anaquel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final campos = find.byType(TextFormField);
+    expect(campos, findsNWidgets(3));
+    await tester.enterText(campos.at(0), 'Tornillería');
+    await tester.enterText(campos.at(1), 'B-2');
+    await tester.enterText(campos.at(2), 'Tornillos finos');
+    await tester.tap(find.text('Crear'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(creadoBody!['nombre'], 'Tornillería');
+    expect(creadoBody!['code'], 'B-2');
+    expect(creadoBody!['description'], 'Tornillos finos');
+    expect(find.text('Tornillería'), findsOneWidget);
+    expect(find.text('B-2'), findsOneWidget);
+    expect(find.text('0 producto(s)'), findsOneWidget);
+
+    // Editar el anaquel recién creado.
+    await tester.tap(find.byTooltip('Editar anaquel').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'Tornillería fina',
+    );
+    await tester.tap(find.text('Guardar'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(editadoBody!['nombre'], 'Tornillería fina');
+    expect(find.text('Tornillería fina'), findsOneWidget);
+
+    // Borrar avisa del conteo y conserva los productos.
+    await tester.tap(find.byTooltip('Borrar anaquel').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('3 producto(s) asignados'), findsOneWidget);
+    expect(find.textContaining('NO se borrarán'), findsOneWidget);
+    await tester.tap(find.text('Sí, borrar'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(borrado, 's1');
+
+    await tester.tap(find.text('Listo'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Plomería'), findsNothing);
+  });
+
+  testWidgets('Ferretería: producto nuevo con anaquel y alta rápida', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Ferretería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'hardware',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final shelves = <Map<String, dynamic>>[
+      {
+        'id': 's1',
+        'name': 'Plomería',
+        'code': 'A-1',
+        'sort_order': 0,
+        'product_count': 0,
+      },
+    ];
+    Map<String, dynamic>? productoBody;
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/productos')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/hardware-quotes')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/hardware-shelves')) {
+        return http.Response(
+          jsonEncode(shelves),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/hardware-shelves')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final nuevo = {
+          'id': 's3',
+          'name': body['nombre'],
+          'code': body['code'],
+          'description': body['description'],
+          'sort_order': 1,
+          'product_count': 0,
+        };
+        shelves.add(nuevo);
+        return http.Response(
+          jsonEncode(nuevo),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/productos')) {
+        productoBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': 'p1',
+            'nombre': productoBody!['nombre'],
+            'cantidad': productoBody!['cantidad'],
+            'precio_venta': productoBody!['precio_venta'],
+            'categoria': 'Ferretería',
+            'shelf_id': productoBody!['shelf_id'],
+            'location': productoBody!['location'],
+            'modulo': 'hardware',
+            'unit_type': productoBody!['unit_type'],
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: HardwareScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Inventario'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.tap(find.text('+ Nuevo producto'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Nuevo producto'), findsOneWidget);
+
+    // Alta rápida de anaquel desde el formulario del producto.
+    await tester.tap(find.byTooltip('Nuevo anaquel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final camposAnaquel = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextFormField),
+    );
+    expect(camposAnaquel, findsNWidgets(3));
+    await tester.enterText(camposAnaquel.at(0), 'Pintura');
+    await tester.enterText(camposAnaquel.at(1), 'C-3');
+    await tester.tap(find.text('Crear'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Pintura · C-3'), findsOneWidget);
+
+    // Elige el anaquel existente y llena los datos del producto.
+    await tester.tap(find.byType(DropdownButton<String>).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Plomería · A-1').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final campos = find.byType(TextFormField);
+    await tester.enterText(campos.at(0), 'Codo 1/2');
+    await tester.enterText(campos.at(1), 'Genérica');
+    await tester.enterText(campos.at(2), '1/2 pulgada');
+    await tester.enterText(campos.at(3), 'Repisa 3');
+    await tester.enterText(campos.at(4), '12.5');
+    await tester.enterText(campos.at(5), '4');
+    await tester.ensureVisible(find.text('Guardar producto'));
+    await tester.tap(find.text('Guardar producto'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(productoBody, isNotNull);
+    expect(productoBody!['nombre'], 'Codo 1/2');
+    expect(productoBody!['shelf_id'], 's1');
+    expect(productoBody!['location'], 'Repisa 3');
+    expect(productoBody!['modulo'], 'hardware');
+    expect(productoBody!['precio_venta'], 12.5);
+    expect(productoBody!['cantidad'], 4);
   });
 
   testWidgets('Ferretería: Super Admin ve el selector de giro editable', (

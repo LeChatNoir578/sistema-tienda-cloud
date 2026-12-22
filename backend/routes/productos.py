@@ -14,6 +14,7 @@ from pymongo.errors import DuplicateKeyError
 
 from ..auditoria import registrar_auditoria
 from ..database import get_db
+from ..ferreteria_service import filtro_anaqueles
 from ..idempotencia import duplicado, recordar, respuesta_previa
 from ..dependencies import (
     get_current_tienda,
@@ -173,7 +174,7 @@ async def _validar_anaquel(
             detail="El anaquel indicado no es válido.",
         )
     existe = await get_db().hardware_shelves.find_one(
-        {"_id": ObjectId(limpio), "tienda_id": tienda_id}, {"_id": 1}
+        filtro_anaqueles(tienda_id, {"_id": ObjectId(limpio)}), {"_id": 1}
     )
     if existe is None:
         raise HTTPException(
@@ -272,7 +273,17 @@ async def listar_productos(
             condiciones.append({"modulo": elegido})
 
     anaquel_filtro = (shelf_id or "").strip()
-    if anaquel_filtro:
+    if anaquel_filtro.casefold() in {"unassigned", "sin_asignar", "sin-anaquel"}:
+        condiciones.append(
+            {
+                "$or": [
+                    {"shelf_id": None},
+                    {"shelf_id": {"$exists": False}},
+                    {"shelf_id": ""},
+                ]
+            }
+        )
+    elif anaquel_filtro:
         condiciones.append({"shelf_id": anaquel_filtro})
 
     if categoria_filtro:

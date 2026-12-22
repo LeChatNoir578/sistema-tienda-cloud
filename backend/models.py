@@ -1323,6 +1323,22 @@ class ShelfCreate(BaseModel):
         max_length=80,
         validation_alias=AliasChoices("nombre", "name"),
     )
+    codigo: Optional[str] = Field(
+        default=None,
+        max_length=40,
+        validation_alias=AliasChoices("codigo", "code", "etiqueta"),
+    )
+    descripcion: Optional[str] = Field(
+        default=None,
+        max_length=240,
+        validation_alias=AliasChoices("descripcion", "description"),
+    )
+    orden: Optional[int] = Field(
+        default=None,
+        ge=0,
+        le=100_000,
+        validation_alias=AliasChoices("orden", "sort_order"),
+    )
 
     @field_validator("nombre")
     @classmethod
@@ -1332,9 +1348,16 @@ class ShelfCreate(BaseModel):
             raise ValueError("El nombre del anaquel no puede estar vacío")
         return limpio
 
+    @field_validator("codigo", "descripcion")
+    @classmethod
+    def _texto_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return " ".join(str(value).split()) or None
+
 
 class ShelfUpdate(BaseModel):
-    """Renombra un anaquel existente."""
+    """Edita nombre, código, descripción u orden de un anaquel."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -1343,6 +1366,22 @@ class ShelfUpdate(BaseModel):
         min_length=1,
         max_length=80,
         validation_alias=AliasChoices("nombre", "name"),
+    )
+    codigo: Optional[str] = Field(
+        default=None,
+        max_length=40,
+        validation_alias=AliasChoices("codigo", "code", "etiqueta"),
+    )
+    descripcion: Optional[str] = Field(
+        default=None,
+        max_length=240,
+        validation_alias=AliasChoices("descripcion", "description"),
+    )
+    orden: Optional[int] = Field(
+        default=None,
+        ge=0,
+        le=100_000,
+        validation_alias=AliasChoices("orden", "sort_order"),
     )
 
     @field_validator("nombre")
@@ -1355,12 +1394,25 @@ class ShelfUpdate(BaseModel):
             raise ValueError("El nombre del anaquel no puede estar vacío")
         return limpio
 
+    @field_validator("codigo", "descripcion")
+    @classmethod
+    def _texto_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return " ".join(str(value).split()) or None
+
 
 class ShelfOut(BaseModel):
     id: str
-    nombre: str
-    creado_en: Optional[datetime] = None
-    actualizado_en: Optional[datetime] = None
+    name: str
+    # Alias heredado para clientes anteriores.
+    nombre: str = ""
+    code: Optional[str] = None
+    description: Optional[str] = None
+    sort_order: int = 0
+    product_count: int = 0
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
 
 class CotizacionItem(BaseModel):
@@ -1420,6 +1472,7 @@ class HardwareNewProductAI(BaseModel):
     size_spec: Optional[str] = None
     location: Optional[str] = None
     shelf: Optional[str] = None
+    shelf_id: Optional[str] = None
     unit_type: Optional[str] = None
     price: Optional[float] = None
     quantity: Optional[float] = None

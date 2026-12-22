@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from .. import config
 from ..database import get_db
 from ..dependencies import get_current_tienda, get_current_user, require_modo
+from ..ferreteria_service import filtro_anaqueles, nombre_anaquel
 from ..models import (
     FoodAssistantOut,
     LivestockAnimalAI,
@@ -563,6 +564,35 @@ async def _candidatos_padres(tienda_id: str) -> list[dict[str, Any]]:
     )
 
 
+def _emparejar_anaquel(
+    anaqueles: list[dict[str, Any]], texto: Optional[str]
+) -> Optional[str]:
+    """Empareja el anaquel dictado por id, nombre, código o coincidencia."""
+    consulta = _normalizar_texto(texto)
+    if not consulta:
+        return None
+    for a in anaqueles:
+        if _normalizar_texto(a.get("_id")) == consulta:
+            return str(a["_id"])
+    for a in anaqueles:
+        if _normalizar_texto(nombre_anaquel(a)) == consulta:
+            return str(a["_id"])
+    for a in anaqueles:
+        codigo = _normalizar_texto(a.get("code") or a.get("codigo"))
+        if codigo and codigo == consulta:
+            return str(a["_id"])
+    parciales = []
+    for a in anaqueles:
+        nombre = _normalizar_texto(nombre_anaquel(a))
+        codigo = _normalizar_texto(a.get("code") or a.get("codigo"))
+        campos = f"{nombre} {codigo}".strip()
+        if campos and (consulta in campos or campos in consulta):
+            parciales.append(a)
+    if len(parciales) == 1:
+        return str(parciales[0]["_id"])
+    return None
+
+
 def _emparejar_padre(
     candidatos: list[dict[str, Any]], texto: Optional[str], *, madre: bool
 ) -> Optional[str]:
@@ -797,14 +827,34 @@ async def parse_hardware(
     anaqueles = await (
         get_db()
         .hardware_shelves.find(
-            {"tienda_id": tienda_id}, {"nombre": 1}
+            filtro_anaqueles(tienda_id),
+            {
+                "name": 1,
+                "nombre": 1,
+                "code": 1,
+                "codigo": 1,
+                "sort_order": 1,
+                "orden": 1,
+            },
         )
-        .sort("nombre_key", 1)
         .limit(60)
         .to_list(None)
     )
+    anaqueles.sort(
+        key=lambda a: (
+            int(a.get("sort_order") or a.get("orden") or 0),
+            nombre_anaquel(a).casefold(),
+        )
+    )
     anaqueles_txt = ", ".join(
-        str(a.get("nombre", "")) for a in anaqueles if a.get("nombre")
+        f"{a['_id']} = {nombre_anaquel(a)}"
+        + (
+            f" (código {a.get('code') or a.get('codigo')})"
+            if (a.get("code") or a.get("codigo"))
+            else ""
+        )
+        for a in anaqueles
+        if nombre_anaquel(a)
     ) or "(ninguno)"
 
     sistema = (
@@ -816,7 +866,8 @@ async def parse_hardware(
         'número, "unit_type": "pza|metro|kg|litro|caja|bulto" o null, '
         '"unit_price": número o null}], "new_product": {"name": texto o null, '
         '"brand": texto o null, "size_spec": texto o null, "location": texto o '
-        'null, "shelf": texto o null, "unit_type": texto o null, "price": '
+        'null, "shelf": texto o null, "shelf_id": texto o null, '
+        '"unit_type": texto o null, "price": '
         'número o null, "quantity": número o null, "supplier": texto o null}}. '
         "Reglas: deja en null lo NO mencionado y no inventes datos. Interpreta "
         "fracciones y calibres (1/2\" -> 1/2 pulgada, calibre 12) en size_spec. "
@@ -824,10 +875,11 @@ async def parse_hardware(
         "cotización/presupuesto (incluye cliente o proyecto), create_product "
         "si es un producto nuevo y restock_product si llega mercancía "
         "(quantity positiva). quantity puede ser decimal (2.5 metros). "
-        "Si mencionan un anaquel o sección, ponlo en new_product.shelf usando "
-        "solo un nombre de la lista de anaqueles; si no existe, déjalo null. "
+        "Si mencionan un anaquel o sección, elige SOLO uno de la lista y copia "
+        "su id exacto en new_product.shelf_id (y su nombre en shelf); si no "
+        "aparece en la lista, deja ambos null. "
         f"Productos de la tienda: {lista}. "
-        f"Anaqueles de la tienda: {anaqueles_txt}."
+        f"Anaqueles de la tienda (id = nombre): {anaqueles_txt}."
     )
 
     try:
@@ -905,11 +957,17 @@ async def parse_hardware(
         size_spec=_texto(nueva_raw.get("size_spec")),
         location=_texto(nueva_raw.get("location")),
         shelf=_texto(nueva_raw.get("shelf")),
+        shelf_id=_texto(nueva_raw.get("shelf_id")),
         unit_type=_texto(nueva_raw.get("unit_type")),
         price=_numero(nueva_raw.get("price")),
         quantity=_numero(nueva_raw.get("quantity")),
         supplier=_texto(nueva_raw.get("supplier")),
     ) if any(v is not None for v in nueva_raw.values()) else None
+
+    if nueva is not None:
+        nueva.shelf_id = _emparejar_anaquel(
+            anaqueles, nueva.shelf_id or nueva.shelf
+        )
 
     return HardwareAssistantOut(
         action=accion,

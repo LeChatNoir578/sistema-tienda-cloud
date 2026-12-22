@@ -444,6 +444,18 @@ class ApiService {
     return Producto.fromJson(Map<String, dynamic>.from(data));
   }
 
+  /// Edita campos de ferretería enviando sólo lo indicado.
+  Future<Producto> actualizarProductoCampos(
+    String id,
+    Map<String, dynamic> cambios,
+  ) async {
+    final data = await _request('PUT', '/productos/$id', body: cambios);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar el producto.');
+    }
+    return Producto.fromJson(Map<String, dynamic>.from(data));
+  }
+
   /// Busca un producto por su código de barras exacto.
   ///
   /// Devuelve `null` cuando el código no está registrado (HTTP 404), para que
@@ -1095,11 +1107,21 @@ class ApiService {
         .toList();
   }
 
-  Future<Anaquel> crearAnaquel(String nombre) async {
+  Future<Anaquel> crearAnaquel(
+    String nombre, {
+    String? codigo,
+    String? descripcion,
+    int? orden,
+  }) async {
     final data = await _request(
       'POST',
       '/hardware-shelves',
-      body: {'nombre': nombre.trim()},
+      body: {
+        'nombre': nombre.trim(),
+        'code': (codigo ?? '').trim(),
+        'description': (descripcion ?? '').trim(),
+        'sort_order': ?orden,
+      },
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al crear el anaquel.');
@@ -1107,11 +1129,22 @@ class ApiService {
     return Anaquel.fromJson(Map<String, dynamic>.from(data));
   }
 
-  Future<Anaquel> actualizarAnaquel(String id, String nombre) async {
+  Future<Anaquel> actualizarAnaquel(
+    String id,
+    String nombre, {
+    String? codigo,
+    String? descripcion,
+    int? orden,
+  }) async {
     final data = await _request(
       'PATCH',
       '/hardware-shelves/$id',
-      body: {'nombre': nombre.trim()},
+      body: {
+        'nombre': nombre.trim(),
+        'code': (codigo ?? '').trim(),
+        'description': (descripcion ?? '').trim(),
+        'sort_order': ?orden,
+      },
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al editar el anaquel.');

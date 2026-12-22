@@ -130,6 +130,11 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_productos_codigo_barras_sparse",
         sparse=True,
     )
+    # Ferretería: filtro y conteo de productos por anaquel.
+    await db.productos.create_index(
+        [("tienda_id", ASCENDING), ("shelf_id", ASCENDING)],
+        name="ix_productos_tienda_anaquel",
+    )
 
     # Catálogo de categorías dinámicas (nombre único sin distinguir mayúsculas).
     await db.categories.create_index(
@@ -203,6 +208,20 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.hardware_quotes.create_index(
         [("tienda_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)],
         name="ix_hardware_quotes_tienda",
+    )
+
+    # Ferretería: anaqueles aislados por tienda y giro.
+    await db.hardware_shelves.create_index(
+        [
+            ("store_id", ASCENDING),
+            ("business_mode", ASCENDING),
+            ("sort_order", ASCENDING),
+        ],
+        name="ix_hardware_shelves_store_modo",
+    )
+    await db.hardware_shelves.create_index(
+        [("tienda_id", ASCENDING), ("nombre_key", ASCENDING)],
+        name="ix_hardware_shelves_tienda_nombre",
     )
 
     # Turnos de caja por tienda.
