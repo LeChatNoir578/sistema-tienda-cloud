@@ -26,35 +26,38 @@ class TiendaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<int>(
       valueListenable: AppSettings.revision,
-      builder: (context, _, _) => MaterialApp(
-        title: 'MaLife',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.dark(),
-        locale: Locale(AppSettings.language),
-        supportedLocales: const <Locale>[
-          Locale('es'),
-          Locale('en'),
-          Locale('ur'),
-        ],
-        localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        navigatorKey: assistantNavigatorKey,
-        builder: (context, child) => Directionality(
-          textDirection: AppSettings.direccion,
-          child: Stack(
-            children: [
-              child ?? const SizedBox.shrink(),
-              // Burbuja del asistente sobre todas las pantallas.
-              AssistantFloatingBubble(navigatorKey: assistantNavigatorKey),
-            ],
+      builder: (context, _, _) => ValueListenableBuilder<int>(
+        valueListenable: ApiConfig.modeRevision,
+        builder: (context, _, _) => MaterialApp(
+          title: 'MaLife',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.dark(),
+          locale: Locale(AppSettings.language),
+          supportedLocales: const <Locale>[
+            Locale('es'),
+            Locale('en'),
+            Locale('ur'),
+          ],
+          localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          navigatorKey: assistantNavigatorKey,
+          builder: (context, child) => Directionality(
+            textDirection: AppSettings.direccion,
+            child: Stack(
+              children: [
+                child ?? const SizedBox.shrink(),
+                // Burbuja del asistente sobre todas las pantallas.
+                AssistantFloatingBubble(navigatorKey: assistantNavigatorKey),
+              ],
+            ),
           ),
+          // La pantalla de arranque despierta el servidor y entra al panel,
+          // al login o al panel de administrador según la sesión.
+          home: const WakeUpScreen(),
         ),
-        // La pantalla de arranque despierta el servidor y entra al panel,
-        // al login o al panel de administrador según la sesión.
-        home: const WakeUpScreen(),
       ),
     );
   }

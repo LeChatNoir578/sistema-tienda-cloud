@@ -796,7 +796,7 @@ class _SeccionTab extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
           decoration: BoxDecoration(
-            color: selected ? AppTheme.sand : Colors.transparent,
+            color: selected ? AppTheme.accentActual : Colors.transparent,
             borderRadius: BorderRadius.circular(11),
           ),
           child: Row(
@@ -805,7 +805,7 @@ class _SeccionTab extends StatelessWidget {
               Icon(
                 icon,
                 size: 18,
-                color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+                color: selected ? AppTheme.onAccentActual : AppTheme.sand,
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -816,7 +816,7 @@ class _SeccionTab extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                    color: selected ? AppTheme.onAccentActual : AppTheme.ivory,
                   ),
                 ),
               ),

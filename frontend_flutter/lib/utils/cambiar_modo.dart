@@ -19,6 +19,7 @@ Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
         mainAxisSize: MainAxisSize.min,
         children: [
           _ModoOpcion(
+            modo: 'retail',
             icon: Icons.storefront_outlined,
             label: 'Modo Tienda (Abarrotes)',
             selected: actual == 'retail',
@@ -26,6 +27,7 @@ Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
           ),
           const SizedBox(height: 8),
           _ModoOpcion(
+            modo: 'food',
             icon: Icons.restaurant_outlined,
             label: 'Modo Comida (Restaurante)',
             selected: actual == 'food',
@@ -33,6 +35,7 @@ Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
           ),
           const SizedBox(height: 8),
           _ModoOpcion(
+            modo: 'livestock',
             icon: Icons.pets_outlined,
             label: 'Modo Ganado / Rancho',
             selected: actual == 'livestock',
@@ -40,6 +43,7 @@ Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
           ),
           const SizedBox(height: 8),
           _ModoOpcion(
+            modo: 'hardware',
             icon: Icons.handyman_outlined,
             label: 'Modo Ferretería',
             selected: actual == 'hardware',
@@ -88,12 +92,16 @@ class _ModoOpcion extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    required this.modo,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Modo al que representa: define su acento 20%.
+  final String modo;
 
   @override
   Widget build(BuildContext context) {
@@ -104,11 +112,13 @@ class _ModoOpcion extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         decoration: BoxDecoration(
           color: selected
-              ? AppTheme.sand.withValues(alpha: 0.92)
+              ? AppTheme.accentForMode(modo)
               : const Color(0xCC1C3D42),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? AppTheme.sand : AppTheme.glassBorder,
+            color: selected
+                ? AppTheme.accentForMode(modo)
+                : AppTheme.glassBorder,
           ),
         ),
         child: Row(
@@ -116,7 +126,7 @@ class _ModoOpcion extends StatelessWidget {
             Icon(
               icon,
               size: 24,
-              color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+              color: selected ? AppTheme.onAccentForMode(modo) : AppTheme.sand,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -125,12 +135,18 @@ class _ModoOpcion extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
-                  color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                  color: selected
+                      ? AppTheme.onAccentForMode(modo)
+                      : AppTheme.ivory,
                 ),
               ),
             ),
             if (selected)
-              Icon(Icons.check_rounded, size: 20, color: AppTheme.velvetBlack),
+              Icon(
+                Icons.check_rounded,
+                size: 20,
+                color: AppTheme.onAccentForMode(modo),
+              ),
           ],
         ),
       ),

@@ -105,6 +105,8 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
       return const SizedBox.shrink();
     }
     final size = MediaQuery.sizeOf(context);
+    final acento = AppTheme.accentActual;
+    final onAcento = AppTheme.onAccentActual;
     final actual =
         _arrastre ??
         Offset(
@@ -154,10 +156,10 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
                 height: _tamano,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: const LinearGradient(
+                  gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFFD6DEE5), Color(0xFFA8B7BF)],
+                    colors: [acento, acento],
                   ),
                   border: Border.all(
                     color: _activo ? AppTheme.sand : AppTheme.glassBorder,
@@ -171,11 +173,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
                     ),
                   ],
                 ),
-                child: const Icon(
-                  Icons.auto_awesome,
-                  size: 26,
-                  color: AppTheme.velvetBlack,
-                ),
+                child: Icon(Icons.auto_awesome, size: 26, color: onAcento),
               ),
             ),
           ),

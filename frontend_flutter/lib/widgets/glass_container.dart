@@ -346,7 +346,8 @@ class GlassTextField extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: AppTheme.emeraldGlow.withValues(alpha: 0.85),
+            // Acento del modo activo al escribir / al llenar la IA.
+            color: AppTheme.accentActual.withValues(alpha: 0.9),
             width: 1.6,
           ),
         ),

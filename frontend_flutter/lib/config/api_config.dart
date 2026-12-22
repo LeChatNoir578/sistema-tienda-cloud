@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show ValueNotifier, kReleaseMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Configuración persistente de la app: URL base de la API y sesión JWT.
@@ -39,6 +39,9 @@ class ApiConfig {
   static String? _role;
   static String? _employeeName;
   static String _businessMode = 'retail';
+
+  /// Avisa cuando cambia el modo de negocio (para re-tematizar al instante).
+  static final ValueNotifier<int> modeRevision = ValueNotifier<int>(0);
   static String _usuario = '';
 
   static String get baseUrl => _baseUrl;
@@ -98,7 +101,11 @@ class ApiConfig {
 
   /// Cambia el modo de negocio en memoria y en el dispositivo.
   static Future<void> setBusinessMode(String modo) async {
+    final cambio = _businessMode != modo;
     _businessMode = modo;
+    if (cambio) {
+      modeRevision.value += 1;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_modeKey, modo);
@@ -134,6 +141,9 @@ class ApiConfig {
     if (role != null) _role = role;
     if (employeeName != null) _employeeName = employeeName;
     if (businessMode != null && businessMode.isNotEmpty) {
+      if (_businessMode != businessMode) {
+        modeRevision.value += 1;
+      }
       _businessMode = businessMode;
     }
     try {
@@ -158,6 +168,9 @@ class ApiConfig {
     _tienda = null;
     _role = null;
     _employeeName = null;
+    if (_businessMode != 'retail') {
+      modeRevision.value += 1;
+    }
     _businessMode = 'retail';
     try {
       final prefs = await SharedPreferences.getInstance();

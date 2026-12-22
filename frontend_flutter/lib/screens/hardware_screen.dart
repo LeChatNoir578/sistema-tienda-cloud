@@ -515,7 +515,9 @@ class _HardwareScreenState extends State<HardwareScreen> {
         GlassButton(
           label: '+ Nueva cotización',
           icon: Icons.add_rounded,
-          primary: true,
+          filled: true,
+          tint: AppTheme.accentActual,
+          foreground: AppTheme.onAccentActual,
           fontSize: 15.5,
           padding: const EdgeInsets.symmetric(vertical: 14),
           onPressed: _abrirCotizacion,
@@ -680,7 +682,7 @@ class _Tab extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
           decoration: BoxDecoration(
-            color: selected ? AppTheme.sand : Colors.transparent,
+            color: selected ? AppTheme.accentActual : Colors.transparent,
             borderRadius: BorderRadius.circular(11),
           ),
           child: Column(
@@ -689,7 +691,7 @@ class _Tab extends StatelessWidget {
               Icon(
                 icon,
                 size: 17,
-                color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+                color: selected ? AppTheme.onAccentActual : AppTheme.sand,
               ),
               const SizedBox(height: 2),
               Text(
@@ -699,7 +701,7 @@ class _Tab extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                  color: selected ? AppTheme.onAccentActual : AppTheme.ivory,
                 ),
               ),
             ],

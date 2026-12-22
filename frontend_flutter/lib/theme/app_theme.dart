@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_config.dart';
 import 'app_colors.dart';
 
 /// Tema global del Sistema de Tienda Cloud.
@@ -45,6 +46,32 @@ class AppTheme {
   static const Color success = AppColors.cautiousBlue;
   static const Color danger = AppColors.danger;
   static const Color deepSurface = AppColors.pallasite;
+
+  // -------------------------------------------------------------------
+  // Esquema 80/20: acento de identidad por módulo (el 80% es la base).
+  // -------------------------------------------------------------------
+  static const Color acentoRetail = Color(0xFFD6DEE5);
+  static const Color acentoFood = Color(0xFFC88A5B);
+  static const Color acentoLivestock = Color(0xFF6B8E6E);
+  static const Color acentoHardware = Color(0xFFC5A059);
+
+  /// Acento del módulo (solo navegación e identidad).
+  static Color accentForMode(String businessMode) => switch (businessMode) {
+    'food' => acentoFood,
+    'livestock' => acentoLivestock,
+    'hardware' => acentoHardware,
+    _ => acentoRetail,
+  };
+
+  /// Color de texto/ícono sobre el acento del módulo.
+  static Color onAccentForMode(String businessMode) => switch (businessMode) {
+    'livestock' => const Color(0xFFFFFFFF),
+    _ => AppColors.onLight,
+  };
+
+  /// Acento del modo activo ahora mismo.
+  static Color get accentActual => accentForMode(ApiConfig.businessMode);
+  static Color get onAccentActual => onAccentForMode(ApiConfig.businessMode);
 
   /// Degradado diagonal principal: Black Chasm → Pallasite.
   static const LinearGradient atmosphereGradient = LinearGradient(

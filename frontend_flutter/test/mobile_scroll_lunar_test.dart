@@ -2878,4 +2878,32 @@ void main() {
     }
     expect(deltaEnviado, 1);
   });
+
+  test('Acento 80/20 por módulo y actualización inmediata', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+
+    expect(AppTheme.accentForMode('retail'), const Color(0xFFD6DEE5));
+    expect(AppTheme.onAccentForMode('retail'), const Color(0xFF132E32));
+    expect(AppTheme.accentForMode('food'), const Color(0xFFC88A5B));
+    expect(AppTheme.onAccentForMode('food'), const Color(0xFF132E32));
+    expect(AppTheme.accentForMode('livestock'), const Color(0xFF6B8E6E));
+    expect(AppTheme.onAccentForMode('livestock'), const Color(0xFFFFFFFF));
+    expect(AppTheme.accentForMode('hardware'), const Color(0xFFC5A059));
+    expect(AppTheme.onAccentForMode('hardware'), const Color(0xFF132E32));
+    // Modo desconocido cae en retail.
+    expect(AppTheme.accentForMode('otro'), const Color(0xFFD6DEE5));
+
+    // Cambiar de modo avisa al instante (sin recargar).
+    final antes = ApiConfig.modeRevision.value;
+    await ApiConfig.setBusinessMode('food');
+    expect(ApiConfig.modeRevision.value, greaterThan(antes));
+    expect(AppTheme.accentActual, const Color(0xFFC88A5B));
+
+    await ApiConfig.setBusinessMode('livestock');
+    expect(AppTheme.accentActual, const Color(0xFF6B8E6E));
+    expect(AppTheme.onAccentActual, const Color(0xFFFFFFFF));
+
+    await ApiConfig.setBusinessMode('retail');
+    expect(AppTheme.accentActual, const Color(0xFFD6DEE5));
+  });
 }
