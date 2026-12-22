@@ -92,7 +92,10 @@ def rol_efectivo(usuario: dict[str, Any]) -> str:
     """
     role = str(usuario.get("role") or "").strip().lower()
     rol = str(usuario.get("rol") or "").strip().lower()
-    if role == "superadmin" or rol == "superadmin":
+    if role in ("superadmin", "super_admin") or rol in (
+        "superadmin",
+        "super_admin",
+    ):
         return "superadmin"
     if role == "owner" or role in ROLES_OWNER:
         return "owner"
@@ -129,6 +132,18 @@ async def require_owner(
 ) -> dict[str, Any]:
     """Restringe la ruta al dueño de la tienda (403 para cajeros)."""
     if rol_efectivo(usuario) != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo el dueño puede acceder a esta sección",
+        )
+    return usuario
+
+
+async def require_owner_o_superadmin(
+    usuario: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Permite al dueño de la tienda o al super administrador."""
+    if rol_efectivo(usuario) not in ("owner", "superadmin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo el dueño puede acceder a esta sección",

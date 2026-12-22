@@ -142,7 +142,17 @@ class _RanchoScreenState extends State<RanchoScreen> {
 
     switch (accion) {
       case 'create_animal':
+        final madreTexto = (animalJson['mother_name_or_tag'] ?? '').toString();
+        final padreTexto = (animalJson['father_name_or_tag'] ?? '').toString();
+        final madre = madreTexto.isEmpty
+            ? null
+            : _animalPorNombre({'tag_id': madreTexto});
+        final padre = padreTexto.isEmpty
+            ? null
+            : _animalPorNombre({'tag_id': padreTexto});
         final creado = await _api.crearAnimal({
+          'mother_id': ?madre?.id,
+          'father_id': ?padre?.id,
           'tag_id': ?animalJson['tag_id']?.toString(),
           'species': (animalJson['species'] ?? 'Borrego').toString(),
           'breed': ?animalJson['breed']?.toString(),
@@ -527,31 +537,66 @@ class _RanchoScreenState extends State<RanchoScreen> {
               }
             },
             itemBuilder: (context) => [
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 44,
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.lock_outline_rounded,
-                      size: 16,
-                      color: AppTheme.mint,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppTheme.mint,
+              if (ApiConfig.isSuperAdmin)
+                PopupMenuItem<String>(
+                  value: 'modo',
+                  height: 46,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.swap_horiz_rounded,
+                        size: 18,
+                        color: AppTheme.accentForMode(ApiConfig.businessMode),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.accentForMode(
+                              ApiConfig.businessMode,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppTheme.sand,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                PopupMenuItem<String>(
+                  enabled: false,
+                  height: 44,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: AppTheme.mint,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.mint,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               if (ApiConfig.isOwner)
                 _ajuste('empleados', Icons.badge_outlined, 'Empleados'),
               if (ApiConfig.isOwner)
@@ -713,6 +758,17 @@ class _RanchoScreenState extends State<RanchoScreen> {
                       padding: const EdgeInsets.only(bottom: 10),
                       child: _AnimalCard(
                         animal: animal,
+                        nombreDe: (id) {
+                          if (id == null) return null;
+                          for (final a in _animales) {
+                            if (a.id == id) return a.nombreCorto;
+                          }
+                          return null;
+                        },
+                        onRegistrarCria: () => _abrirFormulario(
+                          madre: animal.sexo == 'female' ? animal : null,
+                          padre: animal.sexo == 'male' ? animal : null,
+                        ),
                         onEditar: () => _abrirFormulario(animal: animal),
                         onVender: animal.vendido ? null : () => _vender(animal),
                         onFamilia: () => _abrirFamilia(animal),
@@ -1110,9 +1166,13 @@ class _AnimalCard extends StatelessWidget {
     required this.onVender,
     required this.onFamilia,
     required this.onEliminar,
+    required this.onRegistrarCria,
+    this.nombreDe,
   });
 
   final Animal animal;
+  final VoidCallback onRegistrarCria;
+  final String? Function(String? id)? nombreDe;
   final VoidCallback onEditar;
   final VoidCallback? onVender;
   final VoidCallback onFamilia;
@@ -1173,6 +1233,21 @@ class _AnimalCard extends StatelessWidget {
                       runSpacing: 4,
                       children: [
                         GlassChip(
+                          label: switch (animal.sexo) {
+                            'female' => 'Hembra',
+                            'male' => 'Macho',
+                            _ => 'Sin definir',
+                          },
+                          icon: animal.sexo == 'female'
+                              ? Icons.female_rounded
+                              : animal.sexo == 'male'
+                              ? Icons.male_rounded
+                              : Icons.help_outline_rounded,
+                          color: AppTheme.mint,
+                          textColor: AppTheme.mint,
+                          fontSize: 10.5,
+                        ),
+                        GlassChip(
                           label: '${animal.pesoKg.toStringAsFixed(1)} kg',
                           icon: Icons.scale_outlined,
                           color: AppTheme.sand,
@@ -1206,6 +1281,23 @@ class _AnimalCard extends StatelessWidget {
                           ),
                       ],
                     ),
+                    if (animal.madreId != null || animal.padreId != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          if (animal.madreId != null)
+                            'Madre: ${nombreDe?.call(animal.madreId) ?? 'registrada'}',
+                          if (animal.padreId != null)
+                            'Padre: ${nombreDe?.call(animal.padreId) ?? 'registrado'}',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppTheme.mint,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1235,21 +1327,38 @@ class _AnimalCard extends StatelessWidget {
             children: [
               Expanded(
                 child: GlassButton(
-                  label: 'Editar',
-                  icon: Icons.edit_rounded,
-                  fontSize: 12.5,
+                  label: 'Ver familia / crías',
+                  icon: Icons.account_tree_outlined,
+                  filled: true,
+                  tint: AppTheme.accentActual,
+                  foreground: AppTheme.onAccentActual,
+                  fontSize: 12,
                   padding: const EdgeInsets.symmetric(vertical: 10),
-                  onPressed: onEditar,
+                  onPressed: onFamilia,
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: GlassButton(
-                  label: 'Familia',
-                  icon: Icons.account_tree_outlined,
+                  label: '+ Registrar cría',
+                  icon: Icons.child_care_rounded,
+                  fontSize: 12,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  onPressed: onRegistrarCria,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: GlassButton(
+                  label: 'Editar',
+                  icon: Icons.edit_rounded,
                   fontSize: 12.5,
                   padding: const EdgeInsets.symmetric(vertical: 10),
-                  onPressed: onFamilia,
+                  onPressed: onEditar,
                 ),
               ),
               if (onVender != null) ...[
@@ -1581,7 +1690,10 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
     final lista = <(String, String)>[('', 'Sin especificar')];
     for (final a in widget.animales) {
       if (a.id == propio) continue;
-      if (hembras ? a.sexo != 'female' : a.sexo != 'male') continue;
+      final sirve =
+          a.sexo == 'unknown' ||
+          (hembras ? a.sexo == 'female' : a.sexo == 'male');
+      if (!sirve) continue;
       lista.add((
         a.id,
         '${a.nombreCorto} · ${a.raza.isEmpty ? a.especie : a.raza}',
@@ -2074,6 +2186,60 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
                         animal: padre,
                         onTap: padre == null ? null : () => _abrirFicha(padre),
                       ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC334B51),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppTheme.accentActual,
+                            width: 2,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            AnimalFoto(foto: animal.fotoBase64, tamano: 40),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    animal.nombreCorto,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.ivory,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${animal.especie}'
+                                    '${animal.raza.isEmpty ? '' : ' · ${animal.raza}'}'
+                                    ' · ${animal.sexo == 'female'
+                                        ? 'Hembra'
+                                        : animal.sexo == 'male'
+                                        ? 'Macho'
+                                        : 'Sin definir'}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.mint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       _titulo('CRÍAS REGISTRADAS'),
                       if (_cargando)
@@ -2238,6 +2404,11 @@ class _CriaRow extends StatelessWidget {
                 Text(
                   [
                     if (edad.isNotEmpty) edad,
+                    cria.sexo == 'female'
+                        ? 'Hembra'
+                        : cria.sexo == 'male'
+                        ? 'Macho'
+                        : 'Sin definir',
                     cria.estado == 'sold' ? 'Vendido' : 'Activo',
                     if (cria.precioVenta != null)
                       formatMoney(cria.precioVenta!),

@@ -572,7 +572,8 @@ async def parse_livestock(
         'texto o null, "weight_kg": número o null, "sex": "female|male|unknown" '
         'o null, "notes": texto o null, "sale_price": número o null, '
         '"birth_date": texto o null, "edad_anios": entero o null, '
-        '"edad_meses": entero o null}, "supply": {"name": texto o null, '
+        '"edad_meses": entero o null, "mother_name_or_tag": texto o null, '
+        '"father_name_or_tag": texto o null}, "supply": {"name": texto o null, '
         '"unit": texto o null, "delta": número o null}}. '
         "Reglas: deja en null lo que NO se mencionó y no inventes datos. Usa "
         "create_animal para un animal nuevo, update_animal para cambiar peso/"
@@ -652,6 +653,8 @@ async def parse_livestock(
         weight_kg=_numero(animal_raw.get("weight_kg")),
         sex=sexo,
         notes=_texto(animal_raw.get("notes")),
+        mother_name_or_tag=_texto(animal_raw.get("mother_name_or_tag")),
+        father_name_or_tag=_texto(animal_raw.get("father_name_or_tag")),
         sale_price=_numero(animal_raw.get("sale_price")),
         birth_date=_texto(animal_raw.get("birth_date")),
         edad_anios=anios,

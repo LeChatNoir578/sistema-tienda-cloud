@@ -9,6 +9,19 @@ import '../theme/app_theme.dart';
 /// Devuelve el nuevo modo (`retail`/`food`/`livestock`) o `null` si se
 /// canceló o falló. Quien llama decide a qué pantalla navegar.
 Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
+  if (!ApiConfig.isSuperAdmin) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'El tipo de negocio solo lo puede cambiar soporte '
+            '(Super Administrador).',
+          ),
+        ),
+      );
+    }
+    return null;
+  }
   final actual = ApiConfig.businessMode;
   final elegido = await showDialog<String>(
     context: context,
@@ -158,5 +171,6 @@ class _ModoOpcion extends StatelessWidget {
 String modoNombre(String modo) => switch (modo) {
   'food' => 'Comida',
   'livestock' => 'Ganado / Rancho',
+  'hardware' => 'Ferretería',
   _ => 'Tienda',
 };

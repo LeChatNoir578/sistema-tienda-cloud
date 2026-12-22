@@ -61,6 +61,7 @@ async def _tienda_out(
             {"tienda_id": store_id}
         ),
         "usuarios": await db.usuarios.count_documents({"tienda_id": store_id}),
+        "business_mode": doc.get("business_mode", "retail"),
         "creado_en": doc.get("creado_en"),
     }
     if not detalle:

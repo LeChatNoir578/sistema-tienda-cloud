@@ -1532,17 +1532,32 @@ class ApiService {
     return (data['business_mode'] ?? 'retail').toString();
   }
 
-  /// Cambia el modo del negocio (retail/food). Solo el dueño.
+  /// Cambia el modo del negocio vía `PATCH /stores/settings`.
+  ///
+  /// El backend solo lo permite al Super Admin; dueños y cajeros reciben 403.
   Future<String> cambiarModoNegocio(String modo) async {
     final data = await _request(
       'PATCH',
-      '/stores/mode',
+      '/stores/settings',
       body: {'business_mode': modo},
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al cambiar el modo.');
     }
     return (data['business_mode'] ?? modo).toString();
+  }
+
+  /// Cambia el giro de una tienda desde el panel de Super Admin.
+  Future<AdminStore> cambiarModoAdmin(String id, String modo) async {
+    final data = await _request(
+      'PATCH',
+      '/admin/stores/$id/mode',
+      body: {'business_mode': modo},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al cambiar el modo.');
+    }
+    return AdminStore.fromJson(Map<String, dynamic>.from(data));
   }
 
   /// Pide al asistente que interprete un comando de voz/texto.

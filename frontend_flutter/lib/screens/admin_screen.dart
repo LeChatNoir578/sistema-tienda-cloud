@@ -43,6 +43,7 @@ const Map<String, String> _accionesLegibles = <String, String>{
   'store_reactivated': 'Reactivó tienda',
   'store_read_only': 'Puso en solo lectura',
   'plan_changed': 'Cambió plan',
+  'mode_changed': 'Cambió tipo de negocio',
   'support_access': 'Acceso de soporte',
   'reset_access': 'Restableció acceso',
 };
@@ -216,6 +217,119 @@ class _AdminScreenState extends State<AdminScreen> {
         'read_only' => '${tienda.nombre} en solo lectura.',
         _ => '${tienda.nombre} reactivada.',
       });
+    } on ApiException catch (error) {
+      _snack(error.message);
+    } finally {
+      if (mounted) setState(() => _ocupados.remove(tienda.id));
+    }
+  }
+
+  Future<void> _abrirModo(AdminStore tienda) async {
+    String etiqueta(String modo) => switch (modo) {
+      'food' => 'Comida',
+      'livestock' => 'Ganado / Rancho',
+      'hardware' => 'Ferretería',
+      _ => 'Tienda',
+    };
+    IconData icono(String modo) => switch (modo) {
+      'food' => Icons.restaurant_outlined,
+      'livestock' => Icons.pets_outlined,
+      'hardware' => Icons.handyman_outlined,
+      _ => Icons.storefront_outlined,
+    };
+    const modos = <String>['retail', 'food', 'livestock', 'hardware'];
+    final elegido = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.glassSurface,
+        title: const Text('Tipo de negocio'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final modo in modos)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.of(context).pop(modo),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tienda.businessMode == modo
+                              ? AppTheme.accentForMode(modo)
+                              : const Color(0xCC1C3D42),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: tienda.businessMode == modo
+                                ? AppTheme.accentForMode(modo)
+                                : AppTheme.glassBorder,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              icono(modo),
+                              size: 20,
+                              color: tienda.businessMode == modo
+                                  ? AppTheme.onAccentForMode(modo)
+                                  : AppTheme.accentForMode(modo),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                etiqueta(modo),
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tienda.businessMode == modo
+                                      ? AppTheme.onAccentForMode(modo)
+                                      : AppTheme.ivory,
+                                ),
+                              ),
+                            ),
+                            if (tienda.businessMode == modo)
+                              Icon(
+                                Icons.check_rounded,
+                                size: 18,
+                                color: AppTheme.onAccentForMode(modo),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (elegido == null || elegido == tienda.businessMode) return;
+    if (_ocupados.contains(tienda.id)) return;
+    setState(() => _ocupados.add(tienda.id));
+    try {
+      final actualizada = await _api.cambiarModoAdmin(tienda.id, elegido);
+      if (!mounted) return;
+      setState(() {
+        final index = _tiendas.indexWhere((t) => t.id == tienda.id);
+        if (index >= 0) _tiendas[index] = actualizada;
+      });
+      _snack(
+        '${tienda.nombre}: tipo de negocio ${etiqueta(actualizada.businessMode)}.',
+      );
     } on ApiException catch (error) {
       _snack(error.message);
     } finally {
@@ -430,6 +544,7 @@ class _AdminScreenState extends State<AdminScreen> {
             ocupada: _ocupados.contains(tienda.id),
             onEstado: (estado) => _cambiarEstado(tienda, estado),
             onPlan: () => _abrirPlan(tienda),
+            onModo: () => _abrirModo(tienda),
             onReset: () => _abrirReset(tienda),
           ),
         );
@@ -671,6 +786,7 @@ class _TiendaCard extends StatelessWidget {
     required this.ocupada,
     required this.onEstado,
     required this.onPlan,
+    required this.onModo,
     required this.onReset,
   });
 
@@ -678,6 +794,7 @@ class _TiendaCard extends StatelessWidget {
   final bool ocupada;
   final ValueChanged<String> onEstado;
   final VoidCallback onPlan;
+  final VoidCallback onModo;
   final VoidCallback onReset;
 
   @override
@@ -745,6 +862,16 @@ class _TiendaCard extends StatelessWidget {
                 color: AppTheme.sand,
                 icon: Icons.workspace_premium_outlined,
               ),
+              _Badge(
+                label: switch (tienda.businessMode) {
+                  'food' => 'Comida',
+                  'livestock' => 'Ganado',
+                  'hardware' => 'Ferretería',
+                  _ => 'Tienda',
+                },
+                color: AppTheme.accentForMode(tienda.businessMode),
+                icon: Icons.swap_horiz_rounded,
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -795,6 +922,11 @@ class _TiendaCard extends StatelessWidget {
                   icon: Icons.lock_outline_rounded,
                   onTap: ocupada ? null : () => onEstado('read_only'),
                 ),
+              _MiniAccion(
+                label: 'Tipo de negocio',
+                icon: Icons.swap_horiz_rounded,
+                onTap: ocupada ? null : onModo,
+              ),
               _MiniAccion(
                 label: 'Extender piloto / Plan',
                 icon: Icons.workspace_premium_outlined,

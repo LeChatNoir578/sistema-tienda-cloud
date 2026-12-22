@@ -780,6 +780,7 @@ class AdminTiendaOut(BaseModel):
     productos: int = 0
     ventas: int = 0
     usuarios: int = 0
+    business_mode: str = "retail"
     creado_en: Optional[datetime] = None
 
 
@@ -959,8 +960,11 @@ class StoreConfigUpdate(BaseModel):
 
 
 class StoreSettingsUpdate(BaseModel):
-    """Configuración regional de la tienda (solo dueño)."""
+    """Configuración regional de la tienda (dueño) y modo (solo Super Admin)."""
 
+    business_mode: Optional[
+        Literal["retail", "food", "livestock", "hardware"]
+    ] = None
     language: Optional[Literal["es", "en", "ur"]] = None
     currency_code: Optional[Literal["MXN", "PKR", "USD"]] = None
     currency_symbol: Optional[str] = Field(default=None, max_length=8)
@@ -1159,6 +1163,22 @@ class CriaOut(BaseModel):
     sale_price: Optional[float] = None
 
 
+class LineageParentOut(BaseModel):
+    id: str
+    tag_id: Optional[str] = None
+    species: str = ""
+    breed: str = ""
+    sex: str = "unknown"
+    status: str = "active"
+
+
+class LineageOut(BaseModel):
+    animal: AnimalOut
+    mother: Optional[LineageParentOut] = None
+    father: Optional[LineageParentOut] = None
+    offspring: list[CriaOut] = Field(default_factory=list)
+
+
 class CriasOut(BaseModel):
     total: int = 0
     crias: list[CriaOut] = Field(default_factory=list)
@@ -1252,6 +1272,8 @@ class VoiceParseLivestock(BaseModel):
 
 class LivestockAnimalAI(BaseModel):
     tag_id: Optional[str] = None
+    mother_name_or_tag: Optional[str] = None
+    father_name_or_tag: Optional[str] = None
     species: Optional[str] = None
     breed: Optional[str] = None
     weight_kg: Optional[float] = None

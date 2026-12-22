@@ -57,6 +57,7 @@ class ApiConfig {
   static String get role => _role ?? 'owner';
   static bool get isOwner => role == 'owner';
   static bool get isCashier => role == 'cashier';
+  static bool get isSuperAdmin => role == 'superadmin' || role == 'super_admin';
 
   /// Nombre visible de quien está en turno ("Dueño" o el cajero).
   static String get employeeName => _employeeName ?? 'Dueño';
@@ -107,7 +108,8 @@ class ApiConfig {
 
   /// Cambia el modo de negocio en memoria y en el dispositivo.
   static Future<void> setBusinessMode(String modo) async {
-    final cambio = _businessMode != modo;
+    final anterior = _businessMode;
+    final cambio = anterior != modo;
     _businessMode = modo;
     if (cambio) {
       modeRevision.value += 1;
@@ -115,6 +117,17 @@ class ApiConfig {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_modeKey, modo);
+      if (cambio) {
+        // Limpia cachés locales del modo anterior (sin tocar la cola offline,
+        // que ya está aislada por tienda y modo).
+        final store = _storeId ?? 'anon';
+        final prefijoViejo = 'cached_${store}_$anterior';
+        for (final clave in prefs.getKeys().toList()) {
+          if (clave == prefijoViejo || clave.startsWith('${prefijoViejo}_')) {
+            await prefs.remove(clave);
+          }
+        }
+      }
     } catch (_) {
       // Queda en memoria aunque falle la persistencia.
     }

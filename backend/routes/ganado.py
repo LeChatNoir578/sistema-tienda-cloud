@@ -21,6 +21,8 @@ from ..dependencies import (
 )
 from ..models import (
     AnimalCreate,
+    LineageOut,
+    LineageParentOut,
     FacturaItem,
     AnimalOut,
     AnimalSell,
@@ -140,6 +142,32 @@ async def _validar_padre(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{campo} inválido.",
         )
+    if propio is not None:
+        # Evita ciclos: el elegido no puede ser descendiente del animal,
+        # siguiendo ambas ramas (madre y padre) sin repetir nodos.
+        pendientes = [valor]
+        visitados: set[str] = set()
+        while pendientes:
+            actual = pendientes.pop()
+            if not actual or actual in visitados:
+                continue
+            visitados.add(actual)
+            if actual == propio:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Eso crearía un ciclo en la genealogía.",
+                )
+            if not ObjectId.is_valid(actual):
+                continue
+            doc = await get_db().livestock.find_one(
+                {"_id": ObjectId(actual), "tienda_id": tienda_id},
+                {"mother_id": 1, "father_id": 1},
+            )
+            if doc is None:
+                continue
+            for ancestro in (doc.get("mother_id"), doc.get("father_id")):
+                if ancestro:
+                    pendientes.append(str(ancestro))
     existe = await get_db().livestock.find_one(
         {"_id": ObjectId(valor), "tienda_id": tienda_id}, {"_id": 1}
     )
@@ -234,6 +262,77 @@ async def crias_de_animal(
             )
             for doc in documentos
         ],
+    )
+
+
+def _parent_out(doc: dict[str, Any]) -> LineageParentOut:
+    return LineageParentOut(
+        id=str(doc.get("_id", "")),
+        tag_id=doc.get("tag_id"),
+        species=doc.get("species", ""),
+        breed=doc.get("breed", ""),
+        sex=doc.get("sex", "unknown"),
+        status=doc.get("status", "active"),
+    )
+
+
+@_animales.get("/{animal_id}/lineage", response_model=LineageOut)
+async def linaje_de_animal(
+    animal_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> LineageOut:
+    """Animal + madre + padre + crías en una sola llamada ligera."""
+    oid: ObjectId = object_id_or_400(animal_id)
+    db = get_db()
+    animal = await db.livestock.find_one({"_id": oid, "tienda_id": tienda_id})
+    if animal is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
+        )
+
+    async def _parent(valor: Any) -> Optional[dict[str, Any]]:
+        if not valor or not ObjectId.is_valid(str(valor)):
+            return None
+        return await db.livestock.find_one(
+            {"_id": ObjectId(str(valor)), "tienda_id": tienda_id}
+        )
+
+    madre = await _parent(animal.get("mother_id"))
+    padre = await _parent(animal.get("father_id"))
+    crias = await (
+        db.livestock.find(
+            {
+                "tienda_id": tienda_id,
+                "$or": [{"mother_id": animal_id}, {"father_id": animal_id}],
+            }
+        )
+        .sort("birth_date", -1)
+        .to_list(None)
+    )
+
+    crias_out = [
+        CriaOut(
+            id=str(doc["_id"]),
+            tag_id=doc.get("tag_id"),
+            species=doc.get("species", ""),
+            breed=doc.get("breed", ""),
+            sex=doc.get("sex", "unknown"),
+            birth_date=doc.get("birth_date"),
+            weight_kg=_r(doc.get("weight_kg", 0)),
+            status=doc.get("status", "active"),
+            sale_price=(
+                _r(doc["sale_price"]) if doc.get("sale_price") is not None else None
+            ),
+        )
+        for doc in crias
+    ]
+
+    crias_conteo = await _conteo_crias(tienda_id)
+    return LineageOut(
+        animal=_animal_out(animal, crias_conteo.get(animal_id, 0)),
+        mother=_parent_out(madre) if madre else None,
+        father=_parent_out(padre) if padre else None,
+        offspring=crias_out,
     )
 
 

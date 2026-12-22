@@ -11,6 +11,8 @@ from ..dependencies import (
     get_current_tienda,
     get_current_user,
     require_owner,
+    require_owner_o_superadmin,
+    rol_efectivo,
 )
 from ..models import StoreConfigUpdate, StoreSettingsUpdate
 
@@ -41,10 +43,17 @@ async def ver_tienda(usuario: dict = Depends(get_current_user)) -> dict:
 async def cambiar_tienda(
     payload: StoreConfigUpdate,
     tienda_id: str = Depends(get_current_tienda),
-    _dueno: dict = Depends(require_owner),
+    usuario: dict = Depends(require_owner_o_superadmin),
 ) -> dict:
-    """Configuración de la tienda. El tipo de negocio ya no se cambia aquí."""
-    if payload.business_mode is not None:
+    """Configuración de la tienda.
+
+    El tipo de negocio solo lo puede cambiar el Super Administrador; dueños
+    y cajeros reciben 403.
+    """
+    if (
+        payload.business_mode is not None
+        and rol_efectivo(usuario) != "superadmin"
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
@@ -56,11 +65,17 @@ async def cambiar_tienda(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
         )
-    tienda = await get_db().negocios.find_one_and_update(
-        {"_id": ObjectId(tienda_id)},
-        {"$set": {"business_mode": payload.business_mode}},
-        return_document=ReturnDocument.AFTER,
-    )
+    cambios = {}
+    if payload.business_mode is not None:
+        cambios["business_mode"] = payload.business_mode
+    if not cambios:
+        tienda = await get_db().negocios.find_one({"_id": ObjectId(tienda_id)})
+    else:
+        tienda = await get_db().negocios.find_one_and_update(
+            {"_id": ObjectId(tienda_id)},
+            {"$set": cambios},
+            return_document=ReturnDocument.AFTER,
+        )
     if tienda is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
@@ -101,16 +116,18 @@ async def _actualizar_modo(payload: StoreConfigUpdate, tienda_id: str) -> dict:
 async def cambiar_modo_tienda(
     payload: StoreConfigUpdate,
     tienda_id: str = Depends(get_current_tienda),
-    _dueno: dict = Depends(require_owner),
+    usuario: dict = Depends(require_owner_o_superadmin),
 ) -> dict:
-    """Bloqueado: el tipo de negocio solo lo cambia el Super Administrador."""
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=(
-            "El tipo de negocio solo lo puede cambiar soporte "
-            "(Super Administrador)."
-        ),
-    )
+    """El tipo de negocio solo lo cambia el Super Administrador (dueños 403)."""
+    if rol_efectivo(usuario) != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "El tipo de negocio solo lo puede cambiar soporte "
+                "(Super Administrador)."
+            ),
+        )
+    return await _actualizar_modo(payload, tienda_id)
 
 
 @router_stores.get("/mode")
@@ -181,18 +198,31 @@ async def ver_settings(tienda_id: str = Depends(get_current_tienda)) -> dict:
 async def cambiar_settings(
     payload: StoreSettingsUpdate,
     tienda_id: str = Depends(get_current_tienda),
-    _dueno: dict = Depends(require_owner),
+    usuario: dict = Depends(require_owner_o_superadmin),
 ) -> dict:
-    """Actualiza idioma, moneda, lada de WhatsApp y zona horaria (dueño)."""
+    """Actualiza región (dueño) y tipo de negocio (solo Super Admin)."""
     if not ObjectId.is_valid(tienda_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    if (
+        payload.business_mode is not None
+        and rol_efectivo(usuario) != "superadmin"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "El tipo de negocio solo lo puede cambiar soporte "
+                "(Super Administrador)."
+            ),
         )
     cambios = {
         campo: getattr(payload, campo)
         for campo in REGIONALES
         if getattr(payload, campo) is not None
     }
+    if payload.business_mode is not None:
+        cambios["business_mode"] = payload.business_mode
     if not cambios:
         return await ver_settings(tienda_id=tienda_id)
 

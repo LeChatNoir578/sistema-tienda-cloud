@@ -12,6 +12,7 @@ class AdminStore {
     this.productos = 0,
     this.ventas = 0,
     this.usuarios = 0,
+    this.businessMode = 'retail',
     this.ownerUsername,
     this.ownerName,
   });
@@ -27,6 +28,7 @@ class AdminStore {
   final int productos;
   final int ventas;
   final int usuarios;
+  final String businessMode;
   final String? ownerUsername;
   final String? ownerName;
 
@@ -49,6 +51,7 @@ class AdminStore {
       productos: (json['productos'] as num?)?.toInt() ?? 0,
       ventas: (json['ventas'] as num?)?.toInt() ?? 0,
       usuarios: (json['usuarios'] as num?)?.toInt() ?? 0,
+      businessMode: (json['business_mode'] ?? 'retail').toString(),
       ownerUsername: json['owner_username']?.toString(),
       ownerName: json['owner_name']?.toString(),
     );

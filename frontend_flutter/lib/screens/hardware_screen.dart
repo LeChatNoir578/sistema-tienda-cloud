@@ -443,31 +443,66 @@ class _HardwareScreenState extends State<HardwareScreen> {
               }
             },
             itemBuilder: (context) => [
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 44,
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.lock_outline_rounded,
-                      size: 16,
-                      color: AppTheme.mint,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppTheme.mint,
+              if (ApiConfig.isSuperAdmin)
+                PopupMenuItem<String>(
+                  value: 'modo',
+                  height: 46,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.swap_horiz_rounded,
+                        size: 18,
+                        color: AppTheme.accentForMode(ApiConfig.businessMode),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.accentForMode(
+                              ApiConfig.businessMode,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppTheme.sand,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                PopupMenuItem<String>(
+                  enabled: false,
+                  height: 44,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: AppTheme.mint,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.mint,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               if (ApiConfig.isOwner)
                 _ajuste('empleados', Icons.badge_outlined, 'Empleados'),
               if (ApiConfig.isOwner)
