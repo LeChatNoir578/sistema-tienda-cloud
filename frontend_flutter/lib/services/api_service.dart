@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../config/app_settings.dart';
 import '../models/admin.dart';
+import '../models/anaquel.dart';
 import '../models/asistente.dart';
 import '../models/comida.dart';
 import '../models/cotizacion.dart';
@@ -345,6 +346,7 @@ class ApiService {
     int? limit,
     int skip = 0,
     String? modulo,
+    String? shelfId,
   }) async {
     final term = q.trim();
     final query = <String, String>{
@@ -356,6 +358,7 @@ class ApiService {
       if (limit != null) 'limit': '$limit',
       if (skip > 0) 'skip': '$skip',
       if (modulo != null && modulo.isNotEmpty) 'modulo': modulo,
+      if (shelfId != null && shelfId.isNotEmpty) 'shelf_id': shelfId,
     };
     final data = await _request(
       'GET',
@@ -415,6 +418,8 @@ class ApiService {
     int? cantidad,
     String? categoria,
     String? modulo,
+    String? shelfId,
+    bool limpiarShelf = false,
     dynamic especificaciones,
     bool limpiarEspecificaciones = false,
   }) async {
@@ -425,6 +430,10 @@ class ApiService {
       'cantidad': ?cantidad,
       'categoria': ?categoria,
       'modulo': ?modulo,
+      if (shelfId != null)
+        'shelf_id': shelfId
+      else if (limpiarShelf)
+        'shelf_id': null,
       if (especificaciones != null || limpiarEspecificaciones)
         'especificaciones': especificaciones,
     };
@@ -1072,6 +1081,50 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida al convertir la cotización.');
     }
     return Map<String, dynamic>.from(data);
+  }
+
+  /// Lista los anaqueles / secciones de la ferretería.
+  Future<List<Anaquel>> getAnaqueles() async {
+    final data = await _request('GET', '/hardware-shelves');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de anaqueles es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Anaquel.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Anaquel> crearAnaquel(String nombre) async {
+    final data = await _request(
+      'POST',
+      '/hardware-shelves',
+      body: {'nombre': nombre.trim()},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear el anaquel.');
+    }
+    return Anaquel.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Anaquel> actualizarAnaquel(String id, String nombre) async {
+    final data = await _request(
+      'PATCH',
+      '/hardware-shelves/$id',
+      body: {'nombre': nombre.trim()},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al editar el anaquel.');
+    }
+    return Anaquel.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarAnaquel(String id) async {
+    final data = await _request('DELETE', '/hardware-shelves/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Anaquel eliminado.';
   }
 
   /// Interpreta lenguaje libre de ferretería (medidas, calibres, fracciones).

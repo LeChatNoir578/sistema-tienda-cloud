@@ -16,6 +16,7 @@ from ..dependencies import (
     get_current_tienda,
     get_current_user,
     object_id_or_400,
+    require_modo,
     require_owner,
 )
 from ..models import (
@@ -366,20 +367,21 @@ async def resumen_comida(
     range: Literal["day", "week", "month"] = Query(default="day"),
     shift_id: Optional[str] = Query(default=None),
     tienda_id: str = Depends(get_current_tienda),
+    _modo: dict = Depends(require_modo("food")),
 ) -> FoodSummaryOut:
     """Corte del Modo Comida: por empleado, tipo de servicio y top 5."""
     tz_nombre, modo = await _ajustes_tienda(tienda_id)
-    base = filtro_modo(tienda_id, modo)
+    filtro_base = filtro_modo(tienda_id, modo)
     local = ahora_local(tz_nombre)
     if fecha:
         try:
-            base = date.fromisoformat(fecha)
+            dia = date.fromisoformat(fecha)
         except ValueError as exc:
             raise HTTPException(
                 status_code=400, detail="La fecha debe ser AAAA-MM-DD"
             ) from exc
     else:
-        base = local.date()
+        dia = local.date()
 
     desde_str = hasta_str = None
     if shift_id:
@@ -401,17 +403,17 @@ async def resumen_comida(
     else:
         etiqueta = range
         if range == "day":
-            filtro = {**base, "dia_str": base.isoformat()}
+            filtro = {**filtro_base, "dia_str": dia.isoformat()}
         elif range == "week":
-            anio, semana, _ = base.isocalendar()
+            anio, semana, _ = dia.isocalendar()
             filtro = {
-                **base,
+                **filtro_base,
                 "semana_iso": f"{anio}-W{semana:02d}",
             }
         else:
             filtro = {
-                **base,
-                "mes_str": base.strftime("%Y-%m"),
+                **filtro_base,
+                "mes_str": dia.strftime("%Y-%m"),
             }
 
     documentos = await (

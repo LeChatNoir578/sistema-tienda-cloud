@@ -160,6 +160,29 @@ async def _incrementar_existente(
     return actualizado
 
 
+async def _validar_anaquel(
+    valor: Optional[str], tienda_id: str
+) -> Optional[str]:
+    """Devuelve el id del anaquel si existe en la tienda, o lanza error."""
+    limpio = str(valor or "").strip()
+    if not limpio:
+        return None
+    if not ObjectId.is_valid(limpio):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El anaquel indicado no es válido.",
+        )
+    existe = await get_db().hardware_shelves.find_one(
+        {"_id": ObjectId(limpio), "tienda_id": tienda_id}, {"_id": 1}
+    )
+    if existe is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Anaquel no encontrado.",
+        )
+    return limpio
+
+
 @_rutas.get("", response_model=list[ProductoOut])
 async def listar_productos(
     q: Optional[str] = Query(
@@ -185,6 +208,11 @@ async def listar_productos(
             "Inventario por módulo: retail (incluye los antiguos sin etiqueta), "
             "food, livestock o hardware"
         ),
+    ),
+    shelf_id: Optional[str] = Query(
+        default=None,
+        max_length=60,
+        description="Filtrar por anaquel de ferretería (hardware-shelves)",
     ),
     limit: Optional[int] = Query(
         default=None,
@@ -243,6 +271,10 @@ async def listar_productos(
         else:
             condiciones.append({"modulo": elegido})
 
+    anaquel_filtro = (shelf_id or "").strip()
+    if anaquel_filtro:
+        condiciones.append({"shelf_id": anaquel_filtro})
+
     if categoria_filtro:
         condiciones.append(
             {
@@ -274,7 +306,12 @@ async def listar_productos(
     # Paginación: con filtros se devuelve todo salvo que el cliente pida un
     # límite; sin filtros se limita a 50 para no saturar el celular.
     hay_filtros = bool(
-        termino or pending_only or libres or categoria_filtro or modulo
+        termino
+        or pending_only
+        or libres
+        or categoria_filtro
+        or modulo
+        or anaquel_filtro
     )
     efectivo = limit
     if efectivo is None:
@@ -458,6 +495,7 @@ async def crear_producto(
 
     ahora = _now()
     precio = round(float(payload.precio_venta), 2)
+    shelf_id = await _validar_anaquel(payload.shelf_id, tienda_id)
     documento = {
         "tienda_id": tienda_id,
         "nombre": payload.nombre,
@@ -475,6 +513,7 @@ async def crear_producto(
         "brand": payload.brand,
         "size_spec": payload.size_spec,
         "location": payload.location,
+        "shelf_id": shelf_id,
         "unit_type": payload.unit_type,
         "bulk_pack_size": payload.bulk_pack_size,
         "supplier": payload.supplier,
@@ -578,6 +617,10 @@ async def actualizar_producto(
         cambios["is_free_item"] = payload.is_free_item
     if "modulo" in campos:
         cambios["modulo"] = payload.modulo
+    if "shelf_id" in campos:
+        cambios["shelf_id"] = await _validar_anaquel(
+            payload.shelf_id, tienda_id
+        )
     for campo_hw in (
         "sku",
         "brand",

@@ -69,7 +69,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.29.1",
+    version="2.30.0",
     lifespan=lifespan,
 )
 
@@ -97,6 +97,7 @@ app.include_router(extras.router_orders_es, prefix="/api/v1")
 app.include_router(ganado.router, prefix="/api/v1")
 app.include_router(ganado.router_insumos, prefix="/api/v1")
 app.include_router(ferreteria.router, prefix="/api/v1")
+app.include_router(ferreteria.router_shelves, prefix="/api/v1")
 app.include_router(empleados.router, prefix="/api/v1")
 app.include_router(empleados.router_es, prefix="/api/v1")
 app.include_router(sync.router, prefix="/api/v1")

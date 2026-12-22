@@ -27,7 +27,6 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'dashboard_screen.dart';
-import 'deudores_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
 import 'hardware_screen.dart';
@@ -424,9 +423,6 @@ class _FoodScreenState extends State<FoodScreen> {
   // -------------------------------------------------------------------
   // Ajustes
   // -------------------------------------------------------------------
-  Future<void> _abrirDeudores() =>
-      Navigator.of(context).push(DeudoresScreen.route());
-
   Future<void> _abrirEmpleados() =>
       Navigator.of(context).push(EmpleadosScreen.route());
 
@@ -721,8 +717,6 @@ class _FoodScreenState extends State<FoodScreen> {
             ),
             onSelected: (valor) async {
               switch (valor) {
-                case 'fiado':
-                  await _abrirDeudores();
                 case 'cortes':
                   await Navigator.of(context).push(CorteMeserosScreen.route());
                 case 'empleados':

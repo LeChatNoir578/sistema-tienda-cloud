@@ -14,6 +14,7 @@ from ..dependencies import (
     get_current_user,
     identidad_usuario,
     object_id_or_400,
+    require_modo_retail,
 )
 from ..models import (
     DepositoCreate,
@@ -32,7 +33,9 @@ def _ahora() -> datetime:
 # ---------------------------------------------------------------------------
 # Importes / envases
 # ---------------------------------------------------------------------------
-_depositos = APIRouter(dependencies=[Depends(get_current_user)])
+_depositos = APIRouter(
+    dependencies=[Depends(get_current_user), Depends(require_modo_retail)]
+)
 
 
 @_depositos.get("", response_model=list[DepositoOut])
@@ -117,7 +120,9 @@ async def entregar_importe(
 # ---------------------------------------------------------------------------
 # Encargos
 # ---------------------------------------------------------------------------
-_encargos = APIRouter(dependencies=[Depends(get_current_user)])
+_encargos = APIRouter(
+    dependencies=[Depends(get_current_user), Depends(require_modo_retail)]
+)
 
 
 @_encargos.get("", response_model=list[EncargoOut])

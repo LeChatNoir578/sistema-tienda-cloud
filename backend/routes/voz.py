@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 
 from .. import config
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user
+from ..dependencies import get_current_tienda, get_current_user, require_modo
 from ..models import (
     FoodAssistantOut,
     LivestockAnimalAI,
@@ -399,6 +399,7 @@ async def _contexto_comida(tienda_id: str) -> tuple[str, str, str]:
 async def parse_food(
     payload: VoiceParseFood,
     tienda_id: str = Depends(get_current_tienda),
+    _modo: dict = Depends(require_modo("food")),
 ) -> FoodAssistantOut:
     """Interpreta una frase libre y devuelve la intención estructurada de comida."""
     if not config.GROQ_API_KEY:
@@ -555,6 +556,7 @@ async def _contexto_ganado(tienda_id: str) -> tuple[str, str]:
 async def parse_livestock(
     payload: VoiceParseLivestock,
     tienda_id: str = Depends(get_current_tienda),
+    _modo: dict = Depends(require_modo("livestock")),
 ) -> LivestockAssistantOut:
     """Interpreta una frase libre del rancho: alta, edición, venta o insumo."""
     if not config.GROQ_API_KEY:
@@ -675,6 +677,7 @@ async def parse_livestock(
 async def parse_hardware(
     payload: VoiceParseHardware,
     tienda_id: str = Depends(get_current_tienda),
+    _modo: dict = Depends(require_modo("hardware")),
 ) -> HardwareAssistantOut:
     """Interpreta lenguaje libre de ferretería (medidas, calibres, fracciones)."""
     if not config.GROQ_API_KEY:
@@ -699,6 +702,18 @@ async def parse_hardware(
         f"stock {p.get('cantidad', 0)})"
         for p in productos
     ) or "(vacío)"
+    anaqueles = await (
+        get_db()
+        .hardware_shelves.find(
+            {"tienda_id": tienda_id}, {"nombre": 1}
+        )
+        .sort("nombre_key", 1)
+        .limit(60)
+        .to_list(None)
+    )
+    anaqueles_txt = ", ".join(
+        str(a.get("nombre", "")) for a in anaqueles if a.get("nombre")
+    ) or "(ninguno)"
 
     sistema = (
         "Eres el asistente de una ferretería. Recibes una frase del personal y "
@@ -709,15 +724,18 @@ async def parse_hardware(
         'número, "unit_type": "pza|metro|kg|litro|caja|bulto" o null, '
         '"unit_price": número o null}], "new_product": {"name": texto o null, '
         '"brand": texto o null, "size_spec": texto o null, "location": texto o '
-        'null, "unit_type": texto o null, "price": número o null, "quantity": '
-        'número o null, "supplier": texto o null}}. '
+        'null, "shelf": texto o null, "unit_type": texto o null, "price": '
+        'número o null, "quantity": número o null, "supplier": texto o null}}. '
         "Reglas: deja en null lo NO mencionado y no inventes datos. Interpreta "
         "fracciones y calibres (1/2\" -> 1/2 pulgada, calibre 12) en size_spec. "
         "Usa add_to_sale para una venta normal, create_quote si piden "
         "cotización/presupuesto (incluye cliente o proyecto), create_product "
         "si es un producto nuevo y restock_product si llega mercancía "
         "(quantity positiva). quantity puede ser decimal (2.5 metros). "
-        f"Productos de la tienda: {lista}."
+        "Si mencionan un anaquel o sección, ponlo en new_product.shelf usando "
+        "solo un nombre de la lista de anaqueles; si no existe, déjalo null. "
+        f"Productos de la tienda: {lista}. "
+        f"Anaqueles de la tienda: {anaqueles_txt}."
     )
 
     try:
@@ -794,6 +812,7 @@ async def parse_hardware(
         brand=_texto(nueva_raw.get("brand")),
         size_spec=_texto(nueva_raw.get("size_spec")),
         location=_texto(nueva_raw.get("location")),
+        shelf=_texto(nueva_raw.get("shelf")),
         unit_type=_texto(nueva_raw.get("unit_type")),
         price=_numero(nueva_raw.get("price")),
         quantity=_numero(nueva_raw.get("quantity")),

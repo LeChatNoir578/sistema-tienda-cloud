@@ -14,7 +14,11 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import 'dashboard_screen.dart';
+import 'food_screen.dart';
+import 'hardware_screen.dart';
 import 'login_screen.dart';
+import 'rancho_screen.dart';
 
 /// Panel de Super Administrador: tiendas, actividad y errores.
 ///
@@ -363,6 +367,34 @@ class _AdminScreenState extends State<AdminScreen> {
     _snack(mensaje);
   }
 
+  Future<void> _abrirModuloPrueba() async {
+    const marca = '__modulo__';
+    if (_ocupados.contains(marca)) return;
+    setState(() => _ocupados.add(marca));
+    try {
+      final settings = await _api.getStoreSettings();
+      final modo = (settings['business_mode'] ?? ApiConfig.businessMode)
+          .toString();
+      await ApiConfig.setBusinessMode(modo);
+      if (!mounted) return;
+      final Route<void> destino = switch (modo) {
+        'food' => FoodScreen.route(),
+        'livestock' => RanchoScreen.route(),
+        'hardware' => HardwareScreen.route(),
+        _ => DashboardScreen.route(),
+      };
+      await Navigator.of(context).push(destino);
+      if (!mounted) return;
+      await _cargarTiendas();
+    } on ApiException catch (error) {
+      _snack(error.message);
+    } catch (_) {
+      _snack('No se pudo abrir el módulo de prueba.');
+    } finally {
+      if (mounted) setState(() => _ocupados.remove(marca));
+    }
+  }
+
   Future<void> _cerrarSesion() async {
     await ApiConfig.clearSession();
     if (!mounted) return;
@@ -443,6 +475,14 @@ class _AdminScreenState extends State<AdminScreen> {
               ],
             ),
           ),
+          GlassIconButton(
+            icon: Icons.storefront_outlined,
+            tooltip: 'Abrir módulo de la tienda',
+            onPressed: _ocupados.contains('__modulo__')
+                ? null
+                : _abrirModuloPrueba,
+          ),
+          const SizedBox(width: 6),
           GlassIconButton(
             icon: Icons.refresh_rounded,
             tooltip: 'Actualizar',

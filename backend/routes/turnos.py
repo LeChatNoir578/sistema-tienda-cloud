@@ -17,6 +17,7 @@ from ..dependencies import (
     get_current_user,
     nombre_empleado,
     object_id_or_400,
+    require_modo,
 )
 from ..models import TurnoAbrir, TurnoCerrar, TurnoOut
 from ..serializers import doc_to_api
@@ -26,7 +27,7 @@ logger = logging.getLogger("sistema_tienda.turnos")
 router = APIRouter(
     prefix="/shifts",
     tags=["Turnos (Comida)"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_user), Depends(require_modo('food'))],
 )
 
 

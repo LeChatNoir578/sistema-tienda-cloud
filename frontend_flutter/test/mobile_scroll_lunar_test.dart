@@ -14,6 +14,8 @@ import 'package:sistema_tienda_cloud/screens/dashboard_screen.dart';
 import 'package:sistema_tienda_cloud/screens/deudores_screen.dart';
 import 'package:sistema_tienda_cloud/screens/empleados_screen.dart';
 import 'package:sistema_tienda_cloud/screens/food_screen.dart';
+import 'package:sistema_tienda_cloud/screens/hardware_screen.dart';
+import 'package:sistema_tienda_cloud/dialogs/register_business_dialog.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/backup_dialog.dart';
@@ -2919,5 +2921,289 @@ void main() {
 
     await ApiConfig.setBusinessMode('retail');
     expect(AppTheme.accentActual, const Color(0xFFD6DEE5));
+  });
+
+  testWidgets('Registro: aviso de giro y envía business_mode elegido', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Map<String, dynamic>? enviado;
+    final client = MockClient((request) async {
+      if (request.method == 'POST' &&
+          request.url.path.endsWith('/auth/register')) {
+        enviado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'access_token': 'tok',
+            'token_type': 'bearer',
+            'tienda': enviado!['nombre_tienda'],
+            'tienda_id': 't1',
+            'store_id': 't1',
+            'role': 'owner',
+            'employee_name': 'Dueño',
+            'business_mode': enviado!['business_mode'],
+            'language': 'es',
+            'currency_code': 'MXN',
+            'currency_symbol': r'$',
+            'country_phone_code': '52',
+            'timezone': 'America/Mexico_City',
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => RegisterBusinessDialog.show(context, api: api),
+                child: const Text('Abrir registro'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir registro'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      find.text(
+        'Elige el giro de tu negocio; podrás cambiarlo después solo con soporte.',
+      ),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Ferretería'));
+    await tester.pump();
+    await tester.tap(find.text('Ferretería'));
+    await tester.pump();
+
+    final campos = find.byType(TextFormField);
+    expect(campos, findsNWidgets(4));
+    await tester.enterText(campos.at(0), 'Mi Ferretería');
+    await tester.enterText(campos.at(1), 'dueno');
+    await tester.enterText(campos.at(2), 'secret1');
+    await tester.enterText(campos.at(3), 'secret1');
+    await tester.ensureVisible(find.text('Crear negocio y entrar'));
+    await tester.pump();
+    await tester.tap(find.text('Crear negocio y entrar'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(enviado, isNotNull);
+    expect(enviado!['business_mode'], 'hardware');
+    expect(enviado!['nombre_tienda'], 'Mi Ferretería');
+    expect(enviado!['username'], 'dueno');
+  });
+
+  testWidgets('Ferretería: anaqueles, filtro, asignación y caché', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Ferretería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'hardware',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final productos = <Map<String, dynamic>>[
+      {
+        'id': 'p1',
+        'nombre': 'Codo PVC',
+        'cantidad': 5,
+        'precio_venta': 12.5,
+        'categoria': 'Ferretería',
+        'modulo': 'hardware',
+        'shelf_id': 's1',
+      },
+      {
+        'id': 'p2',
+        'nombre': 'Martillo',
+        'cantidad': 3,
+        'precio_venta': 80,
+        'categoria': 'Ferretería',
+        'modulo': 'hardware',
+      },
+    ];
+    Map<String, dynamic>? bodyPut;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/productos')) {
+        return http.Response(
+          jsonEncode(productos),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/hardware-quotes')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/hardware-shelves')) {
+        return http.Response(
+          jsonEncode([
+            {'id': 's1', 'nombre': 'Plomería'},
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'PUT' && path.endsWith('/productos/p1')) {
+        bodyPut = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({...productos[0], 'shelf_id': bodyPut!['shelf_id']}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: HardwareScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Inventario'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Todos'), findsOneWidget);
+    expect(find.text('Plomería'), findsOneWidget);
+    expect(find.text('Anaqueles'), findsWidgets);
+    expect(find.textContaining('Anaquel: Plomería'), findsOneWidget);
+    expect(find.text('Codo PVC'), findsOneWidget);
+    expect(find.text('Martillo'), findsOneWidget);
+
+    // Filtra por anaquel.
+    await tester.tap(find.text('Plomería'));
+    await tester.pump();
+    expect(find.text('Codo PVC'), findsOneWidget);
+    expect(find.text('Martillo'), findsNothing);
+
+    await tester.tap(find.text('Todos'));
+    await tester.pump();
+    expect(find.text('Martillo'), findsOneWidget);
+
+    // La lista de anaqueles queda en caché con la clave esperada.
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('cached_hardware_shelves_store1_hardware'),
+      contains('Plomería'),
+    );
+
+    // Asigna "Sin anaquel" al primer producto.
+    await tester.tap(find.byTooltip('Asignar anaquel').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Asignar anaquel'), findsOneWidget);
+    await tester.tap(find.text('Sin anaquel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(bodyPut, isNotNull);
+    expect(bodyPut!.containsKey('shelf_id'), isTrue);
+    expect(bodyPut!['shelf_id'], isNull);
+    expect(find.textContaining('Anaquel: Plomería'), findsNothing);
+  });
+
+  testWidgets('Ferretería: Super Admin ve el selector de giro editable', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Ferretería Sol',
+      role: 'superadmin',
+      employeeName: 'Soporte',
+      businessMode: 'hardware',
+      storeId: 'store2',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' &&
+          (path.endsWith('/productos') ||
+              path.endsWith('/hardware-quotes') ||
+              path.endsWith('/hardware-shelves'))) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: HardwareScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Tipo de negocio: Ferretería'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+
+    await tester.tap(find.text('Tipo de negocio: Ferretería'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Modo de negocio'), findsOneWidget);
+    expect(find.text('Modo Tienda (Abarrotes)'), findsOneWidget);
+    expect(find.text('Modo Comida (Restaurante)'), findsOneWidget);
+    expect(find.text('Modo Ganado / Rancho'), findsOneWidget);
+    expect(find.text('Modo Ferretería'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Modo de negocio'), findsNothing);
   });
 }

@@ -205,6 +205,7 @@ class ProductoCreate(BaseModel):
     brand: Optional[str] = Field(default=None, max_length=80)
     size_spec: Optional[str] = Field(default=None, max_length=80)
     location: Optional[str] = Field(default=None, max_length=120)
+    shelf_id: Optional[str] = Field(default=None, max_length=60)
     unit_type: Literal["pza", "metro", "kg", "litro", "caja", "bulto"] = "pza"
     bulk_pack_size: Optional[float] = Field(default=None, ge=0, le=1_000_000)
     supplier: Optional[str] = Field(default=None, max_length=120)
@@ -268,6 +269,7 @@ class ProductoOut(BaseModel):
     brand: Optional[str] = None
     size_spec: Optional[str] = None
     location: Optional[str] = None
+    shelf_id: Optional[str] = None
     unit_type: str = "pza"
     bulk_pack_size: Optional[float] = None
     supplier: Optional[str] = None
@@ -348,6 +350,7 @@ class ProductoUpdate(BaseModel):
     brand: Optional[str] = Field(default=None, max_length=80)
     size_spec: Optional[str] = Field(default=None, max_length=80)
     location: Optional[str] = Field(default=None, max_length=120)
+    shelf_id: Optional[str] = Field(default=None, max_length=60)
     unit_type: Optional[
         Literal["pza", "metro", "kg", "litro", "caja", "bulto"]
     ] = None
@@ -1306,6 +1309,56 @@ class LivestockAssistantOut(BaseModel):
 # ---------------------------------------------------------------------------
 # Modo Ferretería: cotizaciones y asistente
 # ---------------------------------------------------------------------------
+class ShelfCreate(BaseModel):
+    """Anaquel / sección personalizada de ferretería."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    nombre: str = Field(
+        min_length=1,
+        max_length=80,
+        validation_alias=AliasChoices("nombre", "name"),
+    )
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, value: str) -> str:
+        limpio = " ".join(str(value).split())
+        if not limpio:
+            raise ValueError("El nombre del anaquel no puede estar vacío")
+        return limpio
+
+
+class ShelfUpdate(BaseModel):
+    """Renombra un anaquel existente."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    nombre: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=80,
+        validation_alias=AliasChoices("nombre", "name"),
+    )
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        limpio = " ".join(str(value).split())
+        if not limpio:
+            raise ValueError("El nombre del anaquel no puede estar vacío")
+        return limpio
+
+
+class ShelfOut(BaseModel):
+    id: str
+    nombre: str
+    creado_en: Optional[datetime] = None
+    actualizado_en: Optional[datetime] = None
+
+
 class CotizacionItem(BaseModel):
     item_id: Optional[str] = Field(default=None, max_length=60)
     name: str = Field(min_length=1, max_length=160)
@@ -1362,6 +1415,7 @@ class HardwareNewProductAI(BaseModel):
     brand: Optional[str] = None
     size_spec: Optional[str] = None
     location: Optional[str] = None
+    shelf: Optional[str] = None
     unit_type: Optional[str] = None
     price: Optional[float] = None
     quantity: Optional[float] = None

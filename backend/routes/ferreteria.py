@@ -24,6 +24,10 @@ from ..models import (
     CotizacionOut,
     CotizacionUpdate,
     FacturaItem,
+    MensajeOut,
+    ShelfCreate,
+    ShelfOut,
+    ShelfUpdate,
 )
 from ..serializers import doc_to_api
 from ..ventas_service import registrar_cobro
@@ -286,3 +290,147 @@ async def convertir_a_venta(
         "total": _r(documento.get("total", 0)),
         "cambio": _r(documento.get("cambio", 0)),
     }
+
+
+# ---------------------------------------------------------------------------
+# Anaqueles / secciones personalizadas de ferretería
+# ---------------------------------------------------------------------------
+router_shelves = APIRouter(
+    prefix="/hardware-shelves",
+    tags=["Ferretería · Anaqueles"],
+    dependencies=[Depends(get_current_user), Depends(require_modo('hardware'))],
+)
+
+
+def _shelf_out(doc: dict[str, Any]) -> ShelfOut:
+    data = doc_to_api(doc) or {}
+    return ShelfOut(
+        id=data.get("id", ""),
+        nombre=str(data.get("nombre", "")),
+        creado_en=data.get("creado_en"),
+        actualizado_en=data.get("actualizado_en"),
+    )
+
+
+def _shelf_key(nombre: str) -> str:
+    return " ".join(nombre.split()).lower()
+
+
+@router_shelves.get("", response_model=list[ShelfOut])
+async def listar_anaqueles(
+    tienda_id: str = Depends(get_current_tienda),
+) -> list[ShelfOut]:
+    """Anaqueles de la ferretería ordenados por nombre."""
+    documentos = await (
+        get_db()
+        .hardware_shelves.find({"tienda_id": tienda_id})
+        .sort([("nombre_key", 1), ("_id", 1)])
+        .to_list(None)
+    )
+    return [_shelf_out(doc) for doc in documentos]
+
+
+@router_shelves.post(
+    "", response_model=ShelfOut, status_code=status.HTTP_201_CREATED
+)
+async def crear_anaquel(
+    payload: ShelfCreate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ShelfOut:
+    """Crea un anaquel / sección para organizar el inventario."""
+    db = get_db()
+    clave = _shelf_key(payload.nombre)
+    existe = await db.hardware_shelves.find_one(
+        {"tienda_id": tienda_id, "nombre_key": clave}, {"_id": 1}
+    )
+    if existe is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe un anaquel con ese nombre.",
+        )
+    ahora = _ahora()
+    documento = {
+        "tienda_id": tienda_id,
+        "nombre": " ".join(payload.nombre.split()),
+        "nombre_key": clave,
+        "creado_en": ahora,
+        "actualizado_en": ahora,
+    }
+    resultado = await db.hardware_shelves.insert_one(documento)
+    documento["_id"] = resultado.inserted_id
+    return _shelf_out(documento)
+
+
+@router_shelves.patch("/{shelf_id}", response_model=ShelfOut)
+@router_shelves.put("/{shelf_id}", response_model=ShelfOut)
+async def actualizar_anaquel(
+    shelf_id: str,
+    payload: ShelfUpdate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> ShelfOut:
+    """Renombra un anaquel sin tocar los productos asignados."""
+    oid = object_id_or_400(shelf_id)
+    if payload.nombre is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Escribe el nombre del anaquel.",
+        )
+    db = get_db()
+    clave = _shelf_key(payload.nombre)
+    repetido = await db.hardware_shelves.find_one(
+        {
+            "tienda_id": tienda_id,
+            "nombre_key": clave,
+            "_id": {"$ne": oid},
+        },
+        {"_id": 1},
+    )
+    if repetido is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe un anaquel con ese nombre.",
+        )
+    actualizado = await db.hardware_shelves.find_one_and_update(
+        {"_id": oid, "tienda_id": tienda_id},
+        {
+            "$set": {
+                "nombre": " ".join(payload.nombre.split()),
+                "nombre_key": clave,
+                "actualizado_en": _ahora(),
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if actualizado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Anaquel no encontrado.",
+        )
+    return _shelf_out(actualizado)
+
+
+@router_shelves.delete("/{shelf_id}", response_model=MensajeOut)
+async def eliminar_anaquel(
+    shelf_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> MensajeOut:
+    """Elimina el anaquel; los productos se conservan sin anaquel."""
+    oid = object_id_or_400(shelf_id)
+    db = get_db()
+    eliminado = await db.hardware_shelves.find_one_and_delete(
+        {"_id": oid, "tienda_id": tienda_id}
+    )
+    if eliminado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Anaquel no encontrado.",
+        )
+    await db.productos.update_many(
+        {"tienda_id": tienda_id, "shelf_id": shelf_id},
+        {"$set": {"shelf_id": None}},
+    )
+    return MensajeOut(
+        ok=True,
+        mensaje=f"Anaquel '{eliminado.get('nombre', '')}' eliminado",
+        id=shelf_id,
+    )

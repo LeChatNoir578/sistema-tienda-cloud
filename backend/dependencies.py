@@ -169,7 +169,9 @@ def require_modo(*modos: str):
     async def _dep(
         usuario: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
-        tienda_id = str(usuario.get("tienda_id") or "")
+        tienda_id = str(
+            usuario.get("tienda_id") or DEFAULT_TENANT_ID
+        ).strip() or DEFAULT_TENANT_ID
         modo = "retail"
         if ObjectId.is_valid(tienda_id):
             tienda = await get_db().negocios.find_one(
@@ -192,7 +194,9 @@ async def require_modo_retail(
     usuario: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """El fiado / deudores solo existe en Modo Tienda (retail)."""
-    tienda_id = str(usuario.get("tienda_id") or "")
+    tienda_id = str(
+        usuario.get("tienda_id") or DEFAULT_TENANT_ID
+    ).strip() or DEFAULT_TENANT_ID
     if ObjectId.is_valid(tienda_id):
         tienda = await get_db().negocios.find_one(
             {"_id": ObjectId(tienda_id)}, {"business_mode": 1}

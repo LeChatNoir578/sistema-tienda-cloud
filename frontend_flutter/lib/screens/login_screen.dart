@@ -133,7 +133,13 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).pushReplacement(DashboardScreen.route());
+    final Route<void> destino = switch (resultado.businessMode) {
+      'food' => FoodScreen.route(),
+      'livestock' => RanchoScreen.route(),
+      'hardware' => HardwareScreen.route(),
+      _ => DashboardScreen.route(),
+    };
+    Navigator.of(context).pushReplacement(destino);
   }
 
   /// Acceso de super administrador tocando la luna.

@@ -1,11 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/checkout_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
+import '../models/anaquel.dart';
 import '../models/cotizacion.dart';
 import '../models/cuenta.dart';
 import '../models/producto.dart';
@@ -20,7 +24,6 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'dashboard_screen.dart';
-import 'deudores_screen.dart';
 import 'empleados_screen.dart';
 import 'food_screen.dart';
 import 'rancho_screen.dart';
@@ -46,6 +49,8 @@ class _HardwareScreenState extends State<HardwareScreen> {
   int _seccion = 0; // 0 Cotizaciones · 1 Inventario
   List<Cotizacion> _cotizaciones = <Cotizacion>[];
   List<Producto> _productos = <Producto>[];
+  List<Anaquel> _anaqueles = <Anaquel>[];
+  String? _anaquelFiltro; // null = todos · '' = sin anaquel · id = anaquel
   bool _cargando = true;
   String? _error;
 
@@ -53,6 +58,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
   void initState() {
     super.initState();
     _api = widget.api ?? ApiService();
+    _cargarAnaquelesCache();
     _cargar();
 
     AssistantBridge.instance.registrar(
@@ -77,6 +83,40 @@ class _HardwareScreenState extends State<HardwareScreen> {
     super.dispose();
   }
 
+  String get _anaquelesCacheKey =>
+      'cached_hardware_shelves_${ApiConfig.storeId ?? 'anon'}_hardware';
+
+  Future<void> _cargarAnaquelesCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_anaquelesCacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final datos = jsonDecode(raw);
+      if (datos is! List) return;
+      final lista = datos
+          .whereType<Map>()
+          .map((item) => Anaquel.fromJson(Map<String, dynamic>.from(item)))
+          .where((a) => a.id.isNotEmpty && a.nombre.isNotEmpty)
+          .toList();
+      if (!mounted || lista.isEmpty) return;
+      setState(() => _anaqueles = lista);
+    } catch (_) {
+      // Sin caché disponible: se usará la lista del servidor.
+    }
+  }
+
+  Future<void> _guardarAnaquelesCache(List<Anaquel> lista) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _anaquelesCacheKey,
+        jsonEncode(lista.map((a) => a.toJson()).toList()),
+      );
+    } catch (_) {
+      // La caché es opcional; no bloquea la pantalla.
+    }
+  }
+
   Future<void> _cargar() async {
     if (mounted) {
       setState(() {
@@ -87,10 +127,27 @@ class _HardwareScreenState extends State<HardwareScreen> {
     try {
       final productos = await _api.getProductos(limit: 500, modulo: 'hardware');
       final cotizaciones = await _api.getCotizaciones();
+      List<Anaquel>? anaqueles;
+      try {
+        anaqueles = await _api.getAnaqueles();
+        await _guardarAnaquelesCache(anaqueles);
+      } catch (_) {
+        // Si falla la carga de anaqueles se conserva la caché local.
+        anaqueles = null;
+      }
       if (!mounted) return;
       setState(() {
         _productos = productos;
         _cotizaciones = cotizaciones;
+        if (anaqueles != null) {
+          _anaqueles = anaqueles;
+          final filtro = _anaquelFiltro;
+          if (filtro != null &&
+              filtro.isNotEmpty &&
+              !_anaqueles.any((a) => a.id == filtro)) {
+            _anaquelFiltro = null;
+          }
+        }
         _cargando = false;
       });
     } on ApiException catch (error) {
@@ -113,6 +170,74 @@ class _HardwareScreenState extends State<HardwareScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  String? _nombreAnaquel(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final anaquel in _anaqueles) {
+      if (anaquel.id == id) return anaquel.nombre;
+    }
+    return null;
+  }
+
+  List<Producto> get _productosFiltrados {
+    final filtro = _anaquelFiltro;
+    if (filtro == null) return _productos;
+    if (filtro.isEmpty) {
+      return _productos.where((p) => (p.shelfId ?? '').isEmpty).toList();
+    }
+    return _productos.where((p) => p.shelfId == filtro).toList();
+  }
+
+  Future<void> _abrirGestorAnaqueles() async {
+    final resultado = await _GestorAnaquelesDialog.show(
+      context,
+      api: _api,
+      anaqueles: _anaqueles,
+    );
+    if (!mounted || resultado == null) return;
+    setState(() {
+      _anaqueles = resultado;
+      final filtro = _anaquelFiltro;
+      if (filtro != null &&
+          filtro.isNotEmpty &&
+          !_anaqueles.any((a) => a.id == filtro)) {
+        _anaquelFiltro = null;
+      }
+    });
+    await _guardarAnaquelesCache(_anaqueles);
+    // Al borrar un anaquel el backend deja sus productos sin anaquel.
+    await _cargar();
+  }
+
+  Future<void> _asignarAnaquel(Producto producto) async {
+    final elegido = await _ElegirAnaquelDialog.show(
+      context,
+      anaqueles: _anaqueles,
+      actual: producto.shelfId,
+    );
+    if (!mounted || elegido == null) return;
+    final nuevo = elegido.isEmpty ? null : elegido;
+    if ((producto.shelfId ?? '') == (nuevo ?? '')) return;
+    try {
+      final actualizado = await _api.actualizarProducto(
+        producto.id,
+        shelfId: nuevo,
+        limpiarShelf: nuevo == null,
+      );
+      if (!mounted) return;
+      setState(() {
+        final i = _productos.indexWhere((p) => p.id == actualizado.id);
+        if (i >= 0) _productos[i] = actualizado;
+      });
+      _snack(
+        nuevo == null
+            ? '${producto.nombre} quedó sin anaquel.'
+            : '${producto.nombre} movido a ${_nombreAnaquel(nuevo) ?? 'anaquel'}.',
+      );
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
   }
 
   // ---------------------- Asistente IA ----------------------
@@ -172,6 +297,19 @@ class _HardwareScreenState extends State<HardwareScreen> {
       case 'create_product':
         final nombre = (nueva['name'] ?? '').toString().trim();
         if (nombre.isEmpty) return 'Falta el nombre del producto.';
+        String? shelfId;
+        final shelfNombre = (nueva['shelf'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        if (shelfNombre.isNotEmpty) {
+          for (final anaquel in _anaqueles) {
+            if (anaquel.nombre.toLowerCase() == shelfNombre) {
+              shelfId = anaquel.id;
+              break;
+            }
+          }
+        }
         final creado = await _api.crearProducto(
           ProductoInput(
             nombre: nombre,
@@ -181,13 +319,16 @@ class _HardwareScreenState extends State<HardwareScreen> {
             marca: nueva['brand']?.toString(),
             medida: nueva['size_spec']?.toString(),
             ubicacion: nueva['location']?.toString(),
+            shelfId: shelfId,
             unidad: nueva['unit_type']?.toString() ?? 'pza',
             proveedor: nueva['supplier']?.toString(),
             modulo: 'hardware',
           ),
         );
         await _cargar();
-        return 'Producto ${creado.nombre} creado.';
+        return shelfId == null
+            ? 'Producto ${creado.nombre} creado.'
+            : 'Producto ${creado.nombre} creado en ${_nombreAnaquel(shelfId) ?? 'su anaquel'}.';
       case 'restock_product':
         final nombre = items.isNotEmpty
             ? (items.first['name'] ?? '').toString()
@@ -430,8 +571,6 @@ class _HardwareScreenState extends State<HardwareScreen> {
                       context,
                     ).pushReplacement(DashboardScreen.route());
                   }
-                case 'fiado':
-                  await Navigator.of(context).push(DeudoresScreen.route());
                 case 'empleados':
                   await Navigator.of(context).push(EmpleadosScreen.route());
                 case 'respaldo':
@@ -626,6 +765,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
   }
 
   Widget _buildInventario() {
+    final filtrados = _productosFiltrados;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -663,26 +803,45 @@ class _HardwareScreenState extends State<HardwareScreen> {
               ),
             ),
           ),
+        _buildFiltroAnaqueles(),
+        const SizedBox(height: 8),
         Expanded(
-          child: _productos.isEmpty
-              ? const GlassEmptyState(
+          child: filtrados.isEmpty
+              ? GlassEmptyState(
                   icon: Icons.inventory_2_outlined,
-                  title: 'Sin productos',
-                  message: 'Agrega productos desde el Modo Tienda.',
+                  title: _productos.isEmpty
+                      ? 'Sin productos'
+                      : 'Sin productos en este anaquel',
+                  message: _productos.isEmpty
+                      ? 'Agrega productos desde el Modo Tienda.'
+                      : 'Prueba con otro anaquel o muestra todos.',
+                  action: _productos.isEmpty
+                      ? null
+                      : SizedBox(
+                          width: 180,
+                          child: GlassButton(
+                            label: 'Ver todos',
+                            icon: Icons.clear_all_rounded,
+                            onPressed: () =>
+                                setState(() => _anaquelFiltro = null),
+                          ),
+                        ),
                 )
               : ListView.builder(
                   key: const PageStorageKey<String>('ferreteria_inventario'),
                   addAutomaticKeepAlives: false,
                   scrollCacheExtent: const ScrollCacheExtent.pixels(250),
                   padding: const EdgeInsets.only(bottom: 24),
-                  itemCount: _productos.length,
+                  itemCount: filtrados.length,
                   itemBuilder: (context, index) {
-                    final producto = _productos[index];
+                    final producto = filtrados[index];
                     return Padding(
                       key: ValueKey(producto.id),
                       padding: const EdgeInsets.only(bottom: 8),
                       child: _ProductoHardwareCard(
                         producto: producto,
+                        anaquelNombre: _nombreAnaquel(producto.shelfId),
+                        onAsignarAnaquel: () => _asignarAnaquel(producto),
                         onSurtir: () async {
                           try {
                             final actualizado = await _api.ajustarStock(
@@ -711,6 +870,89 @@ class _HardwareScreenState extends State<HardwareScreen> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _buildFiltroAnaqueles() {
+    final sinAnaquel = _productos
+        .where((p) => (p.shelfId ?? '').isEmpty)
+        .length;
+    final chips = <Widget>[
+      _AnaquelChip(
+        label: 'Todos',
+        selected: _anaquelFiltro == null,
+        onTap: () => setState(() => _anaquelFiltro = null),
+      ),
+      for (final anaquel in _anaqueles)
+        _AnaquelChip(
+          label: anaquel.nombre,
+          selected: _anaquelFiltro == anaquel.id,
+          onTap: () => setState(() {
+            _anaquelFiltro = _anaquelFiltro == anaquel.id ? null : anaquel.id;
+          }),
+        ),
+      if (sinAnaquel > 0)
+        _AnaquelChip(
+          label: 'Sin anaquel',
+          selected: _anaquelFiltro == '',
+          onTap: () => setState(() {
+            _anaquelFiltro = _anaquelFiltro == '' ? null : '';
+          }),
+        ),
+    ];
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          Expanded(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              addAutomaticKeepAlives: false,
+              itemCount: chips.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) => Center(child: chips[index]),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: _abrirGestorAnaqueles,
+              child: Container(
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: AppTheme.accentActual.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppTheme.accentActual.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.storage_rounded,
+                      size: 17,
+                      color: AppTheme.accentActual,
+                    ),
+                    const SizedBox(width: 5),
+                    const Text(
+                      'Anaqueles',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -881,11 +1123,15 @@ class _ProductoHardwareCard extends StatelessWidget {
     required this.producto,
     required this.onSurtir,
     required this.onAgregar,
+    this.anaquelNombre,
+    this.onAsignarAnaquel,
   });
 
   final Producto producto;
   final VoidCallback onSurtir;
   final VoidCallback onAgregar;
+  final String? anaquelNombre;
+  final VoidCallback? onAsignarAnaquel;
 
   @override
   Widget build(BuildContext context) {
@@ -927,6 +1173,8 @@ class _ProductoHardwareCard extends StatelessWidget {
                     if ((producto.medida ?? '').isNotEmpty) producto.medida!,
                     if ((producto.ubicacion ?? '').isNotEmpty)
                       producto.ubicacion!,
+                    if ((anaquelNombre ?? '').isNotEmpty)
+                      'Anaquel: $anaquelNombre',
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -953,6 +1201,15 @@ class _ProductoHardwareCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
+          if (onAsignarAnaquel != null)
+            GlassIconButton(
+              icon: Icons.storage_rounded,
+              size: 34,
+              iconSize: 17,
+              color: AppTheme.accentActual,
+              tooltip: 'Asignar anaquel',
+              onPressed: onAsignarAnaquel,
+            ),
           GlassIconButton(
             icon: Icons.add_box_outlined,
             size: 34,
@@ -971,6 +1228,486 @@ class _ProductoHardwareCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AnaquelChip extends StatelessWidget {
+  const _AnaquelChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected
+                ? AppTheme.accentActual
+                : AppTheme.glassSurface.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? AppTheme.accentActual : AppTheme.glassBorder,
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? AppTheme.onAccentActual : AppTheme.ivory,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ElegirAnaquelDialog extends StatelessWidget {
+  const _ElegirAnaquelDialog({required this.anaqueles, this.actual});
+
+  final List<Anaquel> anaqueles;
+  final String? actual;
+
+  static Future<String?> show(
+    BuildContext context, {
+    required List<Anaquel> anaqueles,
+    String? actual,
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _ElegirAnaquelDialog(anaqueles: anaqueles, actual: actual),
+    );
+  }
+
+  Widget _opcion(
+    BuildContext context,
+    String label,
+    bool selected,
+    String valor,
+  ) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => Navigator.of(context).pop(valor),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 20,
+                color: selected ? AppTheme.accentActual : AppTheme.mint,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.glassSurface,
+      title: const Text('Asignar anaquel'),
+      content: SizedBox(
+        width: 360,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.55,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              _opcion(context, 'Sin anaquel', (actual ?? '').isEmpty, ''),
+              for (final anaquel in anaqueles)
+                _opcion(
+                  context,
+                  anaquel.nombre,
+                  actual == anaquel.id,
+                  anaquel.id,
+                ),
+              if (anaqueles.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'Aún no hay anaqueles. Créalos con el botón "Anaqueles".',
+                    style: TextStyle(fontSize: 12.5, color: AppTheme.mint),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _GestorAnaquelesDialog extends StatefulWidget {
+  const _GestorAnaquelesDialog({required this.api, required this.anaqueles});
+
+  final ApiService api;
+  final List<Anaquel> anaqueles;
+
+  static Future<List<Anaquel>?> show(
+    BuildContext context, {
+    required ApiService api,
+    required List<Anaquel> anaqueles,
+  }) {
+    return showDialog<List<Anaquel>>(
+      context: context,
+      builder: (_) => _GestorAnaquelesDialog(api: api, anaqueles: anaqueles),
+    );
+  }
+
+  @override
+  State<_GestorAnaquelesDialog> createState() => _GestorAnaquelesDialogState();
+}
+
+class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
+  final _nuevo = TextEditingController();
+  late List<Anaquel> _lista;
+  bool _ocupado = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _lista = List<Anaquel>.from(widget.anaqueles);
+  }
+
+  @override
+  void dispose() {
+    _nuevo.dispose();
+    super.dispose();
+  }
+
+  void _ordenar() {
+    _lista.sort(
+      (a, b) => a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase()),
+    );
+  }
+
+  Future<void> _agregar() async {
+    final nombre = _nuevo.text.trim();
+    if (nombre.isEmpty) {
+      setState(() => _error = 'Escribe el nombre del anaquel.');
+      return;
+    }
+    setState(() {
+      _ocupado = true;
+      _error = null;
+    });
+    try {
+      final creado = await widget.api.crearAnaquel(nombre);
+      if (!mounted) return;
+      setState(() {
+        _lista = [..._lista, creado];
+        _ordenar();
+        _nuevo.clear();
+        _ocupado = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _ocupado = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo crear el anaquel.';
+        _ocupado = false;
+      });
+    }
+  }
+
+  Future<void> _renombrar(Anaquel anaquel) async {
+    final controlador = TextEditingController(text: anaquel.nombre);
+    final nuevo = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.glassSurface,
+        title: const Text('Renombrar anaquel'),
+        content: GlassTextField(
+          controller: controlador,
+          hint: 'Nombre del anaquel',
+          icon: Icons.edit_outlined,
+          autofocus: true,
+          onSubmitted: (valor) => Navigator.of(context).pop(valor),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(controlador.text),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    controlador.dispose();
+    final limpio = (nuevo ?? '').trim();
+    if (limpio.isEmpty || limpio == anaquel.nombre || !mounted) return;
+    setState(() {
+      _ocupado = true;
+      _error = null;
+    });
+    try {
+      final actualizado = await widget.api.actualizarAnaquel(
+        anaquel.id,
+        limpio,
+      );
+      if (!mounted) return;
+      setState(() {
+        final i = _lista.indexWhere((a) => a.id == actualizado.id);
+        if (i >= 0) _lista[i] = actualizado;
+        _ordenar();
+        _ocupado = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _ocupado = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo renombrar el anaquel.';
+        _ocupado = false;
+      });
+    }
+  }
+
+  Future<void> _eliminar(Anaquel anaquel) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.glassSurface,
+        title: const Text('¿Borrar anaquel?'),
+        content: Text(
+          'Los productos de "${anaquel.nombre}" se conservan, pero quedarán '
+          'sin anaquel.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Sí, borrar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    setState(() {
+      _ocupado = true;
+      _error = null;
+    });
+    try {
+      await widget.api.eliminarAnaquel(anaquel.id);
+      if (!mounted) return;
+      setState(() {
+        _lista.removeWhere((a) => a.id == anaquel.id);
+        _ocupado = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _ocupado = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudo borrar el anaquel.';
+        _ocupado = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.glassSurface,
+      title: Row(
+        children: [
+          Icon(Icons.storage_rounded, color: AppTheme.accentActual, size: 22),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Anaqueles / Secciones',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+          ),
+          GlassIconButton(
+            icon: Icons.close_rounded,
+            tooltip: 'Cerrar',
+            onPressed: () => Navigator.of(context).pop(_lista),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.58,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null) ...[
+                GlassErrorBox(message: _error!),
+                const SizedBox(height: 10),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: GlassTextField(
+                      controller: _nuevo,
+                      hint: 'Nuevo anaquel (ej. Plomería)',
+                      icon: Icons.add_rounded,
+                      textInputAction: TextInputAction.done,
+                      enabled: !_ocupado,
+                      onSubmitted: (_) => _agregar(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 110,
+                    height: 48,
+                    child: GlassButton(
+                      label: 'Agregar',
+                      icon: Icons.add_rounded,
+                      primary: true,
+                      fontSize: 13,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      loading: _ocupado,
+                      onPressed: _ocupado ? null : _agregar,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: _lista.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 18),
+                        child: Text(
+                          'Aún no hay anaqueles. Crea el primero para '
+                          'organizar tu inventario por secciones.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13, color: AppTheme.mint),
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: _lista.length,
+                        separatorBuilder: (_, _) => const Divider(
+                          height: 1,
+                          color: AppTheme.glassBorder,
+                        ),
+                        itemBuilder: (context, index) {
+                          final anaquel = _lista[index];
+                          return ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    anaquel.nombre,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.ivory,
+                                    ),
+                                  ),
+                                ),
+                                GlassIconButton(
+                                  icon: Icons.edit_outlined,
+                                  size: 36,
+                                  iconSize: 18,
+                                  color: AppTheme.sand,
+                                  tooltip: 'Renombrar',
+                                  onPressed: _ocupado
+                                      ? null
+                                      : () => _renombrar(anaquel),
+                                ),
+                                GlassIconButton(
+                                  icon: Icons.delete_outline_rounded,
+                                  size: 36,
+                                  iconSize: 18,
+                                  color: AppTheme.roseMuted,
+                                  tooltip: 'Borrar',
+                                  onPressed: _ocupado
+                                      ? null
+                                      : () => _eliminar(anaquel),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_lista),
+          child: const Text('Listo'),
+        ),
+      ],
     );
   }
 }

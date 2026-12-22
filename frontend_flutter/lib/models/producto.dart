@@ -16,6 +16,7 @@ class Producto {
     this.marca,
     this.medida,
     this.ubicacion,
+    this.shelfId,
     this.unidad = 'pza',
     this.empaque,
     this.proveedor,
@@ -43,6 +44,7 @@ class Producto {
   final String? marca;
   final String? medida;
   final String? ubicacion;
+  final String? shelfId;
   final String unidad;
   final double? empaque;
   final String? proveedor;
@@ -69,6 +71,7 @@ class Producto {
       marca: json['brand'] as String?,
       medida: json['size_spec'] as String?,
       ubicacion: json['location'] as String?,
+      shelfId: (json['shelf_id'] ?? json['shelfId'])?.toString(),
       unidad: (json['unit_type'] ?? 'pza').toString(),
       empaque: (json['bulk_pack_size'] as num?)?.toDouble(),
       proveedor: json['supplier'] as String?,
@@ -85,6 +88,7 @@ class Producto {
     double? precioVenta,
     bool? needsCompletion,
     bool? isFreeItem,
+    String? shelfId,
   }) {
     return Producto(
       id: id,
@@ -100,6 +104,7 @@ class Producto {
       marca: marca,
       medida: medida,
       ubicacion: ubicacion,
+      shelfId: shelfId ?? this.shelfId,
       unidad: unidad,
       empaque: empaque,
       proveedor: proveedor,
@@ -160,6 +165,7 @@ class ProductoInput {
     this.marca,
     this.medida,
     this.ubicacion,
+    this.shelfId,
     this.unidad = 'pza',
     this.empaque,
     this.proveedor,
@@ -178,6 +184,7 @@ class ProductoInput {
   final String? marca;
   final String? medida;
   final String? ubicacion;
+  final String? shelfId;
   final String unidad;
   final double? empaque;
   final String? proveedor;
@@ -197,6 +204,7 @@ class ProductoInput {
       'brand': ?marca,
       'size_spec': ?medida,
       'location': ?ubicacion,
+      'shelf_id': ?shelfId,
       'unit_type': unidad,
       'bulk_pack_size': ?empaque,
       'supplier': ?proveedor,
