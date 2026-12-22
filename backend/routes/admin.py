@@ -15,6 +15,7 @@ from ..database import get_db
 from ..dependencies import object_id_or_400, require_superadmin
 from ..models import (
     AdminAuditoriaOut,
+    AdminModoUpdate,
     AdminDetalleTiendaOut,
     AdminErrorOut,
     AdminEstadoUpdate,
@@ -302,3 +303,35 @@ async def listar_errores(
         .to_list(None)
     )
     return [AdminErrorOut(**doc_to_api(doc)) for doc in documentos]
+
+
+@router.patch("/stores/{store_id}/mode", response_model=AdminTiendaOut)
+async def cambiar_modo_admin(
+    store_id: str,
+    payload: AdminModoUpdate,
+    admin: dict = Depends(require_superadmin),
+) -> AdminTiendaOut:
+    """Cambia el giro de una tienda (solo Super Admin, con auditoría)."""
+    oid: ObjectId = object_id_or_400(store_id)
+    tienda = await get_db().negocios.find_one_and_update(
+        {"_id": oid},
+        {
+            "$set": {
+                "business_mode": payload.business_mode,
+                "actualizado_en": datetime.now(timezone.utc),
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    await registrar_auditoria(
+        "mode_changed",
+        actor=admin,
+        store_id=store_id,
+        store_name=tienda.get("nombre"),
+        details={"business_mode": payload.business_mode},
+    )
+    return await _tienda_out(tienda)

@@ -13,6 +13,7 @@ from pymongo import ReturnDocument
 from ..database import get_db
 from ..dependencies import (
     get_current_tienda,
+    require_modo,
     get_current_user,
     nombre_empleado,
     object_id_or_400,
@@ -32,7 +33,7 @@ logger = logging.getLogger("sistema_tienda.ferreteria")
 router = APIRouter(
     prefix="/hardware-quotes",
     tags=["Ferretería · Cotizaciones"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_user), Depends(require_modo('hardware'))],
 )
 
 

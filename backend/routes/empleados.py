@@ -32,12 +32,39 @@ logger = logging.getLogger("sistema_tienda.empleados")
 _rutas = APIRouter(dependencies=[Depends(require_owner)])
 
 
+async def _modo_tienda(tienda_id: str) -> str:
+    """Giro activo de la tienda (retail si no existe)."""
+    if not ObjectId.is_valid(tienda_id):
+        return "retail"
+    tienda = await get_db().negocios.find_one(
+        {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+    )
+    return str((tienda or {}).get("business_mode") or "retail")
+
+
+def _filtro_empleados(tienda_id: str, modo: str) -> dict[str, Any]:
+    """Cada giro tiene sus empleados; los antiguos cuentan sólo en retail."""
+    base: dict[str, Any] = {"tienda_id": tienda_id}
+    if modo == "retail":
+        base["$or"] = [
+            {"business_mode": "retail"},
+            {"business_mode": {"$exists": False}},
+        ]
+    else:
+        base["business_mode"] = modo
+    return base
+
+
 def _empleado_out(doc: dict[str, Any]) -> EmpleadoOut:
+    rol = rol_efectivo(doc)
     return EmpleadoOut(
         id=str(doc.get("_id", "")),
-        name=str(doc.get("display_name") or doc.get("username", "")),
+        name=str(
+            doc.get("display_name")
+            or ("Dueño" if rol == "owner" else doc.get("username", ""))
+        ),
         username=str(doc.get("username", "")),
-        role=rol_efectivo(doc),
+        role=rol,
         active=doc.get("active", True) is not False,
         created_at=doc.get("creado_en"),
     )
@@ -45,8 +72,9 @@ def _empleado_out(doc: dict[str, Any]) -> EmpleadoOut:
 
 async def _empleado_de_la_tienda(employee_id: str, tienda_id: str) -> dict:
     oid: ObjectId = object_id_or_400(employee_id)
+    modo = await _modo_tienda(tienda_id)
     empleado = await get_db().usuarios.find_one(
-        {"_id": oid, "tienda_id": tienda_id}
+        {"_id": oid, **_filtro_empleados(tienda_id, modo)}
     )
     if empleado is None:
         raise HTTPException(
@@ -61,10 +89,11 @@ async def listar_empleados(
     tienda_id: str = Depends(get_current_tienda),
 ) -> list[EmpleadoOut]:
     """Empleados de la tienda actual (sin contraseñas ni hashes)."""
+    modo = await _modo_tienda(tienda_id)
     documentos = await (
         get_db()
         .usuarios.find(
-            {"tienda_id": tienda_id},
+            _filtro_empleados(tienda_id, modo),
             {"password_hash": 0},
         )
         .to_list(None)
@@ -86,7 +115,11 @@ async def crear_empleado(
     """Crea un cajero nuevo; el usuario no puede repetirse en la tienda."""
     db = get_db()
     existente = await db.usuarios.find_one(
-        {"tienda_id": tienda_id, "username": payload.username}, {"_id": 1}
+        {
+            **_filtro_empleados(tienda_id, await _modo_tienda(tienda_id)),
+            "username": payload.username,
+        },
+        {"_id": 1},
     )
     if existente is not None:
         raise HTTPException(
@@ -95,9 +128,11 @@ async def crear_empleado(
         )
 
     ahora = datetime.now(timezone.utc)
+    modo = await _modo_tienda(tienda_id)
     documento = {
         "tienda_id": tienda_id,
         "store_id": tienda_id,
+        "business_mode": modo,
         "username": payload.username,
         "password_hash": hash_password(payload.password),
         "nombre_tienda": dueno.get("nombre_tienda", "Mi Tienda"),

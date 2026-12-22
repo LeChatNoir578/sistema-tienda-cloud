@@ -757,6 +757,31 @@ class _FoodScreenState extends State<FoodScreen> {
               }
             },
             itemBuilder: (context) => [
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 44,
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 16,
+                      color: AppTheme.mint,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.mint,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               if (ApiConfig.isOwner) ...[
                 _ajusteItem(
                   'cortes',
@@ -768,11 +793,6 @@ class _FoodScreenState extends State<FoodScreen> {
                   'respaldo',
                   Icons.backup_outlined,
                   'Respaldo de datos',
-                ),
-                _ajusteItem(
-                  'modo',
-                  Icons.swap_horiz_rounded,
-                  'Cambiar a Modo Tienda (Abarrotes)',
                 ),
               ],
               _ajusteItem('idioma', Icons.language_rounded, 'Idioma y Región'),

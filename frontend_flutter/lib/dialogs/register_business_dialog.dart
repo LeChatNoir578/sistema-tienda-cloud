@@ -195,6 +195,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         child: _ModoOpcion(
                           icon: Icons.storefront_outlined,
                           label: AppSettings.t('modo_tienda_abarrotes'),
+                          modo: 'retail',
                           selected: _modo == 'retail',
                           onTap: () => setState(() => _modo = 'retail'),
                         ),
@@ -204,6 +205,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         child: _ModoOpcion(
                           icon: Icons.restaurant_outlined,
                           label: AppSettings.t('modo_comida_restaurante'),
+                          modo: 'food',
                           selected: _modo == 'food',
                           onTap: () => setState(() => _modo = 'food'),
                         ),
@@ -213,6 +215,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         child: _ModoOpcion(
                           icon: Icons.pets_outlined,
                           label: AppSettings.t('modo_ganado'),
+                          modo: 'livestock',
                           selected: _modo == 'livestock',
                           onTap: () => setState(() => _modo = 'livestock'),
                         ),
@@ -222,11 +225,17 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         child: _ModoOpcion(
                           icon: Icons.handyman_outlined,
                           label: 'Ferretería',
+                          modo: 'hardware',
                           selected: _modo == 'hardware',
                           onTap: () => setState(() => _modo = 'hardware'),
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    AppSettings.t('aviso_giro'),
+                    style: const TextStyle(fontSize: 11, color: AppTheme.mint),
                   ),
                   const SizedBox(height: 14),
                   GlassTextField(
@@ -356,12 +365,14 @@ class _ModoOpcion extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    required this.modo,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final String modo;
 
   @override
   Widget build(BuildContext context) {
@@ -374,11 +385,13 @@ class _ModoOpcion extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
           decoration: BoxDecoration(
             color: selected
-                ? AppTheme.sand.withValues(alpha: 0.92)
+                ? AppTheme.accentForMode(modo)
                 : const Color(0xCC1C3D42),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? AppTheme.sand : AppTheme.glassBorder,
+              color: selected
+                  ? AppTheme.accentForMode(modo)
+                  : AppTheme.glassBorder,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -387,7 +400,9 @@ class _ModoOpcion extends StatelessWidget {
               Icon(
                 icon,
                 size: 26,
-                color: selected ? AppTheme.velvetBlack : AppTheme.sand,
+                color: selected
+                    ? AppTheme.onAccentForMode(modo)
+                    : AppTheme.sand,
               ),
               const SizedBox(height: 6),
               Text(
@@ -397,7 +412,9 @@ class _ModoOpcion extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
-                  color: selected ? AppTheme.velvetBlack : AppTheme.ivory,
+                  color: selected
+                      ? AppTheme.onAccentForMode(modo)
+                      : AppTheme.ivory,
                 ),
               ),
             ],

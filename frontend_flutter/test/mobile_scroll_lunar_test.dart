@@ -2122,7 +2122,7 @@ void main() {
     addTearDown(ApiConfig.clearSession);
   });
 
-  testWidgets('Modo Comida ofrece volver a Modo Tienda en Ajustes', (
+  testWidgets('Modo Comida muestra el tipo de negocio como solo lectura', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
@@ -2163,7 +2163,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Cambiar a Modo Tienda (Abarrotes)'), findsOneWidget);
+    // Ya no se puede cambiar de modo desde Ajustes: solo se muestra.
+    expect(find.text('Tipo de negocio: Comida'), findsOneWidget);
+    expect(find.textContaining('Cambiar a Modo'), findsNothing);
   });
 
   testWidgets('Idiomas es/en/ur y RTL para urdu', (tester) async {

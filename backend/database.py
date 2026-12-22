@@ -497,6 +497,10 @@ async def _seed_admin(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
 
     admin_doc = {
         "tienda_id": tienda_id,
+        "store_id": tienda_id,
+        "role": "owner",
+        "display_name": "Dueño",
+        "active": True,
         "username": config.ADMIN_USERNAME,
         "password_hash": hash_password(config.ADMIN_PASSWORD),
         "nombre_tienda": config.TIENDA_NOMBRE,

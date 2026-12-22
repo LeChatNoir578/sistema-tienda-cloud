@@ -909,6 +909,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       },
       itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          enabled: false,
+          height: 44,
+          child: Row(
+            children: [
+              const Icon(
+                Icons.lock_outline_rounded,
+                size: 16,
+                color: AppTheme.mint,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, color: AppTheme.mint),
+                ),
+              ),
+            ],
+          ),
+        ),
         if (ApiConfig.isOwner) ...[
           item(
             'cortes',
@@ -921,7 +943,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Icons.backup_outlined,
             AppSettings.t('respaldo_datos'),
           ),
-          item('modo', Icons.swap_horiz_rounded, 'Cambiar a Modo Comida'),
         ],
         item('idioma', Icons.language_rounded, AppSettings.t('idioma_region')),
         item('guia', Icons.help_outline_rounded, AppSettings.t('ver_guia')),

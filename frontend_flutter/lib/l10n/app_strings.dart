@@ -149,6 +149,8 @@ class AppStrings {
       'subir_ahora': 'Subir ahora',
       'todo_guardado_nube': 'Todo quedó guardado en la nube',
       'modo_ganado': 'Ganado / Rancho',
+      'aviso_giro':
+          'Elige el giro de tu negocio; podrás cambiarlo después solo con soporte.',
     },
     'en': <String, String>{
       'app_nombre': 'MaLife',
@@ -272,6 +274,8 @@ class AppStrings {
       'subir_ahora': 'Upload now',
       'todo_guardado_nube': 'Everything is saved in the cloud',
       'modo_ganado': 'Livestock / Ranch',
+      'aviso_giro':
+          'Choose your business type; you can only change it later with support.',
     },
     'ur': <String, String>{
       'app_nombre': 'MaLife',
@@ -395,6 +399,8 @@ class AppStrings {
       'subir_ahora': 'ابھی اپ لوڈ کریں',
       'todo_guardado_nube': 'سب کچھ کلاؤڈ میں محفوظ ہو گیا',
       'modo_ganado': 'مویشی / فارم',
+      'aviso_giro':
+          'اپنے کاروبار کی قسم منتخب کریں؛ بعد میں صرف سپورٹ سے تبدیل ہو سکتی ہے۔',
     },
   };
 

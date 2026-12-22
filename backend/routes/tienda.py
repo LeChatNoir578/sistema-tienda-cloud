@@ -43,7 +43,15 @@ async def cambiar_tienda(
     tienda_id: str = Depends(get_current_tienda),
     _dueno: dict = Depends(require_owner),
 ) -> dict:
-    """Cambia el modo del negocio (tienda o comida). Solo el dueño."""
+    """Configuración de la tienda. El tipo de negocio ya no se cambia aquí."""
+    if payload.business_mode is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "El tipo de negocio solo lo puede cambiar soporte "
+                "(Super Administrador)."
+            ),
+        )
     if not ObjectId.is_valid(tienda_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
@@ -95,8 +103,14 @@ async def cambiar_modo_tienda(
     tienda_id: str = Depends(get_current_tienda),
     _dueno: dict = Depends(require_owner),
 ) -> dict:
-    """Cambia entre Modo Tienda y Modo Comida (solo dueño)."""
-    return await _actualizar_modo(payload, tienda_id)
+    """Bloqueado: el tipo de negocio solo lo cambia el Super Administrador."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=(
+            "El tipo de negocio solo lo puede cambiar soporte "
+            "(Super Administrador)."
+        ),
+    )
 
 
 @router_stores.get("/mode")

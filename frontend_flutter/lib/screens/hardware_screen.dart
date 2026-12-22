@@ -443,7 +443,31 @@ class _HardwareScreenState extends State<HardwareScreen> {
               }
             },
             itemBuilder: (context) => [
-              _ajuste('modo', Icons.swap_horiz_rounded, 'Modo de negocio'),
+              PopupMenuItem<String>(
+                enabled: false,
+                height: 44,
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 16,
+                      color: AppTheme.mint,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Tipo de negocio: ${modoNombre(ApiConfig.businessMode)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.mint,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               if (ApiConfig.isOwner)
                 _ajuste('empleados', Icons.badge_outlined, 'Empleados'),
               if (ApiConfig.isOwner)

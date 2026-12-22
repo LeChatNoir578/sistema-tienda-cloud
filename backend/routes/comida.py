@@ -13,6 +13,7 @@ from pymongo import ReturnDocument
 from ..database import get_db
 from ..dependencies import (
     get_current_tienda,
+    require_modo,
     get_current_user,
     nombre_empleado,
     object_id_or_400,
@@ -47,7 +48,12 @@ def _r(valor: Any) -> float:
 # ---------------------------------------------------------------------------
 # Menú
 # ---------------------------------------------------------------------------
-_menu = APIRouter(dependencies=[Depends(get_current_user)])
+_menu = APIRouter(
+    dependencies=[
+        Depends(get_current_user),
+        Depends(require_modo('food')),
+    ]
+)
 
 
 def _menu_out(doc: dict[str, Any]) -> MenuItemOut:
@@ -172,7 +178,12 @@ async def eliminar_menu_item(
 # ---------------------------------------------------------------------------
 # Cuentas abiertas
 # ---------------------------------------------------------------------------
-_pedidos = APIRouter(dependencies=[Depends(get_current_user)])
+_pedidos = APIRouter(
+    dependencies=[
+        Depends(get_current_user),
+        Depends(require_modo('food')),
+    ]
+)
 
 
 def _items_para_guardar(items: list[PedidoItem]) -> list[dict[str, Any]]:

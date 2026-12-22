@@ -14,6 +14,7 @@ from ..auditoria import registrar_auditoria
 from ..database import get_db
 from ..dependencies import (
     get_current_tienda,
+    require_modo,
     get_current_user,
     nombre_empleado,
     object_id_or_400,
@@ -48,7 +49,12 @@ def _r(valor: Any) -> float:
 # ---------------------------------------------------------------------------
 # Animales
 # ---------------------------------------------------------------------------
-_animales = APIRouter(dependencies=[Depends(get_current_user)])
+_animales = APIRouter(
+    dependencies=[
+        Depends(get_current_user),
+        Depends(require_modo('livestock')),
+    ]
+)
 
 
 def _animal_out(doc: dict[str, Any], crias: int = 0) -> AnimalOut:
@@ -426,7 +432,12 @@ async def eliminar_animal(
 # ---------------------------------------------------------------------------
 # Pastura y almacén
 # ---------------------------------------------------------------------------
-_insumos = APIRouter(dependencies=[Depends(get_current_user)])
+_insumos = APIRouter(
+    dependencies=[
+        Depends(get_current_user),
+        Depends(require_modo('livestock')),
+    ]
+)
 
 
 def _insumo_out(doc: dict[str, Any]) -> InsumoOut:

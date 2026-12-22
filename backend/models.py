@@ -67,7 +67,8 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=60)
     password: str = Field(min_length=6, max_length=200)
     nombre_tienda: str = Field(min_length=2, max_length=120)
-    business_mode: Literal["retail", "food", "livestock", "hardware"] = "retail"
+    # Obligatorio al registrar: el giro define el módulo de la tienda.
+    business_mode: Literal["retail", "food", "livestock", "hardware"]
 
     @field_validator("username")
     @classmethod
@@ -789,6 +790,10 @@ class AdminDetalleTiendaOut(AdminTiendaOut):
 
 class AdminEstadoUpdate(BaseModel):
     status: Literal["active", "suspended", "read_only"]
+
+
+class AdminModoUpdate(BaseModel):
+    business_mode: Literal["retail", "food", "livestock", "hardware"]
 
 
 class AdminPlanUpdate(BaseModel):

@@ -148,6 +148,31 @@ async def require_superadmin(
     return usuario
 
 
+def require_modo(*modos: str):
+    """Restringe la ruta a los modos indicados (403 si no coincide)."""
+
+    async def _dep(
+        usuario: dict[str, Any] = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        tienda_id = str(usuario.get("tienda_id") or "")
+        modo = "retail"
+        if ObjectId.is_valid(tienda_id):
+            tienda = await get_db().negocios.find_one(
+                {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+            )
+            modo = str((tienda or {}).get("business_mode") or "retail")
+        if modo not in modos:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Este módulo no está disponible para tu tipo de negocio."
+                ),
+            )
+        return usuario
+
+    return _dep
+
+
 async def require_modo_retail(
     usuario: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
