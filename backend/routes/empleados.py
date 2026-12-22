@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -29,6 +29,8 @@ from ..security import hash_password
 
 logger = logging.getLogger("sistema_tienda.empleados")
 
+MODOS_NEGOCIO = {"retail", "food", "livestock", "hardware"}
+
 _rutas = APIRouter(dependencies=[Depends(require_owner)])
 
 
@@ -39,24 +41,41 @@ async def _modo_tienda(tienda_id: str) -> str:
     tienda = await get_db().negocios.find_one(
         {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
     )
-    return str((tienda or {}).get("business_mode") or "retail")
+    modo = str((tienda or {}).get("business_mode") or "retail").strip()
+    return modo if modo in MODOS_NEGOCIO else "retail"
 
 
 def _filtro_empleados(tienda_id: str, modo: str) -> dict[str, Any]:
-    """Cada giro tiene sus empleados; los antiguos cuentan sólo en retail."""
-    base: dict[str, Any] = {"tienda_id": tienda_id}
-    if modo == "retail":
-        base["$or"] = [
-            {"business_mode": "retail"},
-            {"business_mode": {"$exists": False}},
+    """Aísla empleados por tienda (store_id) y giro (business_mode).
+
+    Los documentos antiguos sin ``store_id`` se aceptan sólo si su
+    ``tienda_id`` coincide; los que no tienen ``business_mode`` cuentan
+    únicamente dentro de retail.
+    """
+    filtro_tienda: dict[str, Any] = {
+        "$or": [
+            {"store_id": tienda_id},
+            {"store_id": None, "tienda_id": tienda_id},
         ]
+    }
+    if modo == "retail":
+        filtro_modo: dict[str, Any] = {
+            "$or": [
+                {"business_mode": "retail"},
+                {"business_mode": {"$exists": False}},
+                {"business_mode": None},
+                {"business_mode": ""},
+            ]
+        }
     else:
-        base["business_mode"] = modo
-    return base
+        filtro_modo = {"business_mode": modo}
+    return {"$and": [filtro_tienda, filtro_modo]}
 
 
 def _empleado_out(doc: dict[str, Any]) -> EmpleadoOut:
     rol = rol_efectivo(doc)
+    modo = str(doc.get("business_mode") or "").strip() or None
+    store_id = str(doc.get("store_id") or doc.get("tienda_id") or "").strip()
     return EmpleadoOut(
         id=str(doc.get("_id", "")),
         name=str(
@@ -66,13 +85,17 @@ def _empleado_out(doc: dict[str, Any]) -> EmpleadoOut:
         username=str(doc.get("username", "")),
         role=rol,
         active=doc.get("active", True) is not False,
+        store_id=store_id or None,
+        business_mode=modo,
         created_at=doc.get("creado_en"),
     )
 
 
-async def _empleado_de_la_tienda(employee_id: str, tienda_id: str) -> dict:
+async def _empleado_de_la_tienda(
+    employee_id: str, tienda_id: str, modo: Optional[str] = None
+) -> dict:
     oid: ObjectId = object_id_or_400(employee_id)
-    modo = await _modo_tienda(tienda_id)
+    modo = modo or await _modo_tienda(tienda_id)
     empleado = await get_db().usuarios.find_one(
         {"_id": oid, **_filtro_empleados(tienda_id, modo)}
     )
@@ -112,23 +135,20 @@ async def crear_empleado(
     tienda_id: str = Depends(get_current_tienda),
     dueno: dict = Depends(require_owner),
 ) -> EmpleadoOut:
-    """Crea un cajero nuevo; el usuario no puede repetirse en la tienda."""
+    """Crea un cajero nuevo en la tienda y giro activos."""
     db = get_db()
+    modo = await _modo_tienda(tienda_id)
+    # El login es por usuario, por lo que debe ser único globalmente.
     existente = await db.usuarios.find_one(
-        {
-            **_filtro_empleados(tienda_id, await _modo_tienda(tienda_id)),
-            "username": payload.username,
-        },
-        {"_id": 1},
+        {"username": payload.username}, {"_id": 1}
     )
     if existente is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Ese usuario ya existe en esta tienda.",
+            detail="Ese usuario ya está en uso. Elige otro.",
         )
 
     ahora = datetime.now(timezone.utc)
-    modo = await _modo_tienda(tienda_id)
     documento = {
         "tienda_id": tienda_id,
         "store_id": tienda_id,
@@ -163,7 +183,8 @@ async def actualizar_empleado(
 ) -> EmpleadoOut:
     """Cambia nombre, usuario, contraseña/PIN o activa/desactiva."""
     db = get_db()
-    empleado = await _empleado_de_la_tienda(employee_id, tienda_id)
+    modo = await _modo_tienda(tienda_id)
+    empleado = await _empleado_de_la_tienda(employee_id, tienda_id, modo)
     if rol_efectivo(empleado) == "owner":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -178,7 +199,6 @@ async def actualizar_empleado(
         if payload.username != empleado.get("username"):
             duplicado = await db.usuarios.find_one(
                 {
-                    "tienda_id": tienda_id,
                     "username": payload.username,
                     "_id": {"$ne": empleado["_id"]},
                 },
@@ -187,7 +207,7 @@ async def actualizar_empleado(
             if duplicado is not None:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="Ese usuario ya existe en esta tienda.",
+                    detail="Ese usuario ya está en uso. Elige otro.",
                 )
             cambios["username"] = payload.username
     if "password" in campos and payload.password:
@@ -199,9 +219,13 @@ async def actualizar_empleado(
         return _empleado_out(empleado)
 
     cambios["actualizado_en"] = datetime.now(timezone.utc)
+    filtro_empleado = {
+        "_id": empleado["_id"],
+        **_filtro_empleados(tienda_id, modo),
+    }
     try:
         actualizado = await db.usuarios.find_one_and_update(
-            {"_id": empleado["_id"], "tienda_id": tienda_id},
+            filtro_empleado,
             {"$set": cambios},
             return_document=ReturnDocument.AFTER,
         )
@@ -232,17 +256,28 @@ async def eliminar_empleado(
     tienda_id: str = Depends(get_current_tienda),
 ) -> MensajeOut:
     """Elimina a un cajero que ya no trabaja en la tienda."""
-    empleado = await _empleado_de_la_tienda(employee_id, tienda_id)
+    modo = await _modo_tienda(tienda_id)
+    empleado = await _empleado_de_la_tienda(employee_id, tienda_id, modo)
     if rol_efectivo(empleado) == "owner":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="La cuenta del dueño no se puede eliminar.",
         )
-    await get_db().usuarios.delete_one({"_id": empleado["_id"]})
+    eliminado = await get_db().usuarios.find_one_and_delete(
+        {
+            "_id": empleado["_id"],
+            **_filtro_empleados(tienda_id, modo),
+        }
+    )
+    if eliminado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Empleado no encontrado",
+        )
     return MensajeOut(
         ok=True,
-        mensaje=f"Empleado '{empleado.get('display_name') or empleado.get('username')}' eliminado",
-        id=str(empleado["_id"]),
+        mensaje=f"Empleado '{eliminado.get('display_name') or eliminado.get('username')}' eliminado",
+        id=str(eliminado["_id"]),
     )
 
 

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show ValueNotifier, kReleaseMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/empleados_cache.dart';
+
 /// Configuración persistente de la app: URL base de la API y sesión JWT.
 ///
 /// La URL del backend se fija al compilar:
@@ -127,6 +129,8 @@ class ApiConfig {
             await prefs.remove(clave);
           }
         }
+        // Al cambiar de giro no deben quedar empleados del giro anterior.
+        await EmpleadosCache.limpiarTodo();
       }
     } catch (_) {
       // Queda en memoria aunque falle la persistencia.
@@ -156,6 +160,8 @@ class ApiConfig {
     String? businessMode,
     String? storeId,
   }) async {
+    // Cada inicio de sesión/nuevo negocio parte sin empleados residuales.
+    await EmpleadosCache.limpiarTodo();
     _token = token;
     _tienda = tienda;
     if (role != null) _role = role;
@@ -190,6 +196,7 @@ class ApiConfig {
 
   /// Borra la sesión; el usuario recordado se conserva para prellenar.
   static Future<void> clearSession() async {
+    await EmpleadosCache.limpiarTodo();
     _token = null;
     _tienda = null;
     _role = null;

@@ -21,6 +21,30 @@ from ..serializers import doc_to_api
 
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
 
+MODOS_NEGOCIO = {"retail", "food", "livestock", "hardware"}
+
+
+def _modo_guardado(usuario: dict) -> Optional[str]:
+    """Giro propio del empleado, si está guardado y es válido."""
+    modo = str(usuario.get("business_mode") or "").strip()
+    return modo if modo in MODOS_NEGOCIO else None
+
+
+def _modo_sesion(usuario: dict, rol: str, tienda_doc: Optional[dict]) -> Optional[str]:
+    """Giro que debe usar la sesión.
+
+    - Superadmin: sin giro fijo (None).
+    - Empleado/cajero: su ``business_mode`` guardado; los empleados antiguos
+      sin el campo pertenecen únicamente a retail.
+    - Dueño: el giro vigente de la tienda.
+    """
+    if rol == "superadmin":
+        return None
+    if rol == "cashier":
+        return _modo_guardado(usuario) or "retail"
+    modo_tienda = str((tienda_doc or {}).get("business_mode") or "retail").strip()
+    return modo_tienda if modo_tienda in MODOS_NEGOCIO else "retail"
+
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest) -> TokenResponse:
@@ -57,6 +81,7 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         "rol": "admin",
         "role": "owner",
         "display_name": "Dueño",
+        "business_mode": payload.business_mode,
         "active": True,
         "creado_en": ahora,
     }
@@ -118,15 +143,19 @@ async def login(credentials: LoginRequest) -> TokenResponse:
 
     role = rol_efectivo(usuario)
     employee_name = nombre_empleado(usuario)
+    tienda_doc: Optional[dict] = None
 
     if role == "superadmin":
         tienda = "Administrador Global"
         tienda_id: Optional[str] = None
     else:
         tienda = usuario.get("nombre_tienda") or "Mi Tienda"
-        tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
+        tienda_id = str(
+            usuario.get("tienda_id")
+            or usuario.get("store_id")
+            or DEFAULT_TENANT_ID
+        )
         # Suspender ≠ borrar: se rechaza el acceso sin tocar sus datos.
-        tienda_doc = None
         if ObjectId.is_valid(tienda_id):
             tienda_doc = await get_db().negocios.find_one(
                 {"_id": ObjectId(tienda_id)},
@@ -140,6 +169,7 @@ async def login(credentials: LoginRequest) -> TokenResponse:
                     "Contacta a soporte."
                 ),
             )
+    modo_sesion = _modo_sesion(usuario, role, tienda_doc)
     token = create_access_token(
         user_id=str(usuario["_id"]),
         username=usuario["username"],
@@ -157,9 +187,7 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         role=role,
         store_id=tienda_id,
         employee_name=employee_name,
-        business_mode=(tienda_doc or {}).get("business_mode", "retail")
-        if role != "superadmin"
-        else None,
+        business_mode=modo_sesion,
         language=(tienda_doc or {}).get("language", "es")
         if role != "superadmin"
         else None,
@@ -183,17 +211,25 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
     """Devuelve el perfil del usuario autenticado."""
     data = doc_to_api(usuario) or {}
     role = rol_efectivo(usuario)
-    tienda_id = str(usuario.get("tienda_id") or DEFAULT_TENANT_ID)
+    tienda_id = str(
+        usuario.get("tienda_id")
+        or usuario.get("store_id")
+        or DEFAULT_TENANT_ID
+    )
     business_mode = None
     regional = {}
-    if role != "superadmin" and ObjectId.is_valid(tienda_id):
-        tienda = await get_db().negocios.find_one(
-            {"_id": ObjectId(tienda_id)},
-            {"business_mode": 1, "language": 1, "currency_code": 1,
-             "currency_symbol": 1, "country_phone_code": 1, "timezone": 1},
-        )
-        tienda = tienda or {}
-        business_mode = tienda.get("business_mode", "retail")
+    if role != "superadmin":
+        tienda = {}
+        if ObjectId.is_valid(tienda_id):
+            tienda = (
+                await get_db().negocios.find_one(
+                    {"_id": ObjectId(tienda_id)},
+                    {"business_mode": 1, "language": 1, "currency_code": 1,
+                     "currency_symbol": 1, "country_phone_code": 1, "timezone": 1},
+                )
+                or {}
+            )
+        business_mode = _modo_sesion(usuario, role, tienda)
         regional = {
             "language": tienda.get("language", "es"),
             "currency_code": tienda.get("currency_code", "MXN"),

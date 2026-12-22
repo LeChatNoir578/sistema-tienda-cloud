@@ -481,6 +481,11 @@ class AppStrings {
       'en': 'Could not load the employee list.',
       'ur': 'ملازمین کی فہرست لوڈ نہیں ہو سکی۔',
     },
+    'Sin conexión · mostrando empleados guardados de este giro.':
+        <String, String>{
+          'en': 'Offline · showing saved employees for this business mode.',
+          'ur': 'آف لائن · اس کاروباری موڈ کے محفوظ ملازمین دکھائے جا رہے ہیں۔',
+        },
     'No se pudieron cargar los errores.': <String, String>{
       'en': 'Could not load the errors.',
       'ur': 'خرابیاں لوڈ نہیں ہو سکیں۔',

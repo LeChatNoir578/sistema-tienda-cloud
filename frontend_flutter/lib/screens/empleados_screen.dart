@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 
+import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../models/empleado.dart';
 import '../services/api_service.dart';
+import '../services/empleados_cache.dart';
 import '../theme/app_theme.dart';
 import '../utils/navigation.dart';
 import '../widgets/glass_button.dart';
@@ -31,6 +33,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
 
   List<Empleado> _empleados = <Empleado>[];
   bool _cargando = true;
+  bool _sinConexion = false;
   String? _error;
 
   @override
@@ -46,7 +49,37 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
     super.dispose();
   }
 
+  String get _cacheStoreId {
+    final id = (ApiConfig.storeId ?? '').trim();
+    return id.isEmpty ? 'anon' : id;
+  }
+
+  String get _cacheMode => ApiConfig.businessMode;
+
+  bool get _sesionActual {
+    return _cacheStoreId == _storeIdCargado && _cacheMode == _modoCargado;
+  }
+
+  String _storeIdCargado = '';
+  String _modoCargado = '';
+
+  Future<void> _guardarCache(List<Empleado> lista) async {
+    // Nunca escribir bajo la clave de otra sesión si cambió mientras tanto.
+    if (!_sesionActual) return;
+    await EmpleadosCache.guardar(
+      storeId: _storeIdCargado,
+      businessMode: _modoCargado,
+      empleados: lista,
+    );
+  }
+
+  /// Pide SIEMPRE la lista fresca al servidor. La caché local sólo se usa
+  /// como respaldo si no hay conexión y pertenece a la tienda y giro activos.
   Future<void> _cargar() async {
+    final storeId = _cacheStoreId;
+    final modo = _cacheMode;
+    _storeIdCargado = storeId;
+    _modoCargado = modo;
     if (mounted) {
       setState(() {
         if (_empleados.isEmpty) _cargando = true;
@@ -56,23 +89,45 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
     try {
       final lista = await _api.getEmpleados();
       if (!mounted) return;
+      if (!_sesionActual) return;
+      await _guardarCache(lista);
+      if (!mounted || !_sesionActual) return;
       setState(() {
         _empleados = lista;
         _cargando = false;
+        _sinConexion = false;
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error.message;
-        _cargando = false;
-      });
+      await _usarCacheSiDisponible(storeId, modo, error.message);
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'No se pudo cargar la lista de empleados.';
-        _cargando = false;
-      });
+      await _usarCacheSiDisponible(
+        storeId,
+        modo,
+        'No se pudo cargar la lista de empleados.',
+      );
     }
+  }
+
+  Future<void> _usarCacheSiDisponible(
+    String storeId,
+    String modo,
+    String mensajeError,
+  ) async {
+    final cache = await EmpleadosCache.leer(
+      storeId: storeId,
+      businessMode: modo,
+    );
+    if (!mounted || storeId != _cacheStoreId || modo != _cacheMode) return;
+    setState(() {
+      if (cache != null) {
+        _empleados = cache;
+        _sinConexion = true;
+        _error = null;
+      } else {
+        _error = mensajeError;
+      }
+      _cargando = false;
+    });
   }
 
   void _snack(String mensaje) {
@@ -92,6 +147,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
     );
     if (!mounted || creado == null) return;
     setState(() => _empleados = [..._empleados, creado]);
+    await _guardarCache(_empleados);
     _snack('${creado.nombre} agregado como cajero.');
   }
 
@@ -108,6 +164,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
         final index = _empleados.indexWhere((e) => e.id == empleado.id);
         if (index >= 0) _empleados[index] = actualizado;
       });
+      await _guardarCache(_empleados);
       _snack(
         activo
             ? '${empleado.nombre} activado.'
@@ -163,6 +220,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
         () =>
             _empleados = _empleados.where((e) => e.id != empleado.id).toList(),
       );
+      await _guardarCache(_empleados);
       _snack(mensaje);
     } on ApiException catch (error) {
       _snack(error.message);
@@ -285,7 +343,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
       );
     }
 
-    return ListView.builder(
+    final lista = ListView.builder(
       key: const PageStorageKey<String>('empleados_list'),
       addAutomaticKeepAlives: false,
       scrollCacheExtent: const ScrollCacheExtent.pixels(250),
@@ -305,6 +363,44 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
           ),
         );
       },
+    );
+
+    if (!_sinConexion) return lista;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassContainer(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          borderRadius: 12,
+          blur: 0,
+          showShadow: false,
+          child: Row(
+            children: [
+              const Icon(
+                Icons.cloud_off_rounded,
+                size: 17,
+                color: AppTheme.sand,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  AppSettings.traducirLibre(
+                    'Sin conexión · mostrando empleados guardados de este giro.',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.sand,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(child: lista),
+      ],
     );
   }
 }

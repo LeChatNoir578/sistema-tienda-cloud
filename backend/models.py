@@ -181,6 +181,8 @@ class EmpleadoOut(BaseModel):
     username: str
     role: str = "cashier"
     active: bool = True
+    store_id: Optional[str] = None
+    business_mode: Optional[str] = None
     created_at: Optional[datetime] = None
 
 

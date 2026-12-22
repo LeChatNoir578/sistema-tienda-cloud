@@ -24,7 +24,9 @@ import 'package:sistema_tienda_cloud/dialogs/manual_amount_pad.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
+import 'package:sistema_tienda_cloud/services/empleados_cache.dart';
 import 'package:sistema_tienda_cloud/models/cuenta.dart';
+import 'package:sistema_tienda_cloud/models/empleado.dart';
 import 'package:sistema_tienda_cloud/models/producto.dart';
 import 'package:sistema_tienda_cloud/models/asistente.dart';
 import 'package:sistema_tienda_cloud/services/assistant_bridge.dart';
@@ -1540,6 +1542,298 @@ void main() {
     expect(eliminados, ['e2']);
     expect(find.text('Ana'), findsNothing);
   });
+
+  test(
+    'EmpleadosCache: clave por tienda y giro, sin claves genéricas',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(ApiConfig.clearSession);
+      await ApiConfig.saveSession(
+        token: 't',
+        tienda: 'Comida A',
+        role: 'owner',
+        businessMode: 'food',
+        storeId: 'store-A',
+      );
+
+      expect(
+        EmpleadosCache.clave(storeId: 'store-A', businessMode: 'food'),
+        'cached_employees_store-A_food',
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final foodA = Empleado(
+        id: 'c1',
+        nombre: 'Food A',
+        usuario: 'food_a',
+        storeId: 'store-A',
+        businessMode: 'food',
+      );
+      final retailA = Empleado(
+        id: 'c2',
+        nombre: 'Retail A',
+        usuario: 'retail_a',
+        storeId: 'store-A',
+        businessMode: 'retail',
+      );
+      final foodB = Empleado(
+        id: 'c3',
+        nombre: 'Food B',
+        usuario: 'food_b',
+        storeId: 'store-B',
+        businessMode: 'food',
+      );
+
+      await EmpleadosCache.guardar(
+        storeId: 'store-A',
+        businessMode: 'food',
+        empleados: [foodA],
+      );
+      await EmpleadosCache.guardar(
+        storeId: 'store-A',
+        businessMode: 'retail',
+        empleados: [retailA],
+      );
+      await EmpleadosCache.guardar(
+        storeId: 'store-B',
+        businessMode: 'food',
+        empleados: [foodB],
+      );
+
+      expect(prefs.getString('cached_employees'), isNull);
+      expect(prefs.getString('cached_employees_store-A_food'), isNotNull);
+      expect(prefs.getString('cached_employees_store-A_retail'), isNotNull);
+      expect(prefs.getString('cached_employees_store-B_food'), isNotNull);
+
+      final leidoA = await EmpleadosCache.leer(
+        storeId: 'store-A',
+        businessMode: 'food',
+      );
+      expect(leidoA!.map((e) => e.nombre).toList(), ['Food A']);
+      expect(
+        await EmpleadosCache.leer(storeId: 'store-A', businessMode: 'retail'),
+        isNotNull,
+      );
+      final leidoB = await EmpleadosCache.leer(
+        storeId: 'store-B',
+        businessMode: 'food',
+      );
+      expect(leidoB!.map((e) => e.nombre).toList(), ['Food B']);
+      expect(
+        await EmpleadosCache.leer(storeId: 'store-B', businessMode: 'hardware'),
+        isNull,
+      );
+
+      // Un nuevo inicio de sesión/cambio de cuenta borra todas las cachés.
+      await ApiConfig.saveSession(
+        token: 't2',
+        tienda: 'Ferretería B',
+        role: 'owner',
+        businessMode: 'hardware',
+        storeId: 'store-B',
+      );
+      final restantes = prefs
+          .getKeys()
+          .where((k) => k.startsWith(EmpleadosCache.prefijo))
+          .toList();
+      expect(restantes, isEmpty);
+      expect(
+        EmpleadosCache.memoria(storeId: 'store-B', businessMode: 'food'),
+        isNull,
+      );
+
+      await EmpleadosCache.guardar(
+        storeId: 'store-B',
+        businessMode: 'hardware',
+        empleados: [foodB],
+      );
+      await ApiConfig.clearSession();
+      expect(
+        prefs.getKeys().where((k) => k.startsWith(EmpleadosCache.prefijo)),
+        isEmpty,
+      );
+      expect(
+        EmpleadosCache.memoria(storeId: 'store-B', businessMode: 'hardware'),
+        isNull,
+      );
+    },
+  );
+
+  test('Cambiar de giro limpia empleados en memoria y en disco', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(ApiConfig.clearSession);
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Comida A',
+      role: 'owner',
+      businessMode: 'food',
+      storeId: 'store-A',
+    );
+    await EmpleadosCache.guardar(
+      storeId: 'store-A',
+      businessMode: 'food',
+      empleados: const [
+        Empleado(
+          id: 'c1',
+          nombre: 'Food A',
+          usuario: 'food_a',
+          storeId: 'store-A',
+          businessMode: 'food',
+        ),
+      ],
+    );
+    expect(
+      EmpleadosCache.memoria(storeId: 'store-A', businessMode: 'food'),
+      isNotNull,
+    );
+
+    await ApiConfig.setBusinessMode('hardware');
+    expect(
+      EmpleadosCache.memoria(storeId: 'store-A', businessMode: 'food'),
+      isNull,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getKeys().where((k) => k.startsWith(EmpleadosCache.prefijo)),
+      isEmpty,
+    );
+  });
+
+  testWidgets(
+    'Empleados: pide fresco y usa caché solo de su tienda/giro sin conexión',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'has_seen_onboarding': true,
+      });
+      addTearDown(ApiConfig.clearSession);
+      await ApiConfig.saveSession(
+        token: 'test-token',
+        tienda: 'Comida A',
+        role: 'owner',
+        employeeName: 'Dueño',
+        businessMode: 'food',
+        storeId: 'store-A',
+      );
+      await EmpleadosCache.guardar(
+        storeId: 'store-A',
+        businessMode: 'food',
+        empleados: const [
+          Empleado(
+            id: 'c1',
+            nombre: 'Guardado Food A',
+            usuario: 'guardado_food',
+            storeId: 'store-A',
+            businessMode: 'food',
+          ),
+        ],
+      );
+      await EmpleadosCache.guardar(
+        storeId: 'store-A',
+        businessMode: 'retail',
+        empleados: const [
+          Empleado(
+            id: 'c2',
+            nombre: 'Guardado Retail A',
+            usuario: 'guardado_retail',
+            storeId: 'store-A',
+            businessMode: 'retail',
+          ),
+        ],
+      );
+      await EmpleadosCache.guardar(
+        storeId: 'store-B',
+        businessMode: 'food',
+        empleados: const [
+          Empleado(
+            id: 'c3',
+            nombre: 'Guardado Food B',
+            usuario: 'guardado_b',
+            storeId: 'store-B',
+            businessMode: 'food',
+          ),
+        ],
+      );
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var falla = true;
+      var peticiones = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path.endsWith('/employees')) {
+          peticiones++;
+          if (falla) {
+            return http.Response(
+              jsonEncode({'detail': 'Sin conexión'}),
+              500,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'f1',
+                'name': 'Fresco Food A',
+                'username': 'fresco_food',
+                'role': 'cashier',
+                'active': true,
+                'store_id': 'store-A',
+                'business_mode': 'food',
+              },
+            ]),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 404);
+      });
+      final api = ApiService(client: client);
+      addTearDown(api.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: EmpleadosScreen(api: api),
+        ),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      // Primero intenta el servidor; sólo cae a la caché de SU tienda y giro.
+      expect(peticiones, 1);
+      expect(find.text('Guardado Food A'), findsOneWidget);
+      expect(find.text('Guardado Retail A'), findsNothing);
+      expect(find.text('Guardado Food B'), findsNothing);
+      expect(find.textContaining('Sin conexión'), findsOneWidget);
+
+      // Al reintentar con red vuelve a pedir fresco y actualiza la caché.
+      falla = false;
+      await tester.tap(find.byTooltip('Actualizar'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(peticiones, 2);
+      expect(find.text('Fresco Food A'), findsOneWidget);
+      expect(find.text('Guardado Food A'), findsNothing);
+      expect(find.textContaining('Sin conexión'), findsNothing);
+
+      final prefs = await SharedPreferences.getInstance();
+      final guardado =
+          jsonDecode(prefs.getString('cached_employees_store-A_food')!) as List;
+      expect(guardado.any((e) => e['name'] == 'Fresco Food A'), isTrue);
+      expect(
+        prefs.getString('cached_employees_store-A_retail'),
+        contains('Guardado Retail A'),
+      );
+      expect(
+        prefs.getString('cached_employees_store-B_food'),
+        contains('Guardado Food B'),
+      );
+    },
+  );
 
   testWidgets('Panel admin: tiendas, suspender, actividad y errores', (
     tester,

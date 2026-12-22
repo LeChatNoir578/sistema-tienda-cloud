@@ -51,7 +51,7 @@ async def get_current_user(
 
     # Estado de la tienda (suspender ≠ borrar): se aplica en cada petición.
     if rol_efectivo(usuario) != "superadmin":
-        tienda_id = str(usuario.get("tienda_id") or "")
+        tienda_id = str(usuario.get("tienda_id") or usuario.get("store_id") or "")
         if ObjectId.is_valid(tienda_id):
             tienda = await get_db().negocios.find_one(
                 {"_id": ObjectId(tienda_id)}, {"status": 1}
@@ -170,7 +170,9 @@ def require_modo(*modos: str):
         usuario: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
         tienda_id = str(
-            usuario.get("tienda_id") or DEFAULT_TENANT_ID
+            usuario.get("tienda_id")
+            or usuario.get("store_id")
+            or DEFAULT_TENANT_ID
         ).strip() or DEFAULT_TENANT_ID
         modo = "retail"
         if ObjectId.is_valid(tienda_id):
@@ -195,7 +197,9 @@ async def require_modo_retail(
 ) -> dict[str, Any]:
     """El fiado / deudores solo existe en Modo Tienda (retail)."""
     tienda_id = str(
-        usuario.get("tienda_id") or DEFAULT_TENANT_ID
+        usuario.get("tienda_id")
+        or usuario.get("store_id")
+        or DEFAULT_TENANT_ID
     ).strip() or DEFAULT_TENANT_ID
     if ObjectId.is_valid(tienda_id):
         tienda = await get_db().negocios.find_one(
@@ -219,7 +223,9 @@ async def get_current_tienda(
 
     Aísla inventario, facturas, cortes y movimientos entre perfiles de negocio.
     """
-    tienda_id = str(usuario.get("tienda_id") or "").strip()
+    tienda_id = str(
+        usuario.get("tienda_id") or usuario.get("store_id") or ""
+    ).strip()
     return tienda_id or DEFAULT_TENANT_ID
 
 
