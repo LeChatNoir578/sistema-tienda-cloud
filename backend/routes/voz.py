@@ -18,6 +18,10 @@ from ..database import get_db
 from ..dependencies import get_current_tienda, get_current_user
 from ..models import (
     FoodAssistantOut,
+    LivestockAnimalAI,
+    LivestockAssistantOut,
+    LivestockSupplyAI,
+    VoiceParseLivestock,
     FoodIngredientAI,
     FoodMenuItemAI,
     FoodOrderAI,
@@ -513,3 +517,148 @@ async def parse_food(
         menu_item=menu_item,
         ingredient=ingredient,
     )
+
+
+async def _contexto_ganado(tienda_id: str) -> tuple[str, str]:
+    """Animales e insumos actuales del rancho para el prompt."""
+    db = get_db()
+    animales = await (
+        db.livestock.find(
+            {"tienda_id": tienda_id},
+            {"tag_id": 1, "species": 1, "breed": 1, "status": 1, "weight_kg": 1, "sex": 1},
+        )
+        .limit(80)
+        .to_list(None)
+    )
+    insumos = await (
+        db.ranch_supplies.find({"tienda_id": tienda_id}, {"name": 1, "unit": 1, "quantity": 1})
+        .limit(80)
+        .to_list(None)
+    )
+    animales_txt = ", ".join(
+        f"{a.get('tag_id') or a.get('species')} ({a.get('species')} {a.get('breed', '')}, "
+        f"{a.get('sex', 'unknown')}, {a.get('weight_kg', 0)} kg, {a.get('status', 'active')})"
+        for a in animales
+    ) or "(vacío)"
+    insumos_txt = ", ".join(
+        f"{i.get('name')} ({i.get('quantity', 0)} {i.get('unit', 'pza')})"
+        for i in insumos
+    ) or "(vacío)"
+    return animales_txt, insumos_txt
+
+
+@router.post("/parse-livestock", response_model=LivestockAssistantOut)
+async def parse_livestock(
+    payload: VoiceParseLivestock,
+    tienda_id: str = Depends(get_current_tienda),
+) -> LivestockAssistantOut:
+    """Interpreta una frase libre del rancho: alta, edición, venta o insumo."""
+    if not config.GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El dictado no está configurado en el servidor.",
+        )
+
+    animales_txt, insumos_txt = await _contexto_ganado(tienda_id)
+    sistema = (
+        "Eres el asistente de un rancho. Recibes una frase del personal y "
+        "devuelves SOLO un objeto JSON con esta forma exacta: "
+        '{"action": "create_animal|update_animal|sell_animal|update_supply|unknown", '
+        '"animal": {"tag_id": texto o null, "species": texto o null, "breed": '
+        'texto o null, "weight_kg": número o null, "sex": "female|male|unknown" '
+        'o null, "notes": texto o null, "sale_price": número o null, '
+        '"birth_date": texto o null, "edad_anios": entero o null, '
+        '"edad_meses": entero o null}, "supply": {"name": texto o null, '
+        '"unit": texto o null, "delta": número o null}}. '
+        "Reglas: deja en null lo que NO se mencionó y no inventes datos. Usa "
+        "create_animal para un animal nuevo, update_animal para cambiar peso/"
+        "notas/raza, sell_animal para venderlo (con sale_price si se dijo) y "
+        "update_supply para surtir (delta positivo) o usar (delta negativo) "
+        "pastura/medicamentos. Si no entiendes usa action unknown. "
+        f"Animales actuales: {animales_txt}. "
+        f"Insumos actuales: {insumos_txt}."
+    )
+
+    try:
+        datos = await _chat_json(
+            payload.text,
+            sistema,
+            "No se pudo entender el comando del rancho. Intenta de nuevo.",
+        )
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="El asistente tardó demasiado. Intenta de nuevo.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo interpretar el comando del rancho")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo entender el comando del rancho. Intenta de nuevo.",
+        ) from exc
+
+    accion = str(datos.get("action") or "unknown").strip()
+    if accion not in (
+        "create_animal",
+        "update_animal",
+        "sell_animal",
+        "update_supply",
+        "unknown",
+    ):
+        accion = "unknown"
+
+    def _texto(valor: Any) -> Optional[str]:
+        if valor is None:
+            return None
+        limpio = str(valor).strip()
+        return limpio or None
+
+    def _numero(valor: Any) -> Optional[float]:
+        try:
+            return round(float(valor), 2) if valor is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    animal_raw = datos.get("animal") if isinstance(datos.get("animal"), dict) else {}
+    sexo = _texto(animal_raw.get("sex"))
+    if sexo not in ("female", "male", "unknown"):
+        sexo = None
+    try:
+        anios = (
+            int(animal_raw["edad_anios"])
+            if animal_raw.get("edad_anios") is not None
+            else None
+        )
+    except (TypeError, ValueError):
+        anios = None
+    try:
+        meses = (
+            int(animal_raw["edad_meses"])
+            if animal_raw.get("edad_meses") is not None
+            else None
+        )
+    except (TypeError, ValueError):
+        meses = None
+    animal = LivestockAnimalAI(
+        tag_id=_texto(animal_raw.get("tag_id")),
+        species=_texto(animal_raw.get("species")),
+        breed=_texto(animal_raw.get("breed")),
+        weight_kg=_numero(animal_raw.get("weight_kg")),
+        sex=sexo,
+        notes=_texto(animal_raw.get("notes")),
+        sale_price=_numero(animal_raw.get("sale_price")),
+        birth_date=_texto(animal_raw.get("birth_date")),
+        edad_anios=anios,
+        edad_meses=meses,
+    ) if any(v is not None for v in animal_raw.values()) else None
+
+    supply_raw = datos.get("supply") if isinstance(datos.get("supply"), dict) else {}
+    supply = LivestockSupplyAI(
+        name=_texto(supply_raw.get("name")),
+        unit=_texto(supply_raw.get("unit")),
+        delta=_numero(supply_raw.get("delta")),
+    ) if any(v is not None for v in supply_raw.values()) else None
+
+    return LivestockAssistantOut(action=accion, animal=animal, supply=supply)

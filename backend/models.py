@@ -1197,3 +1197,41 @@ class FoodAssistantOut(BaseModel):
     order: Optional[FoodOrderAI] = None
     menu_item: Optional[FoodMenuItemAI] = None
     ingredient: Optional[FoodIngredientAI] = None
+
+
+# ---------------------------------------------------------------------------
+# Asistente de Ganado (voz / texto libre)
+# ---------------------------------------------------------------------------
+class VoiceParseLivestock(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class LivestockAnimalAI(BaseModel):
+    tag_id: Optional[str] = None
+    species: Optional[str] = None
+    breed: Optional[str] = None
+    weight_kg: Optional[float] = None
+    sex: Optional[Literal["female", "male", "unknown"]] = None
+    notes: Optional[str] = None
+    sale_price: Optional[float] = None
+    birth_date: Optional[str] = None
+    edad_anios: Optional[int] = None
+    edad_meses: Optional[int] = None
+
+
+class LivestockSupplyAI(BaseModel):
+    name: Optional[str] = None
+    unit: Optional[str] = None
+    delta: Optional[float] = None
+
+
+class LivestockAssistantOut(BaseModel):
+    action: Literal[
+        "create_animal",
+        "update_animal",
+        "sell_animal",
+        "update_supply",
+        "unknown",
+    ] = "unknown"
+    animal: Optional[LivestockAnimalAI] = None
+    supply: Optional[LivestockSupplyAI] = None

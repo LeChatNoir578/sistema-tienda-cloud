@@ -9,7 +9,10 @@ import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
 import '../models/ganado.dart';
+import '../models/cuenta.dart';
+import '../models/producto.dart';
 import '../services/api_service.dart';
+import '../services/assistant_bridge.dart';
 import '../theme/app_theme.dart';
 import '../utils/cambiar_modo.dart';
 import '../utils/edad.dart';
@@ -56,10 +59,28 @@ class _RanchoScreenState extends State<RanchoScreen> {
     super.initState();
     _api = widget.api ?? ApiService();
     _cargar();
+
+    // Burbuja de IA: registra el contexto del rancho para que aparezca.
+    AssistantBridge.instance.registrar(
+      this,
+      AssistantContexto(
+        cuenta: _cuentaAsistente,
+        catalogo: () => const <Producto>[],
+        api: _api,
+        refrescar: () {
+          if (mounted) setState(() {});
+        },
+        modo: 'ganado',
+        ejecutarGanado: _ejecutarAsistenteGanado,
+      ),
+    );
   }
+
+  final Cuenta _cuentaAsistente = Cuenta();
 
   @override
   void dispose() {
+    AssistantBridge.instance.desregistrar(this);
     _api.dispose();
     super.dispose();
   }
@@ -103,6 +124,127 @@ class _RanchoScreenState extends State<RanchoScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  // ------------------------------ Asistente IA ------------------------------
+  Future<String> _ejecutarAsistenteGanado(String texto) async {
+    final datos = await _api.parseGanado(texto);
+    final accion = (datos['action'] ?? 'unknown').toString();
+    final animalJson = datos['animal'] is Map
+        ? Map<String, dynamic>.from(datos['animal'] as Map)
+        : <String, dynamic>{};
+    final supplyJson = datos['supply'] is Map
+        ? Map<String, dynamic>.from(datos['supply'] as Map)
+        : <String, dynamic>{};
+
+    switch (accion) {
+      case 'create_animal':
+        final creado = await _api.crearAnimal({
+          'tag_id': ?animalJson['tag_id']?.toString(),
+          'species': (animalJson['species'] ?? 'Borrego').toString(),
+          'breed': ?animalJson['breed']?.toString(),
+          'weight_kg': ?(animalJson['weight_kg'] as num?)?.toDouble(),
+          'sex': ?animalJson['sex']?.toString(),
+          'notes': ?animalJson['notes']?.toString(),
+          'birth_date': ?animalJson['birth_date']?.toString(),
+          'edad_anios': ?(animalJson['edad_anios'] as num?)?.toInt(),
+          'edad_meses': ?(animalJson['edad_meses'] as num?)?.toInt(),
+        });
+        if (mounted) setState(() => _animales.insert(0, creado));
+        return 'Animal ${creado.nombreCorto} registrado.';
+      case 'update_animal':
+        final animal = _animalPorNombre(animalJson);
+        if (animal == null) return 'No encontré ese animal.';
+        final actualizado = await _api.actualizarAnimal(animal.id, {
+          'weight_kg': ?(animalJson['weight_kg'] as num?)?.toDouble(),
+          'breed': ?animalJson['breed']?.toString(),
+          'notes': ?animalJson['notes']?.toString(),
+          'sex': ?animalJson['sex']?.toString(),
+        });
+        if (mounted) {
+          setState(() {
+            final i = _animales.indexWhere((a) => a.id == actualizado.id);
+            if (i >= 0) _animales[i] = actualizado;
+          });
+        }
+        return '${actualizado.nombreCorto} actualizado.';
+      case 'sell_animal':
+        final animal = _animalPorNombre(animalJson);
+        if (animal == null) return 'No encontré ese animal.';
+        await _api.venderAnimal(
+          animal.id,
+          precio: (animalJson['sale_price'] as num?)?.toDouble(),
+        );
+        await _cargar();
+        return '${animal.nombreCorto} vendido.';
+      case 'update_supply':
+        final nombre = (supplyJson['name'] ?? '').toString().trim();
+        final delta = (supplyJson['delta'] as num?)?.toDouble() ?? 0;
+        final unidad = supplyJson['unit']?.toString();
+        if (nombre.isEmpty || delta == 0) return 'No entendí el insumo.';
+        final insumo = _insumoPorNombre(_insumos, nombre);
+        if (insumo == null) {
+          if (delta <= 0) return 'No encontré el insumo $nombre.';
+          final creado = await _api.crearInsumo({
+            'name': nombre,
+            'category': 'Pastura',
+            'quantity': delta,
+            'unit': unidad ?? 'pza',
+            'min_stock': 0,
+          });
+          if (mounted) setState(() => _insumos.add(creado));
+          return 'Insumo $nombre registrado.';
+        }
+        final actualizado = await _api.actualizarInsumo(insumo.id, {
+          'delta': delta,
+          'unit': ?unidad,
+        });
+        if (mounted) {
+          setState(() {
+            final i = _insumos.indexWhere((x) => x.id == actualizado.id);
+            if (i >= 0) _insumos[i] = actualizado;
+          });
+        }
+        return 'Insumo $nombre ${delta > 0 ? 'surtido' : 'usado'}.';
+    }
+    return 'No entendí el comando.';
+  }
+
+  Animal? _animalPorNombre(Map<String, dynamic> datos) {
+    final tag = (datos['tag_id'] ?? '').toString().toLowerCase();
+    final especie = (datos['species'] ?? '').toString().toLowerCase();
+    final raza = (datos['breed'] ?? '').toString().toLowerCase();
+    for (final a in _animales) {
+      final campos = [
+        (a.tagId ?? '').toLowerCase(),
+        a.especie.toLowerCase(),
+        a.raza.toLowerCase(),
+      ].join(' ');
+      if (tag.isNotEmpty && campos.contains(tag)) return a;
+    }
+    for (final a in _animales) {
+      final campos = [
+        (a.tagId ?? '').toLowerCase(),
+        a.especie.toLowerCase(),
+        a.raza.toLowerCase(),
+      ].join(' ');
+      if ((especie.isNotEmpty && campos.contains(especie)) ||
+          (raza.isNotEmpty && campos.contains(raza))) {
+        return a;
+      }
+    }
+    return null;
+  }
+
+  Insumo? _insumoPorNombre(List<Insumo> insumos, String consulta) {
+    final q = consulta.toLowerCase();
+    for (final insumo in insumos) {
+      final nombre = insumo.nombre.toLowerCase();
+      if (nombre == q || nombre.contains(q) || q.contains(nombre)) {
+        return insumo;
+      }
+    }
+    return null;
   }
 
   // ------------------------------ Ajustes ------------------------------

@@ -248,11 +248,11 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
       _error = null;
     });
 
-    // En Modo Comida el comando lo ejecuta la pantalla de comida.
-    final ejecutarComida = contexto.ejecutarComida;
-    if (ejecutarComida != null) {
+    // En Comida o Ganado el comando lo ejecuta la pantalla correspondiente.
+    final ejecutar = contexto.ejecutarComida ?? contexto.ejecutarGanado;
+    if (ejecutar != null) {
       try {
-        final respuesta = await ejecutarComida(comando);
+        final respuesta = await ejecutar(comando);
         if (!mounted) return;
         _texto.clear();
         final messenger = ScaffoldMessenger.of(context);
