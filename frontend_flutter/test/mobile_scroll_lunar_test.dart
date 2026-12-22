@@ -37,6 +37,7 @@ import 'package:sistema_tienda_cloud/utils/formatters.dart';
 import 'package:sistema_tienda_cloud/screens/rancho_screen.dart';
 import 'package:sistema_tienda_cloud/utils/voice_order_parser.dart';
 import 'package:sistema_tienda_cloud/widgets/hid_scanner_listener.dart';
+import 'package:sistema_tienda_cloud/widgets/marca_icono.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
@@ -202,21 +203,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Moon icon replaces storefront in dashboard + login headers', (
+  testWidgets('El ícono de marca MaLife aparece en dashboard y login', (
     tester,
   ) async {
     await _pump(tester, const DashboardScreen());
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byIcon(Icons.nightlight_round), findsWidgets);
+    expect(find.byType(MarcaIcono), findsWidgets);
+    expect(find.byIcon(Icons.nightlight_round), findsNothing);
     expect(find.byIcon(Icons.storefront_rounded), findsNothing);
   });
 
-  testWidgets('Moon icon replaces Flutter/storefront logo in login header', (
-    tester,
-  ) async {
+  testWidgets('El ícono de marca MaLife aparece en el login', (tester) async {
     await _pump(tester, const LoginScreen());
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byIcon(Icons.nightlight_round), findsWidgets);
+    expect(find.byType(MarcaIcono), findsWidgets);
+    expect(find.byIcon(Icons.nightlight_round), findsNothing);
     expect(find.byIcon(Icons.storefront_rounded), findsNothing);
   });
 
@@ -2339,7 +2340,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byIcon(Icons.nightlight_round));
+    await tester.tap(find.byType(MarcaIcono).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Acceso de administrador'), findsOneWidget);

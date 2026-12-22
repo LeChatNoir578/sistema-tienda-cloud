@@ -27,7 +27,7 @@ class TiendaApp extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: AppSettings.revision,
       builder: (context, _, _) => MaterialApp(
-        title: 'Sistema Tienda',
+        title: 'MaLife',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.dark(),
         locale: Locale(AppSettings.language),

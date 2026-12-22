@@ -49,7 +49,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _tienda = ApiConfig.tienda ?? 'Mi Tienda';
+    _tienda = ApiConfig.nombreVisible;
     _cargarTema();
     _cargar();
   }

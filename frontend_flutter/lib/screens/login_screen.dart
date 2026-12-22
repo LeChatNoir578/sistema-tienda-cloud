@@ -12,6 +12,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
+import '../widgets/marca_icono.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'admin_screen.dart';
@@ -279,11 +280,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   child: InkWell(
                                     customBorder: const CircleBorder(),
                                     onTap: _cargando ? null : _abrirAdmin,
-                                    child: const GlassIcon(
-                                      icon: Icons.nightlight_round, // luna
-                                      size: 68,
-                                      iconSize: 31,
-                                      color: AppTheme.sand,
+                                    child: const GlassContainer(
+                                      padding: EdgeInsets.all(14),
+                                      borderRadius: 24,
+                                      child: MarcaIcono(size: 40),
                                     ),
                                   ),
                                 ),

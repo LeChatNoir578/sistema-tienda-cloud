@@ -32,6 +32,7 @@ import '../widgets/glass_button.dart';
 import '../widgets/category_dropdown.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import '../widgets/marca_icono.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
@@ -88,7 +89,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _api = widget.api ?? ApiService();
-    _tienda = ApiConfig.tienda ?? 'Mi Tienda';
+    _tienda = ApiConfig.nombreVisible;
 
     // El asistente flotante usa la cuenta y el catálogo de esta pantalla.
     AssistantBridge.instance.registrar(
@@ -761,11 +762,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const GlassIcon(
-                  icon: Icons.nightlight_round, // luna creciente
-                  size: 46,
-                  iconSize: 22,
-                  color: AppTheme.sand,
+                const GlassContainer(
+                  padding: EdgeInsets.all(10),
+                  borderRadius: 16,
+                  child: MarcaIcono(size: 26),
                 ),
                 const SizedBox(width: 12),
                 Flexible(

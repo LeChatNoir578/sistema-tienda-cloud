@@ -323,7 +323,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${ApiConfig.tienda ?? 'Mi Rancho'} · Ganado',
+                  '${ApiConfig.nombreVisible} · Ganado',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

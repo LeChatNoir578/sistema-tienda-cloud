@@ -19,7 +19,7 @@ class AppStrings {
   valores = <String, Map<String, String>>{
     'es': <String, String>{
       // Común
-      'app_nombre': 'Sistema Tienda',
+      'app_nombre': 'MaLife',
       'cancelar': 'Cancelar',
       'guardar': 'Guardar',
       'cerrar': 'Cerrar',
@@ -151,7 +151,7 @@ class AppStrings {
       'modo_ganado': 'Ganado / Rancho',
     },
     'en': <String, String>{
-      'app_nombre': 'Store System',
+      'app_nombre': 'MaLife',
       'cancelar': 'Cancel',
       'guardar': 'Save',
       'cerrar': 'Close',
@@ -274,7 +274,7 @@ class AppStrings {
       'modo_ganado': 'Livestock / Ranch',
     },
     'ur': <String, String>{
-      'app_nombre': 'سسٹم دکان',
+      'app_nombre': 'MaLife',
       'cancelar': 'منسوخ کریں',
       'guardar': 'محفوظ کریں',
       'cerrar': 'بند کریں',

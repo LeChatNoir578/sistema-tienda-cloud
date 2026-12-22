@@ -1,11 +1,11 @@
 {
-    "name": "Mi Tienda",
-    "short_name": "Mi Tienda",
+    "name": "MaLife",
+    "short_name": "MaLife",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#132E32",
     "theme_color": "#132E32",
-    "description": "Inventario y facturación Crystal Glass para tienda.",
+    "description": "MaLife: punto de venta para tienda, comida y rancho.",
     "orientation": "any",
     "prefer_related_applications": false,
     "icons": [

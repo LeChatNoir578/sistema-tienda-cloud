@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../models/turno.dart';
 import '../services/api_service.dart';
@@ -119,7 +120,7 @@ class _CorteMeserosScreenState extends State<CorteMeserosScreen> {
         : 'Caja: faltan ${formatMoney(-diferencia)}';
 
     final lineas = <String>[
-      '📊 Corte de caja · $fecha ($rango)',
+      '📊 ${ApiConfig.nombreVisible} · Corte de caja · $fecha ($rango)',
       'Total vendido: ${formatMoney(corte.totalVentas)}',
       'Cuentas cerradas: ${corte.cuentas}',
       '',

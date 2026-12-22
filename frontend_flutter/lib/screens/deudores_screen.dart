@@ -1049,7 +1049,7 @@ class _DeudorCard extends StatelessWidget {
                   AppSettings.t('wa_recordatorio')
                       .replaceAll('{nombre}', deudor.nombre)
                       .replaceAll('{saldo}', formatMoney(deudor.totalDeuda))
-                      .replaceAll('{tienda}', ApiConfig.tienda ?? ''),
+                      .replaceAll('{tienda}', ApiConfig.nombreVisible),
                   telefono: AppSettings.telefonoCompleto(deudor.telefono),
                 ),
               ),

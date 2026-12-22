@@ -267,7 +267,7 @@ class ApiService {
         return LoginResult(
           accessToken: (data['access_token'] ?? '').toString(),
           tokenType: (data['token_type'] ?? 'bearer').toString(),
-          tienda: (data['tienda'] ?? 'Mi Tienda').toString(),
+          tienda: (data['tienda'] ?? 'MaLife').toString(),
           tiendaId: data['tienda_id']?.toString(),
           role: data['role']?.toString(),
           storeId: data['store_id']?.toString(),

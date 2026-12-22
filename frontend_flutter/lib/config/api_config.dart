@@ -56,6 +56,15 @@ class ApiConfig {
   /// Nombre visible de quien está en turno ("Dueño" o el cajero).
   static String get employeeName => _employeeName ?? 'Dueño';
 
+  /// Nombre a mostrar: MaLife si la tienda no tiene uno personalizado.
+  static String get nombreVisible {
+    final nombre = (tienda ?? '').trim();
+    if (nombre.isEmpty || nombre.toLowerCase() == 'mi tienda') {
+      return 'MaLife';
+    }
+    return nombre;
+  }
+
   /// Modo del negocio: 'retail' (tienda) o 'food' (comida).
   static String get businessMode => _businessMode;
   static bool get esModoComida => _businessMode == 'food';
