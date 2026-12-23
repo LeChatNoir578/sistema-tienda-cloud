@@ -24,6 +24,7 @@ import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/manual_amount_pad.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
+import 'package:sistema_tienda_cloud/dialogs/subscription_modal.dart';
 import 'package:sistema_tienda_cloud/services/anaqueles_cache.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
 import 'package:sistema_tienda_cloud/services/empleados_cache.dart';
@@ -4799,15 +4800,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Vista gratuita · Solo lectura'), findsOneWidget);
-    expect(find.textContaining('Explora toda la app'), findsOneWidget);
-
-    await tester.tap(find.text('Activar plan'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Plan y Suscripción'), findsOneWidget);
-    expect(find.text('Vista gratuita · Solo lectura'), findsWidgets);
-    expect(find.text('Contactar por WhatsApp para activar'), findsOneWidget);
+    expect(find.text('Activa tu cuenta de MaLife'), findsOneWidget);
+    expect(find.text('Mensual'), findsOneWidget);
+    expect(find.text('Trimestral'), findsOneWidget);
+    expect(find.text('Anual'), findsOneWidget);
+    expect(find.text('\$99 MXN'), findsOneWidget);
+    expect(find.text('\$249 MXN'), findsOneWidget);
+    expect(find.text('\$990 MXN'), findsOneWidget);
+    expect(find.text('RECOMENDADO'), findsOneWidget);
+    expect(find.text('Activar por WhatsApp'), findsOneWidget);
   });
 
   testWidgets('Suscripción: vencido muestra franja y modal de renovación', (
@@ -4850,7 +4851,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.textContaining('Plan vencido · Modo solo lectura'),
+      find.text('Plan vencido · Solo lectura. Tus datos están seguros.'),
       findsOneWidget,
     );
     expect(find.text('Renovar'), findsOneWidget);
@@ -4859,12 +4860,116 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Plan vencido'), findsOneWidget);
-    expect(find.text('Seguir viendo'), findsOneWidget);
-    await tester.tap(find.text('Seguir viendo'));
+    expect(find.text('Renueva tu plan'), findsOneWidget);
+    expect(find.text('Activar por WhatsApp'), findsOneWidget);
+    await tester.tap(find.byTooltip('Cerrar'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Seguir viendo'), findsNothing);
+    expect(find.text('Renueva tu plan'), findsNothing);
+  });
+
+  testWidgets('Suscripción: franja de exploración abre los planes', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'preview',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: const Scaffold(body: SubscriptionBanner()),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.text(
+        'Modo exploración · Activa tu plan para empezar a registrar y cobrar.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Ver planes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Activa tu cuenta de MaLife'), findsOneWidget);
+    expect(find.text('Activar por WhatsApp'), findsOneWidget);
+  });
+
+  testWidgets('SubscriptionModal: moneda por idioma y mensaje WhatsApp', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Ferretería',
+      role: 'owner',
+      businessMode: 'hardware',
+      storeId: 'store-9',
+      subscriptionStatus: 'preview',
+    );
+    addTearDown(ApiConfig.clearSession);
+    addTearDown(
+      () => AppSettings.configure(
+        language: 'es',
+        currencyCode: 'MXN',
+        currencySymbol: r'$',
+      ),
+    );
+    await AppSettings.configure(
+      language: 'en',
+      currencyCode: 'USD',
+      currencySymbol: r'$',
+    );
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    String? mensaje;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => SubscriptionModal.show(
+                context,
+                onWhatsApp: (m) => mensaje = m,
+              ),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('\$3 USD'), findsOneWidget);
+    expect(find.text('\$7 USD'), findsOneWidget);
+    expect(find.text('\$25 USD'), findsOneWidget);
+    expect(find.text('Monthly'), findsOneWidget);
+    expect(find.text('Quarterly'), findsOneWidget);
+    expect(find.text('Annual'), findsOneWidget);
+
+    await tester.tap(find.text('Annual'));
+    await tester.pump();
+    await tester.tap(find.text('Activar por WhatsApp'));
+    await tester.pump();
+    expect(mensaje, isNotNull);
+    expect(mensaje, contains('Annual'));
+    expect(mensaje, contains('Mi Ferretería'));
+    expect(mensaje, contains('Hardware'));
+    expect(mensaje, contains('store-9'));
   });
 
   testWidgets('Panel admin: pestaña Suscripciones activa planes', (

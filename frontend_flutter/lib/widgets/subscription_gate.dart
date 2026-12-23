@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../dialogs/subscription_limit_dialog.dart';
+import '../dialogs/subscription_modal.dart';
 import '../services/subscription_events.dart';
 
 /// Escucha los 402 de suscripción y muestra el diálogo adecuado.
@@ -47,7 +48,7 @@ class _SubscriptionGateState extends State<SubscriptionGate> {
       if (event.kind == SubscriptionEventKind.trialLimit) {
         await TrialLimitDialog.show(context, limit: event.limit);
       } else {
-        await SubscriptionExpiredDialog.show(context);
+        await SubscriptionModal.show(context);
       }
     } finally {
       _mostrando = false;

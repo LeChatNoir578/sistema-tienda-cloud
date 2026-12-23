@@ -10,7 +10,7 @@ import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
-import '../dialogs/plan_suscripcion_dialog.dart';
+import '../dialogs/subscription_modal.dart';
 import '../models/comida.dart';
 import '../models/cuenta.dart';
 import '../models/ganado.dart';
@@ -738,7 +738,7 @@ class _FoodScreenState extends State<FoodScreen> {
                 case 'empleados':
                   await _abrirEmpleados();
                 case 'plan':
-                  await PlanSuscripcionDialog.show(context, api: _api);
+                  await SubscriptionModal.show(context, api: _api);
                 case 'respaldo':
                   await _abrirRespaldo();
                 case 'proveedores':

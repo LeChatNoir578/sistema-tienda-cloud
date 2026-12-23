@@ -16,7 +16,7 @@ import '../dialogs/edit_product_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
-import '../dialogs/plan_suscripcion_dialog.dart';
+import '../dialogs/subscription_modal.dart';
 import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
 import '../models/cuenta.dart';
@@ -917,7 +917,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           case 'empleados':
             await _abrirEmpleados();
           case 'plan':
-            await PlanSuscripcionDialog.show(context, api: _api);
+            await SubscriptionModal.show(context, api: _api);
           case 'respaldo':
             await _abrirRespaldo();
           case 'proveedores':

@@ -8,7 +8,7 @@ import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
-import '../dialogs/plan_suscripcion_dialog.dart';
+import '../dialogs/subscription_modal.dart';
 import '../models/ganado.dart';
 import '../models/cuenta.dart';
 import '../models/producto.dart';
@@ -595,7 +595,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
                 case 'empleados':
                   await Navigator.of(context).push(EmpleadosScreen.route());
                 case 'plan':
-                  await PlanSuscripcionDialog.show(context, api: _api);
+                  await SubscriptionModal.show(context, api: _api);
                 case 'respaldo':
                   await BackupDialog.show(context, api: _api, theme: _theme);
                 case 'proveedores':

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../config/app_settings.dart';
 import '../config/screen_theme.dart';
+import '../dialogs/subscription_modal.dart';
 import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../services/assistant_dispatcher.dart';
@@ -83,6 +84,11 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
     if (navigator == null || AssistantBridge.instance.actual == null) {
       return;
     }
+    if (ApiConfig.esSoloLectura) {
+      // En solo lectura la IA invita a activar el plan en vez de abrirse.
+      await SubscriptionModal.show(navigator);
+      return;
+    }
     setState(() => _activo = true);
     final tema =
         GlassThemeScope.maybeOf(navigator) ?? ScreenTheme.dashboardFallback;
@@ -103,7 +109,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
 
   @override
   Widget build(BuildContext context) {
-    if (AssistantBridge.instance.actual == null || ApiConfig.esSoloLectura) {
+    if (AssistantBridge.instance.actual == null) {
       return const SizedBox.shrink();
     }
     final size = MediaQuery.sizeOf(context);
