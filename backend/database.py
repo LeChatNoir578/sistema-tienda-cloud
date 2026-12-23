@@ -460,6 +460,8 @@ async def _seed_superadmin(db: AsyncIOMotorDatabase) -> None:
                     "rol": "superadmin",
                     "display_name": "Super Admin",
                     "active": True,
+                    "subscription_status": "lifetime",
+                    "subscription_expires_at": None,
                     "password_hash": hash_password(
                         config.SUPERADMIN_PASSWORD
                     ),
@@ -476,6 +478,8 @@ async def _seed_superadmin(db: AsyncIOMotorDatabase) -> None:
                 "rol": "superadmin",
                 "display_name": "Super Admin",
                 "active": True,
+                "subscription_status": "lifetime",
+                "subscription_expires_at": None,
                 "creado_en": datetime.now(timezone.utc),
             }
         )
@@ -517,6 +521,29 @@ async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
             ]
         },
         {"$set": {"subscription_status": "lifetime"}},
+    )
+    # El estado lifetime es terminal: nunca arrastra fecha de vencimiento.
+    await db.negocios.update_many(
+        {
+            "subscription_status": "lifetime",
+            "subscription_expires_at": {"$ne": None},
+        },
+        {"$set": {"subscription_expires_at": None}},
+    )
+    # La cuenta superadmin siempre conserva acceso vitalicio.
+    await db.usuarios.update_many(
+        {
+            "$or": [
+                {"role": {"$in": ["superadmin", "super_admin"]}},
+                {"rol": {"$in": ["superadmin", "super_admin"]}},
+            ]
+        },
+        {
+            "$set": {
+                "subscription_status": "lifetime",
+                "subscription_expires_at": None,
+            }
+        },
     )
     await db.negocios.update_many(
         {"free_item_limit": {"$exists": False}},

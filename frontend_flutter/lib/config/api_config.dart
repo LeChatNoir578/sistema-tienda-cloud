@@ -112,7 +112,9 @@ class ApiConfig {
   }
 
   /// Plan activo en sus últimos 3 días: avisa sin bloquear.
+  /// Una cuenta vitalicia nunca muestra alertas de cobro.
   static bool get porVencer {
+    if (_subscriptionStatus == 'lifetime') return false;
     if (_subscriptionStatus != 'active') return false;
     final dias = diasParaVencer;
     return dias != null && dias >= 0 && dias <= 3;
@@ -141,7 +143,13 @@ class ApiConfig {
       final limite = (data['free_item_limit'] as num?)?.toInt();
       if (limite != null && limite >= 0) _freeItemLimit = limite;
     }
-    if (data.containsKey('subscription_expires_at')) {
+    if (_subscriptionStatus == 'lifetime') {
+      // Una cuenta vitalicia nunca guarda fecha de vencimiento ni alertas.
+      if (_subscriptionExpiresAt != null) {
+        _subscriptionExpiresAt = null;
+        cambio = true;
+      }
+    } else if (data.containsKey('subscription_expires_at')) {
       final nueva = DateTime.tryParse(
         (data['subscription_expires_at'] ?? '').toString(),
       )?.toLocal();
@@ -175,6 +183,8 @@ class ApiConfig {
 
   /// El backend confirmó un estado de solo lectura (preview o expired).
   static void marcarEstadoSoloLectura(String estado) {
+    // El estado vitalicio es terminal: nunca se degrada a solo lectura.
+    if (_subscriptionStatus == 'lifetime') return;
     final valido = _estadoValido(estado);
     if (valido != 'preview' && valido != 'expired') return;
     if (_subscriptionStatus == valido) return;
@@ -334,7 +344,9 @@ class ApiConfig {
       _subscriptionStatus = _estadoValido(subscriptionStatus);
       _freeItemLimit = freeItemLimit ?? 10;
       _subscriptionRecordCount = subscriptionRecordCount ?? 0;
-      _subscriptionExpiresAt = subscriptionExpiresAt;
+      _subscriptionExpiresAt = _subscriptionStatus == 'lifetime'
+          ? null
+          : subscriptionExpiresAt;
     }
     _token = token;
     _tienda = tienda;

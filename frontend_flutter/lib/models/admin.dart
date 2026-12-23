@@ -86,6 +86,7 @@ class AdminSuscripcion {
 
   bool get vencida => subscriptionStatus == 'expired';
   bool get esPreview => subscriptionStatus == 'preview';
+  bool get esVitalicio => subscriptionStatus == 'lifetime';
   bool get soloLectura => vencida || esPreview;
 
   /// Días de calendario hasta vencer; se recalcula con la fecha.
@@ -99,6 +100,7 @@ class AdminSuscripcion {
   }
 
   bool get porVencer {
+    if (esVitalicio) return false;
     if (subscriptionStatus != 'active') return false;
     final dias = diasParaVencer;
     return dias != null && dias >= 0 && dias <= 3;

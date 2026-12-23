@@ -257,6 +257,10 @@ class _AdminScreenState extends State<AdminScreen> {
 
   Future<void> _expirarSuscripcion(AdminSuscripcion suscripcion) async {
     if (_ocupadosSuscripcion.contains(suscripcion.id)) return;
+    if (suscripcion.esVitalicio) {
+      _snack('Una suscripción vitalicia no puede expirarse.');
+      return;
+    }
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1308,7 +1312,7 @@ class _SuscripcionCard extends StatelessWidget {
           ),
           Text(
             '${s.recordCount}/${s.freeItemLimit} registros'
-            '${s.subscriptionExpiresAt == null ? '' : ' · vence ${_fechaCorta(s.subscriptionExpiresAt)}'}',
+            '${s.esVitalicio || s.subscriptionExpiresAt == null ? '' : ' · vence ${_fechaCorta(s.subscriptionExpiresAt)}'}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11.5, color: AppTheme.mint),
@@ -1347,11 +1351,12 @@ class _SuscripcionCard extends StatelessWidget {
                 destacado: true,
                 onTap: ocupado ? null : onLifetime,
               ),
-              _MiniAccion(
-                label: 'Suspender',
-                icon: Icons.block_rounded,
-                onTap: ocupado ? null : onExpire,
-              ),
+              if (!s.esVitalicio)
+                _MiniAccion(
+                  label: 'Suspender',
+                  icon: Icons.block_rounded,
+                  onTap: ocupado ? null : onExpire,
+                ),
             ],
           ),
         ],

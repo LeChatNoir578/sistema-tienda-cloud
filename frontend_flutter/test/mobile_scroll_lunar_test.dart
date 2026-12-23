@@ -5419,17 +5419,10 @@ void main() {
     }
     expect(diasEnviados.last, 'lifetime');
     expect(find.text('Vitalicio'), findsWidgets);
-
-    await tester.tap(find.text('Suspender'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('¿Suspender suscripción?'), findsOneWidget);
-    await tester.tap(find.text('Sí, suspender'));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(accion, 'expirar');
-    expect(find.text('Vencido'), findsOneWidget);
+    // Una cuenta vitalicia nunca muestra la acción de suspender ni vence.
+    expect(find.text('Suspender'), findsNothing);
+    expect(find.text('Vencido'), findsNothing);
+    expect(accion, 'activar');
   });
 
   testWidgets('Escáner de nota: margen recalcula en vivo y guarda', (

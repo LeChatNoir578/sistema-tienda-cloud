@@ -113,17 +113,25 @@ async def _suscripcion_out(doc: dict[str, Any]) -> AdminSuscripcionOut:
     tienda_id = str(doc["_id"])
     modo = modo_tienda(doc)
     nombre = str(doc.get("nombre") or "Tienda")
+    estado = estado_efectivo(doc)
+    vitalicio = estado == "lifetime"
     return AdminSuscripcionOut(
         id=tienda_id,
         store_id=tienda_id,
         name=nombre,
         nombre=nombre,
         business_mode=modo,
-        subscription_status=estado_efectivo(doc),
-        subscription_expires_at=fecha_utc(
-            doc.get("subscription_expires_at")
+        subscription_status=estado,
+        subscription_expires_at=(
+            None
+            if vitalicio
+            else fecha_utc(doc.get("subscription_expires_at"))
         ),
-        days_remaining=dias_restantes(doc.get("subscription_expires_at")),
+        days_remaining=(
+            None
+            if vitalicio
+            else dias_restantes(doc.get("subscription_expires_at"))
+        ),
         free_item_limit=limite_prueba(doc),
         record_count=await contar_registros(tienda_id, modo),
         last_payment_at=fecha_utc(doc.get("last_payment_at")),
@@ -167,7 +175,8 @@ async def activar_plan(
         "last_payment_at": momento,
         "last_payment_notes": payload.notes,
     }
-    if payload.days == "lifetime" or tienda.get("subscription_status") == "lifetime":
+    if payload.days == "lifetime" or estado_efectivo(tienda) == "lifetime":
+        # Una tienda vitalicia nunca se degrada a un plan con vencimiento.
         cambios.update(
             {"subscription_status": "lifetime", "subscription_expires_at": None}
         )
@@ -205,11 +214,28 @@ async def expirar_plan(
     store_id: str,
     admin: dict = Depends(require_superadmin),
 ) -> AdminSuscripcionOut:
-    """Suspende la suscripción manualmente (pruebas o falta de pago)."""
+    """Suspende la suscripción manualmente (pruebas o falta de pago).
+
+    El estado ``lifetime`` es irreversible: nunca se expira ni se escribe
+    una fecha de vencimiento sobre él.
+    """
     oid: ObjectId = object_id_or_400(store_id)
     db = get_db()
+    tienda = await db.negocios.find_one({"_id": oid})
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    if estado_efectivo(tienda) == "lifetime":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Una suscripción vitalicia no puede expirarse.",
+        )
     actualizada = await db.negocios.find_one_and_update(
-        {"_id": oid},
+        {
+            "_id": oid,
+            "subscription_status": {"$in": ["preview", "active", "expired"]},
+        },
         {
             "$set": {
                 "subscription_status": "expired",
@@ -219,6 +245,14 @@ async def expirar_plan(
         return_document=ReturnDocument.AFTER,
     )
     if actualizada is None:
+        actual = await db.negocios.find_one(
+            {"_id": oid}, {"subscription_status": 1}
+        )
+        if actual is not None and estado_efectivo(actual) == "lifetime":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Una suscripción vitalicia no puede expirarse.",
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
         )

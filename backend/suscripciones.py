@@ -57,10 +57,16 @@ def limite_prueba(tienda: dict[str, Any]) -> int:
 
 
 def estado_efectivo(tienda: dict[str, Any]) -> str:
-    """Estado guardado, salvo que un plan activo ya haya vencido."""
+    """Estado guardado, salvo que un plan activo ya haya vencido.
+
+    ``lifetime`` es terminal: nunca vence, aunque la tienda tenga una fecha
+    de vencimiento vieja o inválida guardada por error.
+    """
     estado = str(tienda.get("subscription_status") or "lifetime").strip()
     if estado not in ESTADOS:
         estado = "lifetime"
+    if estado == "lifetime":
+        return "lifetime"
     if estado == "active":
         expira = fecha_utc(tienda.get("subscription_expires_at"))
         if expira is not None and expira <= ahora():
@@ -110,22 +116,33 @@ async def contar_registros(tienda_id: str, modo: str) -> int:
 async def datos_suscripcion(
     tienda: dict[str, Any], tienda_id: Optional[str] = None
 ) -> dict[str, Any]:
-    """Campos listos para la API (estado, límite, vencimiento y conteo)."""
+    """Campos listos para la API (estado, límite, vencimiento y conteo).
+
+    Una tienda vitalicia nunca reporta vencimiento ni días restantes, así la
+    app jamás muestra alertas de cobro para ``lifetime``.
+    """
     estado = estado_efectivo(tienda)
     total = (
         await contar_registros(tienda_id, modo_tienda(tienda))
         if tienda_id
         else 0
     )
+    vitalicio = estado == "lifetime"
+    expira = (
+        None
+        if vitalicio
+        else fecha_utc(tienda.get("subscription_expires_at"))
+    )
+    restantes = (
+        None
+        if vitalicio
+        else dias_restantes(tienda.get("subscription_expires_at"))
+    )
     return {
         "subscription_status": estado,
         "free_item_limit": limite_prueba(tienda),
-        "subscription_expires_at": fecha_utc(
-            tienda.get("subscription_expires_at")
-        ),
-        "days_remaining": dias_restantes(
-            tienda.get("subscription_expires_at")
-        ),
+        "subscription_expires_at": expira,
+        "days_remaining": restantes,
         "subscription_record_count": total,
         "last_payment_at": fecha_utc(tienda.get("last_payment_at")),
         "last_payment_notes": tienda.get("last_payment_notes"),
@@ -168,6 +185,10 @@ async def check_store_write_access(
         return
 
     estado = estado_efectivo(tienda)
+    if estado == "lifetime":
+        # Blindaje del estado vitalicio: nunca se vence, nunca se modifica
+        # en MongoDB y nunca responde 402, sin importar la fecha guardada.
+        return
     guardado = str(tienda.get("subscription_status") or "").strip()
     if estado == "expired" and guardado != "expired":
         # Un plan activo cuya fecha ya pasó queda vencido en MongoDB.
