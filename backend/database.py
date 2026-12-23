@@ -517,11 +517,18 @@ async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
 
 
 async def _seed_admin(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
-    """Crea admin/admin123 si no existe usuario para el negocio por defecto."""
+    """Crea el usuario inicial sólo si ADMIN_PASSWORD está configurada."""
     existe = await db.usuarios.count_documents(
         {"tienda_id": tienda_id, "username": config.ADMIN_USERNAME}
     )
     if existe:
+        return
+    if not config.ADMIN_PASSWORD:
+        logger.warning(
+            "ADMIN_PASSWORD no está configurada: no se crea el usuario "
+            "inicial '%s'.",
+            config.ADMIN_USERNAME,
+        )
         return
 
     admin_doc = {

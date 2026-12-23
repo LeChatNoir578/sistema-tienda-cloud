@@ -175,7 +175,9 @@ async def crear_deudor(
 
     previa = await respuesta_previa(tienda_id, payload.client_tx_id)
     if previa and previa.get("doc_id"):
-        doc = await db.debtors.find_one({"_id": previa["doc_id"]})
+        doc = await db.debtors.find_one(
+            {"_id": previa["doc_id"], "tienda_id": tienda_id}
+        )
         if doc is not None:
             return duplicado(_deudor_out(doc, duplicate=True))
 
@@ -281,7 +283,9 @@ async def cargar_deuda(
     oid: ObjectId = object_id_or_400(debtor_id)
     previa = await respuesta_previa(tienda_id, payload.client_tx_id)
     if previa and previa.get("doc_id"):
-        doc = await get_db().debtors.find_one({"_id": previa["doc_id"]})
+        doc = await get_db().debtors.find_one(
+            {"_id": previa["doc_id"], "tienda_id": tienda_id}
+        )
         if doc is not None:
             return duplicado(_deudor_out(doc, duplicate=True))
 

@@ -12,6 +12,8 @@ from fastapi.responses import JSONResponse
 from . import config
 from .database import close_db, get_db, init_db
 from .errores import registrar_error
+from .rate_limit import RateLimiter
+from .security import decode_access_token
 from .suscripciones import SuscripcionError
 from .routes import (
     admin,
@@ -70,7 +72,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.35.0",
+    version="2.36.0",
     lifespan=lifespan,
 )
 
@@ -82,14 +84,98 @@ async def _suscripcion_error(
     return JSONResponse(status_code=exc.status_code, content=exc.payload)
 
 
+_limitador_auth = RateLimiter(config.RATE_LIMIT_AUTH)
+_limitador_ia = RateLimiter(config.RATE_LIMIT_AI)
+
+_CABECERAS_SEGURIDAD = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+
+def _ip_cliente(request: Request) -> str:
+    """IP del cliente; Render entrega el origen real en X-Forwarded-For."""
+    reenviada = request.headers.get("x-forwarded-for", "")
+    if reenviada:
+        # El proxy de Render agrega la IP real al final; usar la primera
+        # permitiría saltarse el límite falsificando la cabecera.
+        partes = [p.strip() for p in reenviada.split(",") if p.strip()]
+        if partes:
+            return partes[-1]
+    return request.client.host if request.client else "desconocido"
+
+
+def _clave_ia(request: Request) -> str:
+    """Límite por usuario autenticado (o IP si aún no hay token válido)."""
+    cabecera = request.headers.get("authorization", "")
+    if cabecera.lower().startswith("bearer "):
+        payload = decode_access_token(cabecera[7:].strip())
+        sub = (payload or {}).get("sub")
+        if sub:
+            return f"usuario:{sub}"
+    return f"ip:{_ip_cliente(request)}"
+
+
+@app.middleware("http")
+async def limitar_peticiones(request: Request, call_next):
+    """Protege login/registro y la cuota de Groq con ventanas de 1 minuto."""
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    ruta = request.url.path.rstrip("/") or "/"
+    limitador: RateLimiter | None = None
+    clave = ""
+    if ruta in ("/api/v1/auth/login", "/api/v1/auth/register"):
+        limitador = _limitador_auth
+        clave = f"ip:{_ip_cliente(request)}"
+    elif (
+        ruta.startswith("/api/v1/voice/")
+        or ruta == "/api/v1/invoices/parse-photo"
+    ):
+        limitador = _limitador_ia
+        clave = _clave_ia(request)
+
+    if limitador is not None:
+        permitido, espera = limitador.hit(clave)
+        if not permitido:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": (
+                        "Demasiados intentos. Espera un minuto e intenta "
+                        "de nuevo."
+                    )
+                },
+                headers={"Retry-After": str(espera), **_CABECERAS_SEGURIDAD},
+            )
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def cabeceras_seguridad(request: Request, call_next):
+    response = await call_next(request)
+    for nombre, valor in _CABECERAS_SEGURIDAD.items():
+        response.headers.setdefault(nombre, valor)
+    return response
+
+
+# CORS se agrega al final para quedar en la capa más externa y también
+# aplicar a las respuestas 429 de los limitadores.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
+    allow_origin_regex=config.CORS_ORIGIN_REGEX or None,
     allow_credentials=False,
-    allow_methods=["*"],  # incluye PUT, PATCH, POST, GET, DELETE, OPTIONS
-    allow_headers=["*"],
-    expose_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+    expose_headers=["Retry-After"],
 )
+
+if "*" in config.CORS_ORIGINS:
+    logger.warning(
+        "ALLOWED_ORIGINS contiene '*': restringe los orígenes en producción."
+    )
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
@@ -178,9 +264,5 @@ async def health():
         logger.warning("Health check falló: %s", exc)
         return JSONResponse(
             status_code=503,
-            content={
-                "status": "error",
-                "database": "disconnected",
-                "detail": str(exc)[:200],
-            },
+            content={"status": "error", "database": "disconnected"},
         )

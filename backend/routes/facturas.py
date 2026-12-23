@@ -71,7 +71,9 @@ async def crear_factura(
     """
     previa = await respuesta_previa(tienda_id, payload.client_tx_id)
     if previa and previa.get("doc_id"):
-        doc = await get_db().ventas_cuentas.find_one({"_id": previa["doc_id"]})
+        doc = await get_db().ventas_cuentas.find_one(
+            {"_id": previa["doc_id"], "tienda_id": tienda_id}
+        )
         if doc is not None:
             return duplicado(FacturaOut(**doc_to_api(doc), duplicate=True))
 

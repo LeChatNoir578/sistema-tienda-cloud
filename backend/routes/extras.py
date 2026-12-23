@@ -67,7 +67,9 @@ async def crear_importe(
     """
     previa = await respuesta_previa(tienda_id, payload.client_tx_id)
     if previa and previa.get("doc_id"):
-        doc = await get_db().deposits.find_one({"_id": previa["doc_id"]})
+        doc = await get_db().deposits.find_one(
+            {"_id": previa["doc_id"], "tienda_id": tienda_id}
+        )
         if doc is not None:
             return duplicado(DepositoOut(**doc_to_api(doc), duplicate=True))
 
@@ -150,7 +152,9 @@ async def crear_encargo(
     """Guarda un pedido especial con nombre y descripción."""
     previa = await respuesta_previa(tienda_id, payload.client_tx_id)
     if previa and previa.get("doc_id"):
-        doc = await get_db().orders.find_one({"_id": previa["doc_id"]})
+        doc = await get_db().orders.find_one(
+            {"_id": previa["doc_id"], "tienda_id": tienda_id}
+        )
         if doc is not None:
             return duplicado(EncargoOut(**doc_to_api(doc), duplicate=True))
 

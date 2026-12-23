@@ -9,12 +9,14 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
+from .. import config
 from ..database import DEFAULT_TENANT_ID, get_db
 from ..dependencies import (
     get_current_user,
     nombre_empleado,
     rol_efectivo,
 )
+from ..rate_limit import RateLimiter
 from ..models import LoginRequest, RegisterRequest, TokenResponse, UsuarioOut
 from ..security import create_access_token, hash_password, verify_password
 from ..serializers import doc_to_api
@@ -23,6 +25,9 @@ from ..suscripciones import datos_suscripcion
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
 
 MODOS_NEGOCIO = {"retail", "food", "livestock", "hardware"}
+
+# Segunda capa contra fuerza bruta distribuida sobre una misma cuenta.
+_login_por_usuario = RateLimiter(config.RATE_LIMIT_AUTH)
 
 
 def _modo_guardado(usuario: dict) -> Optional[str]:
@@ -131,6 +136,15 @@ async def register(payload: RegisterRequest) -> TokenResponse:
 @router.post("/login", response_model=TokenResponse)
 async def login(credentials: LoginRequest) -> TokenResponse:
     """Valida usuario/contraseña y entrega un JWT para consumir la API."""
+    permitido, espera = _login_por_usuario.hit(
+        credentials.username.strip().lower()
+    )
+    if not permitido:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Demasiados intentos. Espera un minuto e intenta de nuevo.",
+            headers={"Retry-After": str(espera)},
+        )
     usuario = await get_db().usuarios.find_one(
         {"username": credentials.username.strip().lower()}
     )

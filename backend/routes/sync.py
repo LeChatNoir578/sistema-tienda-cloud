@@ -166,7 +166,7 @@ async def sincronizar_lote(
                     detail=str(exc.detail),
                 )
             )
-        except Exception as exc:  # noqa: BLE001 - una operación no tumba el lote
+        except Exception:  # noqa: BLE001 - una operación no tumba el lote
             logger.exception("Error sincronizando %s", op.client_tx_id)
             errores += 1
             resultados.append(
@@ -174,7 +174,7 @@ async def sincronizar_lote(
                     client_tx_id=op.client_tx_id,
                     type=op.type,
                     status="error",
-                    detail=str(exc)[:200],
+                    detail="No se pudo aplicar la operación.",
                 )
             )
 

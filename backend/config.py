@@ -28,8 +28,11 @@ MONGODB_DB: str = (
     os.getenv("DB_NAME") or os.getenv("MONGODB_DB") or "sistema_tienda"
 ).strip()
 
-SECRET_KEY: str = os.getenv(
-    "SECRET_KEY", "dev-secret-key-cambiar-en-produccion"
+# JWT_SECRET es el nombre recomendado; SECRET_KEY se conserva por
+# compatibilidad con despliegues existentes.
+SECRET_KEY: str = (
+    os.getenv("JWT_SECRET") or os.getenv("SECRET_KEY") or
+    "dev-secret-key-cambiar-en-produccion"
 ).strip()
 JWT_ALGORITHM: str = "HS256"
 TOKEN_EXPIRE_MINUTES: int = _int_env("TOKEN_EXPIRE_MINUTES", 720)
@@ -38,7 +41,9 @@ TIENDA_NOMBRE: str = os.getenv("TIENDA_NOMBRE", "Mi Tienda").strip() or "Mi Tien
 ADMIN_USERNAME: str = (
     os.getenv("ADMIN_USERNAME", "admin").strip().lower() or "admin"
 )
-ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "admin123")
+# Sin valor por defecto: si no está configurada no se siembra el usuario
+# inicial (evita credenciales conocidas en instalaciones nuevas).
+ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "").strip()
 
 # Cuenta separada de super administrador (no se expone en el registro público).
 SUPERADMIN_EMAIL: str = os.getenv("SUPERADMIN_EMAIL", "").strip().lower()
@@ -53,9 +58,25 @@ GROQ_CHAT_MODEL: str = os.getenv(
     "GROQ_CHAT_MODEL", "llama-3.1-8b-instant"
 ).strip()
 
-# La API se consume desde Flutter Web y apps móviles, por lo que se permite
-# cualquier origen. La autenticación viaja en el header Authorization (JWT),
-# no en cookies, así que allow_credentials debe permanecer en False.
-CORS_ORIGINS: list[str] = ["*"]
+def _origenes_cors() -> list[str]:
+    """ALLOWED_ORIGINS separado por comas; nunca ``*`` por defecto."""
+    crudo = os.getenv("ALLOWED_ORIGINS", "").strip()
+    if not crudo:
+        return ["https://sistema-tienda-web-q4v7.onrender.com"]
+    return [origen.strip().rstrip("/") for origen in crudo.split(",") if origen.strip()]
+
+
+# La autenticación viaja en el header Authorization (JWT), no en cookies:
+# allow_credentials permanece en False.
+CORS_ORIGINS: list[str] = _origenes_cors()
+# Desarrollo local (Flutter usa un puerto variable).
+CORS_ORIGIN_REGEX: str = os.getenv(
+    "ALLOWED_ORIGIN_REGEX",
+    r"http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?",
+).strip()
+
+# Límites ligeros en memoria (por minuto).
+RATE_LIMIT_AUTH: int = _int_env("RATE_LIMIT_AUTH", 8)
+RATE_LIMIT_AI: int = _int_env("RATE_LIMIT_AI", 20)
 
 IS_DEFAULT_SECRET: bool = SECRET_KEY == "dev-secret-key-cambiar-en-produccion"

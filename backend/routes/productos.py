@@ -362,7 +362,9 @@ async def alta_express(
 
     previa = await respuesta_previa(tienda_id, payload.client_tx_id)
     if previa and previa.get("doc_id"):
-        doc = await productos.find_one({"_id": previa["doc_id"]})
+        doc = await productos.find_one(
+            {"_id": previa["doc_id"], "tienda_id": tienda_id}
+        )
         if doc is not None:
             return duplicado(
                 ProductoExpressOut(
@@ -500,7 +502,9 @@ async def crear_producto(
     """Crea un producto y registra la entrada inicial de inventario."""
     previa = await respuesta_previa(tienda_id, payload.client_tx_id)
     if previa and previa.get("doc_id"):
-        doc = await get_db().productos.find_one({"_id": previa["doc_id"]})
+        doc = await get_db().productos.find_one(
+            {"_id": previa["doc_id"], "tienda_id": tienda_id}
+        )
         if doc is not None:
             return duplicado(ProductoOut(**doc_to_api(doc), duplicate=True))
 
