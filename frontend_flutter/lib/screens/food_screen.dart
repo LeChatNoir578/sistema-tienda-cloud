@@ -10,6 +10,7 @@ import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
+import '../dialogs/pricing_settings_dialog.dart';
 import '../dialogs/subscription_modal.dart';
 import '../models/comida.dart';
 import '../models/cuenta.dart';
@@ -739,6 +740,14 @@ class _FoodScreenState extends State<FoodScreen> {
                   await _abrirEmpleados();
                 case 'plan':
                   await SubscriptionModal.show(context, api: _api);
+                case 'margen':
+                  final guardado = await PricingSettingsDialog.show(
+                    context,
+                    api: _api,
+                  );
+                  if (guardado == true) {
+                    _snack('Margen de precios actualizado.');
+                  }
                 case 'respaldo':
                   await _abrirRespaldo();
                 case 'proveedores':
@@ -845,6 +854,11 @@ class _FoodScreenState extends State<FoodScreen> {
                   'plan',
                   Icons.workspace_premium_outlined,
                   'Plan y Suscripción',
+                ),
+                _ajusteItem(
+                  'margen',
+                  Icons.percent_rounded,
+                  'Margen de precios',
                 ),
                 _ajusteItem(
                   'respaldo',

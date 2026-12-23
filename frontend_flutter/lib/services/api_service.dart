@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config/api_config.dart';
 import '../config/app_settings.dart';
@@ -16,6 +17,7 @@ import '../models/deudor.dart';
 import '../models/ganado.dart';
 import '../models/empleado.dart';
 import '../models/extra.dart';
+import '../models/nota_proveedor.dart';
 import '../models/producto.dart';
 import '../models/proveedor.dart';
 import '../models/turno.dart';
@@ -1287,6 +1289,78 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida del asistente.');
     }
     return Map<String, dynamic>.from(data);
+  }
+
+  // ---------------------------------------------------------------------
+  // Escáner de notas / facturas de proveedor
+  // ---------------------------------------------------------------------
+  /// Sube una foto (o texto OCR) y recibe los renglones sugeridos.
+  Future<NotaProveedorParse> parseInvoicePhoto({
+    List<int>? bytes,
+    String filename = 'nota.jpg',
+    String? text,
+  }) async {
+    final uri = _uri('/invoices/parse-photo');
+    final request = http.MultipartRequest('POST', uri);
+    request.headers['Accept'] = 'application/json';
+    final token = ApiConfig.token;
+    if (token == null || token.isEmpty) {
+      throw ApiException(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+    }
+    request.headers['Authorization'] = 'Bearer $token';
+    if ((text ?? '').trim().isNotEmpty) {
+      request.fields['text'] = text!.trim();
+    }
+    if (bytes != null && bytes.isNotEmpty) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          bytes,
+          filename: filename,
+          contentType: MediaType('image', 'jpeg'),
+        ),
+      );
+    }
+
+    final http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(_timeout);
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw ApiException(
+        408,
+        'El internet está lento. Lo intentamos de nuevo.',
+      );
+    } on http.ClientException {
+      throw ApiException(
+        503,
+        'Sin internet. Revisa tu conexión e intenta de nuevo.',
+      );
+    }
+    final data = _decode(response);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del escáner de notas.');
+    }
+    return NotaProveedorParse.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Aplica la nota confirmada: actualiza existentes y crea nuevos.
+  Future<NotaAplicada> applyInvoiceItems(
+    List<NotaProveedorItem> items, {
+    String? proveedor,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/invoices/apply',
+      body: {
+        'supplier': ?proveedor?.trim(),
+        'items': items.map((i) => i.toJson()).toList(),
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al guardar la nota.');
+    }
+    return NotaAplicada.fromJson(Map<String, dynamic>.from(data));
   }
 
   // ---------------------------------------------------------------------

@@ -211,6 +211,14 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         ],
         name="ix_suppliers_store_modo_fecha",
     )
+    await db.supplier_invoices.create_index(
+        [
+            ("store_id", ASCENDING),
+            ("business_mode", ASCENDING),
+            ("created_at", DESCENDING),
+        ],
+        name="ix_supplier_invoices_store_modo_fecha",
+    )
 
     # Ferretería: cotizaciones por tienda.
     await db.hardware_quotes.create_index(
@@ -513,6 +521,14 @@ async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
     await db.negocios.update_many(
         {"free_item_limit": {"$exists": False}},
         {"$set": {"free_item_limit": 10}},
+    )
+    await db.negocios.update_many(
+        {"default_price_multiplier": {"$exists": False}},
+        {"$set": {"default_price_multiplier": 1.22}},
+    )
+    await db.negocios.update_many(
+        {"round_sale_price": {"$exists": False}},
+        {"$set": {"round_sale_price": False}},
     )
     # Configuración regional (defaults de México; no afecta a tiendas ya creadas).
     await db.negocios.update_many(

@@ -16,12 +16,14 @@ import 'package:sistema_tienda_cloud/screens/empleados_screen.dart';
 import 'package:sistema_tienda_cloud/screens/food_screen.dart';
 import 'package:sistema_tienda_cloud/screens/hardware_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/register_business_dialog.dart';
+import 'package:sistema_tienda_cloud/screens/invoice_scanner_screen.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
 import 'package:sistema_tienda_cloud/screens/proveedores_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/backup_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/manual_amount_pad.dart';
+import 'package:sistema_tienda_cloud/dialogs/pricing_settings_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
 import 'package:sistema_tienda_cloud/dialogs/subscription_modal.dart';
@@ -3263,7 +3265,9 @@ void main() {
       '10 cocas a 18, 8 galletas a 20, 5 arroz a 28, 3 aceite a 45',
     );
     await tester.pump();
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    // Enviar por la acción del teclado evita que la burbuja flotante tape
+    // el ícono en pantallas pequeñas.
+    await tester.testTextInput.receiveAction(TextInputAction.send);
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -5426,6 +5430,234 @@ void main() {
     }
     expect(accion, 'expirar');
     expect(find.text('Vencido'), findsOneWidget);
+  });
+
+  testWidgets('Escáner de nota: margen recalcula en vivo y guarda', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Abarrotes',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'lifetime',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var parseos = 0;
+    Map<String, dynamic>? aplicado;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path.endsWith('/invoices/parse-photo')) {
+        parseos++;
+        return http.Response(
+          jsonEncode({
+            'supplier': 'Distribuidora',
+            'multiplier': 1.22,
+            'round_sale_price': false,
+            'items': [
+              {
+                'name': 'Coca-Cola 600',
+                'quantity': 12,
+                'unit_cost': 10,
+                'suggested_price': null,
+                'sale_price': 12.2,
+                'matched_product_id': 'p1',
+                'matched_product_name': 'Coca-Cola 600',
+                'action': 'update',
+              },
+              {
+                'name': 'Galletas Marías',
+                'quantity': 8,
+                'unit_cost': 5,
+                'suggested_price': null,
+                'sale_price': 6.1,
+                'matched_product_id': null,
+                'matched_product_name': null,
+                'action': 'create',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/invoices/apply')) {
+        aplicado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'saved_count': 2,
+            'created_count': 1,
+            'updated_count': 1,
+            'invoice_id': 'inv1',
+            'message': 'Listo: 2 registros guardados.',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(
+                context,
+              ).push(InvoiceScannerScreen.route(api: api)),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('nota-texto')),
+      'Coca 12 x 10, galletas 8 x 5',
+    );
+    await tester.tap(find.byTooltip('Leer texto'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(parseos, 1);
+    expect(find.text('Nota de proveedor · 2 productos'), findsOneWidget);
+    expect(find.text('Actualiza stock'), findsOneWidget);
+    expect(find.text('Nuevo'), findsOneWidget);
+    expect(find.text('Costo 10.00'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('nota-precio-0')))
+          .controller!
+          .text,
+      '12.20',
+    );
+
+    // Cambiar el margen recalcula localmente, sin otra llamada al servidor.
+    await tester.enterText(
+      find.byKey(const ValueKey('nota-multiplicador')),
+      '1.30',
+    );
+    await tester.pump();
+    expect(parseos, 1);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('nota-precio-0')))
+          .controller!
+          .text,
+      '13.00',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('nota-precio-1')))
+          .controller!
+          .text,
+      '6.50',
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('nota-precio-0')),
+      '13.50',
+    );
+    await tester.tap(find.byKey(const ValueKey('nota-guardar')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(aplicado, isNotNull);
+    final items = (aplicado!['items'] as List).cast<Map<String, dynamic>>();
+    expect(items, hasLength(2));
+    expect(items[0]['sale_price'], 13.5);
+    expect(items[0]['matched_product_id'], 'p1');
+    expect(find.text('Listo: 2 registros guardados.'), findsOneWidget);
+  });
+
+  testWidgets('Margen de precios se edita y guarda', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'X',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'lifetime',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    Map<String, dynamic>? guardado;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/stores/settings')) {
+        return http.Response(
+          jsonEncode({
+            'default_price_multiplier': 1.22,
+            'round_sale_price': false,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'PATCH' && path.endsWith('/stores/settings')) {
+        guardado = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'default_price_multiplier': 1.35,
+            'round_sale_price': true,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => PricingSettingsDialog.show(context, api: api),
+              child: const Text('abrir margen'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir margen'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Margen de precios'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, '1.35');
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    await tester.tap(find.text('Guardar margen'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(guardado, isNotNull);
+    expect(guardado!['default_price_multiplier'], 1.35);
+    expect(guardado!['round_sale_price'], isTrue);
   });
 
   testWidgets('Panel admin: Suscripciones sólo para super_admin', (

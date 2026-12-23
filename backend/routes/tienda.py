@@ -37,6 +37,7 @@ async def ver_tienda(usuario: dict = Depends(get_current_user)) -> dict:
         "business_mode": tienda.get("business_mode", "retail"),
         "status": tienda.get("status", "active"),
         **_regionales(tienda),
+        **_precios(tienda),
         **await datos_suscripcion(tienda, str(tienda["_id"])),
     }
 
@@ -176,6 +177,20 @@ def _regionales(tienda: dict) -> dict:
     }
 
 
+def _precios(tienda: dict) -> dict:
+    """Margen por defecto y redondeo comercial de la tienda."""
+    try:
+        multiplicador = float(tienda.get("default_price_multiplier") or 1.22)
+    except (TypeError, ValueError):
+        multiplicador = 1.22
+    if multiplicador <= 0:
+        multiplicador = 1.22
+    return {
+        "default_price_multiplier": round(multiplicador, 4),
+        "round_sale_price": bool(tienda.get("round_sale_price", False)),
+    }
+
+
 @router_stores.get("/settings")
 async def ver_settings(tienda_id: str = Depends(get_current_tienda)) -> dict:
     """Configuración regional actual de la tienda."""
@@ -193,6 +208,7 @@ async def ver_settings(tienda_id: str = Depends(get_current_tienda)) -> dict:
         "nombre": tienda.get("nombre", "Mi Tienda"),
         "business_mode": tienda.get("business_mode", "retail"),
         **_regionales(tienda),
+        **_precios(tienda),
         **await datos_suscripcion(tienda, str(tienda["_id"])),
     }
 
@@ -224,6 +240,10 @@ async def cambiar_settings(
         for campo in REGIONALES
         if getattr(payload, campo) is not None
     }
+    for campo in ("default_price_multiplier", "round_sale_price"):
+        valor = getattr(payload, campo)
+        if valor is not None:
+            cambios[campo] = valor
     if payload.business_mode is not None:
         cambios["business_mode"] = payload.business_mode
     if not cambios:
@@ -251,5 +271,6 @@ async def cambiar_settings(
         "nombre": tienda.get("nombre", "Mi Tienda"),
         "business_mode": tienda.get("business_mode", "retail"),
         **_regionales(tienda),
+        **_precios(tienda),
         **await datos_suscripcion(tienda, str(tienda["_id"])),
     }

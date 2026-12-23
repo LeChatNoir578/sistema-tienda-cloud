@@ -1,0 +1,447 @@
+"""Escáner de notas de proveedor: foto/OCR, margen y aplicación masiva."""
+
+from __future__ import annotations
+
+import base64
+import difflib
+import json
+import logging
+import math
+import re
+import unicodedata
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from bson import ObjectId
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+    status,
+)
+import httpx
+
+from .. import config
+from ..auditoria import registrar_auditoria
+from ..database import get_db
+from ..dependencies import (
+    get_current_modo,
+    get_current_tienda,
+    get_current_user,
+    nombre_empleado,
+)
+from ..models import (
+    InvoiceApplyOut,
+    InvoiceApplyRequest,
+    InvoiceParseOut,
+    InvoiceParsedItemOut,
+)
+
+logger = logging.getLogger("sistema_tienda.notas_proveedor")
+
+router = APIRouter(
+    prefix="/invoices",
+    tags=["Notas de proveedor"],
+    dependencies=[Depends(get_current_user)],
+)
+
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+TIPOS_IMAGEN = {"image/jpeg", "image/png", "image/webp"}
+
+PROMPT_NOTA = (
+    "Eres un OCR de notas de compra de proveedores. Extrae TODOS los "
+    "renglones de productos de la nota. Devuelve SOLO un objeto JSON:\n"
+    '{"supplier": texto o null, "items": ['
+    '{"name": texto, "quantity": número, "unit_cost": número, '
+    '"suggested_price": número o null}]}\n'
+    "Reglas: quantity es la cantidad recibida (si no aparece usa 1); "
+    "unit_cost es el costo unitario de compra; suggested_price sólo si la "
+    "hoja trae un precio de venta explícito. Ignora subtotales, impuestos y "
+    "totales. No inventes productos ni precios. Conserva todos los "
+    "renglones aunque falte algún dato."
+)
+
+
+def _ahora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _numero(valor: Any, defecto: float = 0) -> float:
+    if valor is None or valor == "":
+        return defecto
+    try:
+        limpio = str(valor).replace(",", ".").replace("$", "").strip()
+        return round(float(limpio), 4)
+    except (TypeError, ValueError):
+        return defecto
+
+
+def _numero_opcional(valor: Any) -> Optional[float]:
+    if valor is None or valor == "":
+        return None
+    try:
+        limpio = str(valor).replace(",", ".").replace("$", "").strip()
+        return round(float(limpio), 4)
+    except (TypeError, ValueError):
+        return None
+
+
+def _precio_venta(costo: float, multiplicador: float, redondear: bool) -> float:
+    """Costo * margen; redondeo comercial hacia arriba a .50 / .00."""
+    precio = round(max(costo, 0) * max(multiplicador, 0), 2)
+    if redondear and precio > 0:
+        precio = math.ceil(precio * 2) / 2
+    return round(precio, 2)
+
+
+def _normalizar(texto: Any) -> str:
+    limpio = unicodedata.normalize("NFKD", str(texto or "").casefold())
+    limpio = "".join(c for c in limpio if not unicodedata.combining(c))
+    limpio = re.sub(r"[^a-z0-9\s]", " ", limpio)
+    return re.sub(r"\s+", " ", limpio).strip()
+
+
+def _mejor_coincidencia(
+    nombre: str, productos: list[dict[str, Any]]
+) -> Optional[dict[str, Any]]:
+    """Producto existente con nombre más parecido (o None)."""
+    objetivo = _normalizar(nombre)
+    if not objetivo:
+        return None
+    mejor: Optional[dict[str, Any]] = None
+    mejor_ratio = 0.0
+    tokens_objetivo = set(objetivo.split())
+    for producto in productos:
+        candidato = _normalizar(producto.get("nombre"))
+        if not candidato:
+            continue
+        if candidato == objetivo:
+            return producto
+        ratio = difflib.SequenceMatcher(None, objetivo, candidato).ratio()
+        tokens_candidato = set(candidato.split())
+        if tokens_objetivo and tokens_objetivo <= tokens_candidato:
+            ratio = max(ratio, 0.9)
+        elif tokens_candidato and tokens_candidato <= tokens_objetivo:
+            ratio = max(ratio, 0.85)
+        if ratio > mejor_ratio:
+            mejor_ratio = ratio
+            mejor = producto
+    return mejor if mejor_ratio >= 0.72 else None
+
+
+def _filtro_productos(tienda_id: str, modo: str) -> dict[str, Any]:
+    filtro: dict[str, Any] = {"tienda_id": tienda_id}
+    if modo == "retail":
+        filtro["$or"] = [
+            {"modulo": "retail"},
+            {"modulo": {"$exists": False}},
+            {"modulo": None},
+        ]
+    else:
+        filtro["modulo"] = modo
+    return filtro
+
+
+async def _productos(tienda_id: str, modo: str) -> list[dict[str, Any]]:
+    return await (
+        get_db()
+        .productos.find(_filtro_productos(tienda_id, modo), {"nombre": 1})
+        .limit(500)
+        .to_list(None)
+    )
+
+
+async def _tienda_precios(tienda_id: str) -> tuple[float, bool]:
+    tienda: dict[str, Any] = {}
+    if ObjectId.is_valid(tienda_id):
+        tienda = (
+            await get_db().negocios.find_one(
+                {"_id": ObjectId(tienda_id)},
+                {"default_price_multiplier": 1, "round_sale_price": 1},
+            )
+            or {}
+        )
+    multiplicador = _numero(tienda.get("default_price_multiplier"), 1.22)
+    if multiplicador <= 0:
+        multiplicador = 1.22
+    return multiplicador, bool(tienda.get("round_sale_price", False))
+
+
+async def _groq_json(mensajes: list[dict[str, Any]], modelo: str) -> dict:
+    if not config.GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El escáner de notas no está configurado en el servidor.",
+        )
+    cuerpo = {
+        "model": modelo,
+        "messages": mensajes,
+        "response_format": {"type": "json_object"},
+        "temperature": 0,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            respuesta = await client.post(
+                GROQ_CHAT_URL,
+                headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
+                json=cuerpo,
+            )
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="La lectura de la nota tardó demasiado. Intenta de nuevo.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo llamar a Groq para la nota")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo leer la nota. Intenta de nuevo.",
+        ) from exc
+
+    if respuesta.status_code != 200:
+        logger.warning(
+            "Groq nota respondió %s: %s",
+            respuesta.status_code,
+            respuesta.text[:300],
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"No se pudo leer la nota ({respuesta.status_code}).",
+        )
+    try:
+        contenido = respuesta.json()["choices"][0]["message"]["content"]
+        datos = json.loads(contenido)
+        return datos if isinstance(datos, dict) else {}
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Respuesta inválida de Groq para la nota")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo entender la nota. Intenta de nuevo.",
+        ) from exc
+
+
+@router.post("/parse-photo", response_model=InvoiceParseOut)
+async def parsear_nota(
+    file: Optional[UploadFile] = File(default=None),
+    text: Optional[str] = Form(default=None),
+    tienda_id: str = Depends(get_current_tienda),
+    modo: str = Depends(get_current_modo),
+) -> InvoiceParseOut:
+    """Lee una foto (o texto OCR) y sugiere precios con el margen de la tienda."""
+    contenido = b""
+    tipo = "image/jpeg"
+    if file is not None:
+        contenido = await file.read()
+        tipo = (file.content_type or "image/jpeg").lower()
+        if not contenido:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La imagen llegó vacía.",
+            )
+        if len(contenido) > MAX_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="La imagen es demasiado grande (máximo 8 MB).",
+            )
+        if tipo not in TIPOS_IMAGEN:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Formato de imagen no soportado (usa JPG, PNG o WEBP).",
+            )
+    elif not (text or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Envía una foto o el texto de la nota.",
+        )
+
+    if contenido:
+        data_url = f"data:{tipo};base64,{base64.b64encode(contenido).decode()}"
+        mensajes = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": PROMPT_NOTA},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ],
+            }
+        ]
+        modelo = config.GROQ_VISION_MODEL
+    else:
+        mensajes = [
+            {"role": "system", "content": PROMPT_NOTA},
+            {"role": "user", "content": (text or "").strip()[:8000]},
+        ]
+        modelo = config.GROQ_CHAT_MODEL
+
+    datos = await _groq_json(mensajes, modelo)
+    multiplicador, redondear = await _tienda_precios(tienda_id)
+    productos = await _productos(tienda_id, modo)
+
+    items: list[InvoiceParsedItemOut] = []
+    for bruto in (datos.get("items") or [])[:100]:
+        if not isinstance(bruto, dict):
+            continue
+        nombre = " ".join(str(bruto.get("name") or "").split())
+        if not nombre:
+            continue
+        cantidad = max(0.0, _numero(bruto.get("quantity"), 1))
+        costo = max(0.0, _numero(bruto.get("unit_cost"), 0))
+        sugerido = _numero_opcional(bruto.get("suggested_price"))
+        coincidencia = _mejor_coincidencia(nombre, productos)
+        items.append(
+            InvoiceParsedItemOut(
+                name=nombre,
+                quantity=cantidad,
+                unit_cost=costo,
+                suggested_price=sugerido,
+                sale_price=_precio_venta(costo, multiplicador, redondear),
+                matched_product_id=(
+                    str(coincidencia["_id"]) if coincidencia else None
+                ),
+                matched_product_name=(
+                    str(coincidencia.get("nombre")) if coincidencia else None
+                ),
+                action="update" if coincidencia else "create",
+            )
+        )
+
+    return InvoiceParseOut(
+        supplier=(
+            str(datos.get("supplier")).strip()
+            if datos.get("supplier")
+            else None
+        ),
+        multiplier=multiplicador,
+        round_sale_price=redondear,
+        items=items,
+    )
+
+
+@router.post("/apply", response_model=InvoiceApplyOut)
+async def aplicar_nota(
+    payload: InvoiceApplyRequest,
+    tienda_id: str = Depends(get_current_tienda),
+    modo: str = Depends(get_current_modo),
+    usuario: dict = Depends(get_current_user),
+) -> InvoiceApplyOut:
+    """Actualiza stock/precios de los existentes y crea los nuevos."""
+    db = get_db()
+    ahora = _ahora()
+    creados: list[dict[str, Any]] = []
+    actualizados = 0
+
+    for item in payload.items:
+        nombre = " ".join(item.name.split())
+        if not nombre:
+            continue
+        actual: Optional[dict[str, Any]] = None
+        if item.matched_product_id and ObjectId.is_valid(
+            item.matched_product_id
+        ):
+            actual = await db.productos.find_one(
+                {
+                    "_id": ObjectId(item.matched_product_id),
+                    "tienda_id": tienda_id,
+                }
+            )
+        if actual is not None:
+            modulo = actual.get("modulo")
+            compatible = (
+                modulo in (None, "retail")
+                if modo == "retail"
+                else modulo == modo
+            )
+            if compatible:
+                await db.productos.update_one(
+                    {"_id": actual["_id"], "tienda_id": tienda_id},
+                    {
+                        "$set": {
+                            "precio_venta": round(item.sale_price, 2),
+                            "needs_completion": item.sale_price <= 0,
+                            "actualizado_en": ahora,
+                        },
+                        "$inc": {
+                            "cantidad": max(0, int(round(item.quantity)))
+                        },
+                    },
+                )
+                actualizados += 1
+                continue
+
+        creados.append(
+            {
+                "tienda_id": tienda_id,
+                "store_id": tienda_id,
+                "business_mode": modo,
+                "nombre": nombre,
+                "codigo_barras": None,
+                "cantidad": max(0, int(round(item.quantity))),
+                "precio_venta": round(item.sale_price, 2),
+                "categoria": (
+                    "Ferretería" if modo == "hardware" else "General / Otros"
+                ),
+                "especificaciones": None,
+                "needs_completion": item.sale_price <= 0,
+                "is_free_item": False,
+                "client_tx_id": None,
+                "modulo": modo,
+                "sku": None,
+                "brand": None,
+                "size_spec": None,
+                "location": None,
+                "shelf_id": None,
+                "unit_type": "pza",
+                "bulk_pack_size": None,
+                "supplier": payload.supplier,
+                "min_stock": None,
+                "busqueda": nombre.casefold(),
+                "actualizado_en": ahora,
+            }
+        )
+
+    if creados:
+        await db.productos.insert_many(creados)
+
+    total = round(
+        sum(i.unit_cost * i.quantity for i in payload.items), 2
+    )
+    factura = {
+        "store_id": tienda_id,
+        "tienda_id": tienda_id,
+        "business_mode": modo,
+        "supplier": payload.supplier,
+        "total": total,
+        "products_count": len(payload.items),
+        "created_count": len(creados),
+        "updated_count": actualizados,
+        "created_at": ahora,
+        "created_by": nombre_empleado(usuario),
+    }
+    resultado = await db.supplier_invoices.insert_one(factura)
+    await registrar_auditoria(
+        "supplier_invoice_applied",
+        actor=usuario,
+        store_id=tienda_id,
+        details={
+            "products": len(payload.items),
+            "created": len(creados),
+            "updated": actualizados,
+            "total": total,
+        },
+    )
+
+    guardados = len(creados) + actualizados
+    return InvoiceApplyOut(
+        saved_count=guardados,
+        created_count=len(creados),
+        updated_count=actualizados,
+        invoice_id=str(resultado.inserted_id),
+        message=(
+            f"Listo: {guardados} registros guardados "
+            f"({actualizados} actualizados, {len(creados)} nuevos)."
+        ),
+    )

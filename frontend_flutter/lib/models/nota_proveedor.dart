@@ -1,0 +1,117 @@
+/// Renglón detectado en una nota de proveedor.
+class NotaProveedorItem {
+  const NotaProveedorItem({
+    required this.nombre,
+    this.cantidad = 1,
+    this.costo = 0,
+    this.sugerido,
+    this.precioVenta = 0,
+    this.productoId,
+    this.productoNombre,
+    this.accion = 'create',
+  });
+
+  final String nombre;
+  final double cantidad;
+  final double costo;
+  final double? sugerido;
+  final double precioVenta;
+  final String? productoId;
+  final String? productoNombre;
+  final String accion; // create | update
+
+  bool get actualiza => accion == 'update';
+
+  NotaProveedorItem copyWith({
+    String? nombre,
+    double? cantidad,
+    double? costo,
+    double? precioVenta,
+  }) {
+    return NotaProveedorItem(
+      nombre: nombre ?? this.nombre,
+      cantidad: cantidad ?? this.cantidad,
+      costo: costo ?? this.costo,
+      sugerido: sugerido,
+      precioVenta: precioVenta ?? this.precioVenta,
+      productoId: productoId,
+      productoNombre: productoNombre,
+      accion: accion,
+    );
+  }
+
+  factory NotaProveedorItem.fromJson(Map<String, dynamic> json) {
+    return NotaProveedorItem(
+      nombre: (json['name'] ?? '').toString(),
+      cantidad: (json['quantity'] as num?)?.toDouble() ?? 1,
+      costo: (json['unit_cost'] as num?)?.toDouble() ?? 0,
+      sugerido: (json['suggested_price'] as num?)?.toDouble(),
+      precioVenta: (json['sale_price'] as num?)?.toDouble() ?? 0,
+      productoId: json['matched_product_id']?.toString(),
+      productoNombre: json['matched_product_name']?.toString(),
+      accion: (json['action'] ?? 'create').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'name': nombre,
+    'quantity': cantidad,
+    'unit_cost': costo,
+    'sale_price': precioVenta,
+    'matched_product_id': productoId,
+  };
+}
+
+/// Respuesta del escáner: ítems, margen usado y redondeo de la tienda.
+class NotaProveedorParse {
+  const NotaProveedorParse({
+    this.proveedor,
+    this.multiplicador = 1.22,
+    this.redondear = false,
+    this.items = const <NotaProveedorItem>[],
+  });
+
+  final String? proveedor;
+  final double multiplicador;
+  final bool redondear;
+  final List<NotaProveedorItem> items;
+
+  factory NotaProveedorParse.fromJson(Map<String, dynamic> json) {
+    return NotaProveedorParse(
+      proveedor: json['supplier']?.toString(),
+      multiplicador: (json['multiplier'] as num?)?.toDouble() ?? 1.22,
+      redondear: json['round_sale_price'] as bool? ?? false,
+      items: ((json['items'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => NotaProveedorItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+}
+
+/// Resultado de aplicar la nota al inventario.
+class NotaAplicada {
+  const NotaAplicada({
+    this.guardados = 0,
+    this.creados = 0,
+    this.actualizados = 0,
+    this.facturaId,
+    this.mensaje = '',
+  });
+
+  final int guardados;
+  final int creados;
+  final int actualizados;
+  final String? facturaId;
+  final String mensaje;
+
+  factory NotaAplicada.fromJson(Map<String, dynamic> json) {
+    return NotaAplicada(
+      guardados: (json['saved_count'] as num?)?.toInt() ?? 0,
+      creados: (json['created_count'] as num?)?.toInt() ?? 0,
+      actualizados: (json['updated_count'] as num?)?.toInt() ?? 0,
+      facturaId: json['invoice_id']?.toString(),
+      mensaje: (json['message'] ?? 'Listo.').toString(),
+    );
+  }
+}

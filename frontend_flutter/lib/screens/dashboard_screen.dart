@@ -16,6 +16,7 @@ import '../dialogs/edit_product_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
+import '../dialogs/pricing_settings_dialog.dart';
 import '../dialogs/subscription_modal.dart';
 import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
@@ -41,6 +42,7 @@ import '../widgets/scan_button.dart';
 import 'deudores_screen.dart';
 import 'food_screen.dart';
 import 'hardware_screen.dart';
+import 'invoice_scanner_screen.dart';
 import 'rancho_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
@@ -315,6 +317,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     }
   }
+
+  Future<void> _abrirEscanerNota() =>
+      Navigator.of(context).push(InvoiceScannerScreen.route(api: _api));
 
   Future<void> _abrirAgregar() async {
     final creado = await AddProductDialog.show(
@@ -918,6 +923,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             await _abrirEmpleados();
           case 'plan':
             await SubscriptionModal.show(context, api: _api);
+          case 'margen':
+            final guardado = await PricingSettingsDialog.show(
+              context,
+              api: _api,
+            );
+            if (guardado == true) {
+              _snack('Margen de precios actualizado.');
+            }
           case 'respaldo':
             await _abrirRespaldo();
           case 'proveedores':
@@ -1017,6 +1030,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           if (ApiConfig.empleadosDisponibles)
             item('empleados', Icons.badge_outlined, AppSettings.t('empleados')),
           item('plan', Icons.workspace_premium_outlined, 'Plan y Suscripción'),
+          item('margen', Icons.percent_rounded, 'Margen de precios'),
           item(
             'respaldo',
             Icons.backup_outlined,
@@ -1145,6 +1159,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          GlassButton(
+            label: 'Escanear nota de proveedor',
+            icon: Icons.document_scanner_outlined,
+            fontSize: 12.5,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: _abrirEscanerNota,
           ),
           if (!horizontal && !dense) ...[
             const Spacer(),

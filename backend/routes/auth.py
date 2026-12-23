@@ -81,6 +81,8 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         "subscription_expires_at": None,
         "last_payment_at": None,
         "last_payment_notes": None,
+        "default_price_multiplier": 1.22,
+        "round_sale_price": False,
         "creado_en": ahora,
     }
     usuario_doc = {

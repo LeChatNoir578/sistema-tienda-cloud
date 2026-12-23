@@ -1012,6 +1012,52 @@ class StoreSettingsUpdate(BaseModel):
     currency_symbol: Optional[str] = Field(default=None, max_length=8)
     country_phone_code: Optional[str] = Field(default=None, max_length=6)
     timezone: Optional[str] = Field(default=None, max_length=60)
+    default_price_multiplier: Optional[float] = Field(
+        default=None, gt=0, le=100
+    )
+    round_sale_price: Optional[bool] = None
+
+
+# ---------------------------------------------------------------------------
+# Escáner de notas / facturas de proveedor
+# ---------------------------------------------------------------------------
+class InvoiceParsedItemOut(BaseModel):
+    name: str = ""
+    quantity: float = 1
+    unit_cost: float = 0
+    suggested_price: Optional[float] = None
+    sale_price: float = 0
+    matched_product_id: Optional[str] = None
+    matched_product_name: Optional[str] = None
+    action: Literal["create", "update"] = "create"
+
+
+class InvoiceParseOut(BaseModel):
+    supplier: Optional[str] = None
+    multiplier: float = 1.22
+    round_sale_price: bool = False
+    items: list[InvoiceParsedItemOut] = Field(default_factory=list)
+
+
+class InvoiceApplyItem(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    quantity: float = Field(default=1, ge=0, le=1_000_000)
+    unit_cost: float = Field(default=0, ge=0, le=100_000_000)
+    sale_price: float = Field(default=0, ge=0, le=100_000_000)
+    matched_product_id: Optional[str] = Field(default=None, max_length=60)
+
+
+class InvoiceApplyRequest(BaseModel):
+    supplier: Optional[str] = Field(default=None, max_length=120)
+    items: list[InvoiceApplyItem] = Field(min_length=1, max_length=100)
+
+
+class InvoiceApplyOut(BaseModel):
+    saved_count: int = 0
+    created_count: int = 0
+    updated_count: int = 0
+    invoice_id: Optional[str] = None
+    message: str = ""
 
 
 # ---------------------------------------------------------------------------

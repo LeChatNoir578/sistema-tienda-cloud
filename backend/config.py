@@ -57,6 +57,10 @@ GROQ_MODELO: str = os.getenv(
 GROQ_CHAT_MODEL: str = os.getenv(
     "GROQ_CHAT_MODEL", "llama-3.1-8b-instant"
 ).strip()
+# Modelo multimodal para leer fotos de notas de proveedor.
+GROQ_VISION_MODEL: str = os.getenv(
+    "GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct"
+).strip()
 
 def _origenes_cors() -> list[str]:
     """ALLOWED_ORIGINS separado por comas; nunca ``*`` por defecto."""

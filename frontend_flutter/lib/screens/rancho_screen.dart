@@ -8,6 +8,7 @@ import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
+import '../dialogs/pricing_settings_dialog.dart';
 import '../dialogs/subscription_modal.dart';
 import '../models/ganado.dart';
 import '../models/cuenta.dart';
@@ -596,6 +597,14 @@ class _RanchoScreenState extends State<RanchoScreen> {
                   await Navigator.of(context).push(EmpleadosScreen.route());
                 case 'plan':
                   await SubscriptionModal.show(context, api: _api);
+                case 'margen':
+                  final guardado = await PricingSettingsDialog.show(
+                    context,
+                    api: _api,
+                  );
+                  if (guardado == true) {
+                    _snack('Margen de precios actualizado.');
+                  }
                 case 'respaldo':
                   await BackupDialog.show(context, api: _api, theme: _theme);
                 case 'proveedores':
@@ -677,6 +686,8 @@ class _RanchoScreenState extends State<RanchoScreen> {
                   Icons.workspace_premium_outlined,
                   'Plan y Suscripción',
                 ),
+              if (ApiConfig.isOwner)
+                _ajuste('margen', Icons.percent_rounded, 'Margen de precios'),
               if (ApiConfig.isOwner)
                 _ajuste('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
               _ajuste(

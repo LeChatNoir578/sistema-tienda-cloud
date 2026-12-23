@@ -7,7 +7,10 @@ import 'package:web/web.dart' as web;
 ///
 /// La compresión ocurre en el navegador con `canvas`, así no se envía una
 /// imagen pesada al backend ni se gasta cuota de MongoDB Atlas.
-Future<String?> elegirFotoComprimida() async {
+Future<String?> elegirFotoComprimida({
+  int maxLado = 600,
+  double calidad = 0.65,
+}) async {
   final input = web.HTMLInputElement()
     ..type = 'file'
     ..accept = 'image/*';
@@ -51,7 +54,8 @@ Future<String?> elegirFotoComprimida() async {
           final ancho = imagen.naturalWidth;
           final alto = imagen.naturalHeight;
           final mayor = ancho > alto ? ancho : alto;
-          final escala = mayor > 600 ? 600 / mayor : 1.0;
+          final limite = maxLado <= 0 ? 600 : maxLado;
+          final escala = mayor > limite ? limite / mayor : 1.0;
           final canvas = web.HTMLCanvasElement()
             ..width = (ancho * escala).round()
             ..height = (alto * escala).round();
@@ -67,7 +71,12 @@ Future<String?> elegirFotoComprimida() async {
             canvas.width.toDouble(),
             canvas.height.toDouble(),
           );
-          terminar(canvas.toDataURL('image/jpeg', 0.65.toJS));
+          terminar(
+            canvas.toDataURL(
+              'image/jpeg',
+              calidad.clamp(0.1, 1.0).toDouble().toJS,
+            ),
+          );
         } catch (_) {
           terminar(null);
         }

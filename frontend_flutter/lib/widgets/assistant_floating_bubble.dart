@@ -8,6 +8,7 @@ import '../config/app_settings.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/subscription_modal.dart';
 import '../models/asistente.dart';
+import '../screens/invoice_scanner_screen.dart';
 import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../services/assistant_dispatcher.dart';
@@ -257,6 +258,13 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     ).allMatches(texto).length;
     final separadores = RegExp(r'[,;]').allMatches(texto).length;
     return numeros + palabras >= 2 || separadores >= 1;
+  }
+
+  Future<void> _abrirEscaner() async {
+    final contexto = AssistantBridge.instance.actual;
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    await navigator.push(InvoiceScannerScreen.route(api: contexto?.api));
   }
 
   Future<void> _guardarLote(List<AgentAction> acciones) async {
@@ -519,6 +527,23 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
                                   _enviar(sugerencia);
                                 },
                         ),
+                      ActionChip(
+                        avatar: const Icon(
+                          Icons.document_scanner_outlined,
+                          size: 16,
+                          color: AppTheme.sand,
+                        ),
+                        backgroundColor: const Color(0xCC1C3D42),
+                        side: const BorderSide(color: AppTheme.glassBorder),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        label: const Text(
+                          'Escanear nota',
+                          style: TextStyle(color: AppTheme.ivory, fontSize: 12),
+                        ),
+                        onPressed: _enviando ? null : _abrirEscaner,
+                      ),
                     ],
                   ),
                 ],

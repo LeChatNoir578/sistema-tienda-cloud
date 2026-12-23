@@ -6,6 +6,7 @@ import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/checkout_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
+import '../dialogs/pricing_settings_dialog.dart';
 import '../dialogs/subscription_modal.dart';
 import '../models/anaquel.dart';
 import '../models/cotizacion.dart';
@@ -26,6 +27,7 @@ import '../widgets/mode_banners.dart';
 import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
 import 'food_screen.dart';
+import 'invoice_scanner_screen.dart';
 import 'rancho_screen.dart';
 import 'proveedores_screen.dart';
 import 'login_screen.dart';
@@ -227,6 +229,9 @@ class _HardwareScreenState extends State<HardwareScreen> {
     // Al borrar un anaquel el backend deja sus productos sin anaquel.
     await _cargar();
   }
+
+  Future<void> _abrirEscanerNota() =>
+      Navigator.of(context).push(InvoiceScannerScreen.route(api: _api));
 
   Future<void> _abrirProducto({Producto? producto}) async {
     final guardado = await _ProductoHardwareDialog.show(
@@ -636,6 +641,14 @@ class _HardwareScreenState extends State<HardwareScreen> {
                   await Navigator.of(context).push(EmpleadosScreen.route());
                 case 'plan':
                   await SubscriptionModal.show(context, api: _api);
+                case 'margen':
+                  final guardado = await PricingSettingsDialog.show(
+                    context,
+                    api: _api,
+                  );
+                  if (guardado == true) {
+                    _snack('Margen de precios actualizado.');
+                  }
                 case 'respaldo':
                   await BackupDialog.show(context, api: _api, theme: _theme);
                 case 'proveedores':
@@ -717,6 +730,8 @@ class _HardwareScreenState extends State<HardwareScreen> {
                   Icons.workspace_premium_outlined,
                   'Plan y Suscripción',
                 ),
+              if (ApiConfig.isOwner)
+                _ajuste('margen', Icons.percent_rounded, 'Margen de precios'),
               if (ApiConfig.isOwner)
                 _ajuste('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
               _ajuste(
@@ -890,6 +905,15 @@ class _HardwareScreenState extends State<HardwareScreen> {
           fontSize: 14.5,
           padding: const EdgeInsets.symmetric(vertical: 12),
           onPressed: () => _abrirProducto(),
+        ),
+        const SizedBox(height: 8),
+        const SizedBox(height: 6),
+        GlassButton(
+          label: 'Escanear nota de proveedor',
+          icon: Icons.document_scanner_outlined,
+          fontSize: 12.5,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          onPressed: _abrirEscanerNota,
         ),
         const SizedBox(height: 8),
         _buildFiltroAnaqueles(),
