@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from . import config
 from .database import close_db, get_db, init_db
 from .errores import registrar_error
+from .suscripciones import SuscripcionError
 from .routes import (
     admin,
     asistente,
@@ -69,9 +70,17 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.34.0",
+    version="2.35.0",
     lifespan=lifespan,
 )
+
+@app.exception_handler(SuscripcionError)
+async def _suscripcion_error(
+    request: Request, exc: SuscripcionError
+) -> JSONResponse:
+    """402 con el cuerpo exacto que espera la app (límite o vencido)."""
+    return JSONResponse(status_code=exc.status_code, content=exc.payload)
+
 
 app.add_middleware(
     CORSMiddleware,

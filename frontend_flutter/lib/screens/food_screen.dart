@@ -10,6 +10,7 @@ import '../config/screen_theme.dart';
 import '../dialogs/backup_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
+import '../dialogs/plan_suscripcion_dialog.dart';
 import '../models/comida.dart';
 import '../models/cuenta.dart';
 import '../models/ganado.dart';
@@ -26,7 +27,7 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
-import '../widgets/preview_mode_banner.dart';
+import '../widgets/mode_banners.dart';
 import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
@@ -471,7 +472,7 @@ class _FoodScreenState extends State<FoodScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PreviewModeBanner(onVolver: _volverANegocioReal),
+                ModeBanners(onVolver: _volverANegocioReal, api: _api),
                 _buildTopBar(),
                 const SizedBox(height: 10),
                 _buildTurnoCard(),
@@ -735,6 +736,8 @@ class _FoodScreenState extends State<FoodScreen> {
                   await Navigator.of(context).push(CorteMeserosScreen.route());
                 case 'empleados':
                   await _abrirEmpleados();
+                case 'plan':
+                  await PlanSuscripcionDialog.show(context, api: _api);
                 case 'respaldo':
                   await _abrirRespaldo();
                 case 'modo':
@@ -834,6 +837,11 @@ class _FoodScreenState extends State<FoodScreen> {
                   'Ganancias / Cortes',
                 ),
                 _ajusteItem('empleados', Icons.badge_outlined, 'Empleados'),
+                _ajusteItem(
+                  'plan',
+                  Icons.workspace_premium_outlined,
+                  'Plan y Suscripción',
+                ),
                 _ajusteItem(
                   'respaldo',
                   Icons.backup_outlined,

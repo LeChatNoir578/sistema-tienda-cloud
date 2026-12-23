@@ -40,12 +40,14 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
   void initState() {
     super.initState();
     AssistantBridge.instance.addListener(_reconstruir);
+    ApiConfig.modeRevision.addListener(_reconstruir);
     _cargarPosicion();
   }
 
   @override
   void dispose() {
     AssistantBridge.instance.removeListener(_reconstruir);
+    ApiConfig.modeRevision.removeListener(_reconstruir);
     super.dispose();
   }
 
@@ -101,7 +103,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
 
   @override
   Widget build(BuildContext context) {
-    if (AssistantBridge.instance.actual == null) {
+    if (AssistantBridge.instance.actual == null || ApiConfig.esSoloLectura) {
       return const SizedBox.shrink();
     }
     final size = MediaQuery.sizeOf(context);

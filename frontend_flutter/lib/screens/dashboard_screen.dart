@@ -16,6 +16,7 @@ import '../dialogs/edit_product_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
+import '../dialogs/plan_suscripcion_dialog.dart';
 import '../dialogs/price_scan_dialog.dart';
 import '../dialogs/remove_product_dialog.dart';
 import '../models/cuenta.dart';
@@ -34,7 +35,7 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/marca_icono.dart';
 import '../widgets/landscape_background.dart';
-import '../widgets/preview_mode_banner.dart';
+import '../widgets/mode_banners.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
 import 'deudores_screen.dart';
@@ -704,11 +705,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           fallbackGradient: _theme.fallbackGradient,
           child: Column(
             children: [
-              if (ApiConfig.previewBusinessMode != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-                  child: PreviewModeBanner(onVolver: _volverANegocioReal),
-                ),
+              ModeBanners(
+                onVolver: _volverANegocioReal,
+                api: _api,
+                conPadding: true,
+              ),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
@@ -914,6 +915,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             await _abrirReportes();
           case 'empleados':
             await _abrirEmpleados();
+          case 'plan':
+            await PlanSuscripcionDialog.show(context, api: _api);
           case 'respaldo':
             await _abrirRespaldo();
           case 'modo':
@@ -1009,6 +1012,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             AppSettings.t('ganancias_cortes'),
           ),
           item('empleados', Icons.badge_outlined, AppSettings.t('empleados')),
+          item('plan', Icons.workspace_premium_outlined, 'Plan y Suscripción'),
           item(
             'respaldo',
             Icons.backup_outlined,

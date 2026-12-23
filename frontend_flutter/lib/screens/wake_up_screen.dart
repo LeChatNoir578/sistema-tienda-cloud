@@ -130,6 +130,7 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
         await ApiConfig.setBusinessMode(
           (settings['business_mode'] ?? 'retail').toString(),
         );
+        await ApiConfig.actualizarSuscripcion(settings);
         await AppSettings.aplicarDelServidor(settings);
       } catch (_) {
         // Sin conexión se conserva el modo guardado.

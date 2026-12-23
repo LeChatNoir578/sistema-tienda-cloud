@@ -20,6 +20,10 @@ class ApiConfig {
   static const String _employeeKey = 'employee_name';
   static const String _modeKey = 'business_mode';
   static const String _storeKey = 'store_id';
+  static const String _subStatusKey = 'subscription_status';
+  static const String _subLimitKey = 'free_item_limit';
+  static const String _subExpiresKey = 'subscription_expires_at';
+  static const String _subCountKey = 'subscription_record_count';
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -45,6 +49,10 @@ class ApiConfig {
   static String _businessMode = 'retail';
   static String? _previewBusinessMode;
   static String? _storeId;
+  static String _subscriptionStatus = 'lifetime';
+  static int _freeItemLimit = 10;
+  static DateTime? _subscriptionExpiresAt;
+  static int _subscriptionRecordCount = 0;
 
   /// Avisa cuando cambia el modo de negocio (para re-tematizar al instante).
   static final ValueNotifier<int> modeRevision = ValueNotifier<int>(0);
@@ -77,6 +85,83 @@ class ApiConfig {
 
   /// Tienda autenticada (para separar cachés y colas por negocio).
   static String? get storeId => _storeId;
+
+  // ------------------------------ Suscripción ------------------------------
+  static String get subscriptionStatus => _subscriptionStatus;
+  static int get freeItemLimit => _freeItemLimit;
+  static DateTime? get subscriptionExpiresAt => _subscriptionExpiresAt;
+  static int get subscriptionRecordCount => _subscriptionRecordCount;
+  static bool get esSoloLectura => _subscriptionStatus == 'expired';
+  static bool get esTrial => _subscriptionStatus == 'trial';
+  static bool get esVitalicio => _subscriptionStatus == 'lifetime';
+
+  static int get registrosRestantes {
+    final restantes = _freeItemLimit - _subscriptionRecordCount;
+    return restantes < 0 ? 0 : restantes;
+  }
+
+  static String _estadoValido(dynamic valor) {
+    final estado = (valor ?? '').toString().trim().toLowerCase();
+    return const {'trial', 'active', 'expired', 'lifetime'}.contains(estado)
+        ? estado
+        : 'lifetime';
+  }
+
+  /// Aplica los campos de suscripción que vengan del servidor y los guarda.
+  static Future<void> actualizarSuscripcion(Map<String, dynamic> data) async {
+    var cambio = false;
+    if (data.containsKey('subscription_status')) {
+      final estado = _estadoValido(data['subscription_status']);
+      if (estado != _subscriptionStatus) {
+        _subscriptionStatus = estado;
+        cambio = true;
+      }
+    }
+    if (data.containsKey('free_item_limit')) {
+      final limite = (data['free_item_limit'] as num?)?.toInt();
+      if (limite != null && limite >= 0) _freeItemLimit = limite;
+    }
+    if (data.containsKey('subscription_expires_at')) {
+      _subscriptionExpiresAt = DateTime.tryParse(
+        (data['subscription_expires_at'] ?? '').toString(),
+      )?.toLocal();
+    }
+    if (data.containsKey('subscription_record_count')) {
+      final total = (data['subscription_record_count'] as num?)?.toInt();
+      if (total != null && total >= 0) _subscriptionRecordCount = total;
+    }
+    if (cambio) modeRevision.value += 1;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_subStatusKey, _subscriptionStatus);
+      await prefs.setInt(_subLimitKey, _freeItemLimit);
+      await prefs.setInt(_subCountKey, _subscriptionRecordCount);
+      if (_subscriptionExpiresAt == null) {
+        await prefs.remove(_subExpiresKey);
+      } else {
+        await prefs.setString(
+          _subExpiresKey,
+          _subscriptionExpiresAt!.toUtc().toIso8601String(),
+        );
+      }
+    } catch (_) {
+      // Queda en memoria aunque falle la persistencia.
+    }
+  }
+
+  /// El backend confirmó que el plan venció: sólo lectura inmediata.
+  static void marcarSuscripcionVencida() {
+    if (_subscriptionStatus == 'expired') return;
+    _subscriptionStatus = 'expired';
+    modeRevision.value += 1;
+  }
+
+  /// El backend confirmó el límite de prueba alcanzado.
+  static void marcarLimitePrueba() {
+    if (_subscriptionRecordCount >= _freeItemLimit) return;
+    _subscriptionRecordCount = _freeItemLimit;
+    modeRevision.value += 1;
+  }
 
   /// Modo real del negocio guardado en la sesión (nunca lo altera la vista
   /// previa): retail, food, livestock o hardware.
@@ -138,6 +223,12 @@ class ApiConfig {
       _employeeName = prefs.getString(_employeeKey);
       _businessMode = prefs.getString(_modeKey) ?? 'retail';
       _storeId = prefs.getString(_storeKey);
+      _subscriptionStatus = _estadoValido(prefs.getString(_subStatusKey));
+      _freeItemLimit = prefs.getInt(_subLimitKey) ?? 10;
+      _subscriptionExpiresAt = DateTime.tryParse(
+        prefs.getString(_subExpiresKey) ?? '',
+      )?.toLocal();
+      _subscriptionRecordCount = prefs.getInt(_subCountKey) ?? 0;
     } catch (_) {
       // Si el almacenamiento no está disponible se usan los valores por defecto.
     }
@@ -198,11 +289,21 @@ class ApiConfig {
     String? employeeName,
     String? businessMode,
     String? storeId,
+    String? subscriptionStatus,
+    int? freeItemLimit,
+    DateTime? subscriptionExpiresAt,
+    int? subscriptionRecordCount,
   }) async {
     // Cada inicio de sesión/nuevo negocio parte sin datos residuales.
     await EmpleadosCache.limpiarTodo();
     await AnaquelesCache.limpiarTodo();
     _previewBusinessMode = null;
+    if (subscriptionStatus != null) {
+      _subscriptionStatus = _estadoValido(subscriptionStatus);
+      _freeItemLimit = freeItemLimit ?? 10;
+      _subscriptionRecordCount = subscriptionRecordCount ?? 0;
+      _subscriptionExpiresAt = subscriptionExpiresAt;
+    }
     _token = token;
     _tienda = tienda;
     if (role != null) _role = role;
@@ -230,6 +331,17 @@ class ApiConfig {
       if (storeId != null && storeId.isNotEmpty) {
         await prefs.setString(_storeKey, storeId);
       }
+      await prefs.setString(_subStatusKey, _subscriptionStatus);
+      await prefs.setInt(_subLimitKey, _freeItemLimit);
+      await prefs.setInt(_subCountKey, _subscriptionRecordCount);
+      if (_subscriptionExpiresAt == null) {
+        await prefs.remove(_subExpiresKey);
+      } else {
+        await prefs.setString(
+          _subExpiresKey,
+          _subscriptionExpiresAt!.toUtc().toIso8601String(),
+        );
+      }
     } catch (_) {
       // La sesión queda en memoria aunque falle la persistencia.
     }
@@ -249,6 +361,10 @@ class ApiConfig {
     }
     _previewBusinessMode = null;
     _businessMode = 'retail';
+    _subscriptionStatus = 'lifetime';
+    _freeItemLimit = 10;
+    _subscriptionExpiresAt = null;
+    _subscriptionRecordCount = 0;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_tokenKey);
@@ -257,6 +373,10 @@ class ApiConfig {
       await prefs.remove(_employeeKey);
       await prefs.remove(_modeKey);
       await prefs.remove(_storeKey);
+      await prefs.remove(_subStatusKey);
+      await prefs.remove(_subLimitKey);
+      await prefs.remove(_subExpiresKey);
+      await prefs.remove(_subCountKey);
     } catch (_) {
       // Nada que limpiar si el storage no está disponible.
     }

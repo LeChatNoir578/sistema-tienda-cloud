@@ -20,6 +20,7 @@ import '../models/producto.dart';
 import '../models/turno.dart';
 import '../utils/barcode.dart';
 import '../models/reporte.dart';
+import 'subscription_events.dart';
 
 /// Error controlado de la API con código HTTP y mensaje legible.
 class ApiException implements Exception {
@@ -44,6 +45,10 @@ class LoginResult {
     this.storeId,
     this.employeeName,
     this.businessMode,
+    this.subscriptionStatus,
+    this.freeItemLimit = 10,
+    this.subscriptionExpiresAt,
+    this.subscriptionRecordCount = 0,
     this.language,
     this.currencyCode,
     this.currencySymbol,
@@ -59,6 +64,10 @@ class LoginResult {
   final String? storeId;
   final String? employeeName;
   final String? businessMode;
+  final String? subscriptionStatus;
+  final int freeItemLimit;
+  final DateTime? subscriptionExpiresAt;
+  final int subscriptionRecordCount;
   final String? language;
   final String? currencyCode;
   final String? currencySymbol;
@@ -190,6 +199,26 @@ class ApiService {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return data;
     }
+
+    if (response.statusCode == 402) {
+      final detalle = data is Map ? data['detail'] : null;
+      final limite = data is Map ? (data['limit'] as num?)?.toInt() : null;
+      if (detalle == 'subscription_expired') {
+        ApiConfig.marcarSuscripcionVencida();
+        SubscriptionEvents.instance.emitir(
+          const SubscriptionEvent(SubscriptionEventKind.expired),
+        );
+      } else if (detalle == 'trial_limit_reached') {
+        ApiConfig.marcarLimitePrueba();
+        SubscriptionEvents.instance.emitir(
+          SubscriptionEvent(
+            SubscriptionEventKind.trialLimit,
+            limit: limite ?? ApiConfig.freeItemLimit,
+          ),
+        );
+      }
+    }
+
     throw ApiException(
       response.statusCode,
       _errorMessage(data, response.statusCode),
@@ -203,6 +232,18 @@ class ApiService {
       return 'Estás en modo vista previa de '
           '${ApiConfig.previewModeLabel}; solo lectura para proteger '
           'los datos de tu tienda real.';
+    }
+    if (statusCode == 402) {
+      final detalle = data is Map ? data['detail'] : null;
+      if (detalle == 'trial_limit_reached') {
+        return 'Límite de prueba alcanzado. Activa el plan mensual para '
+            'agregar más registros.';
+      }
+      if (detalle == 'subscription_expired') {
+        return 'Tu plan venció. Tus datos están seguros: renueva para '
+            'seguir editando y cobrando.';
+      }
+      return 'Se requiere un plan activo para esta acción.';
     }
     if (data is Map && data['detail'] != null) {
       final detail = data['detail'];
@@ -282,6 +323,13 @@ class ApiService {
           storeId: data['store_id']?.toString(),
           employeeName: data['employee_name']?.toString(),
           businessMode: data['business_mode']?.toString(),
+          subscriptionStatus: data['subscription_status']?.toString(),
+          freeItemLimit: (data['free_item_limit'] as num?)?.toInt() ?? 10,
+          subscriptionExpiresAt: DateTime.tryParse(
+            (data['subscription_expires_at'] ?? '').toString(),
+          )?.toLocal(),
+          subscriptionRecordCount:
+              (data['subscription_record_count'] as num?)?.toInt() ?? 0,
           language: data['language']?.toString(),
           currencyCode: data['currency_code']?.toString(),
           currencySymbol: data['currency_symbol']?.toString(),
@@ -337,6 +385,13 @@ class ApiService {
       storeId: data['store_id']?.toString(),
       employeeName: data['employee_name']?.toString() ?? 'Dueño',
       businessMode: data['business_mode']?.toString() ?? businessMode,
+      subscriptionStatus: data['subscription_status']?.toString(),
+      freeItemLimit: (data['free_item_limit'] as num?)?.toInt() ?? 10,
+      subscriptionExpiresAt: DateTime.tryParse(
+        (data['subscription_expires_at'] ?? '').toString(),
+      )?.toLocal(),
+      subscriptionRecordCount:
+          (data['subscription_record_count'] as num?)?.toInt() ?? 0,
       language: data['language']?.toString(),
       currencyCode: data['currency_code']?.toString(),
       currencySymbol: data['currency_symbol']?.toString(),
@@ -864,6 +919,46 @@ class ApiService {
         .whereType<Map>()
         .map((item) => AdminStore.fromJson(Map<String, dynamic>.from(item)))
         .toList();
+  }
+
+  /// Suscripciones de todas las tiendas con su conteo de registros.
+  Future<List<AdminSuscripcion>> getAdminSubscriptions() async {
+    final data = await _request('GET', '/admin/stores/subscriptions');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de suscripciones es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map(
+          (item) => AdminSuscripcion.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList();
+  }
+
+  /// Activa/renueva días o vuelve vitalicia una suscripción.
+  Future<AdminSuscripcion> activarPlanAdmin(
+    String id, {
+    Object days = 30,
+    String? notes,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/admin/stores/$id/activate-plan',
+      body: {'days': days, 'notes': ?notes},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al activar el plan.');
+    }
+    return AdminSuscripcion.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Marca la suscripción como vencida (pruebas o falta de pago).
+  Future<AdminSuscripcion> expirarPlanAdmin(String id) async {
+    final data = await _request('POST', '/admin/stores/$id/expire-plan');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al vencer el plan.');
+    }
+    return AdminSuscripcion.fromJson(Map<String, dynamic>.from(data));
   }
 
   /// Detalle de una tienda (queda auditado como acceso de soporte).

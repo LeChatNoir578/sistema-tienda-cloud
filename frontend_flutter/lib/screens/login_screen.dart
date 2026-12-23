@@ -129,6 +129,10 @@ class _LoginScreenState extends State<LoginScreen> {
       employeeName: resultado.employeeName,
       businessMode: resultado.businessMode ?? 'retail',
       storeId: resultado.storeId,
+      subscriptionStatus: resultado.subscriptionStatus,
+      freeItemLimit: resultado.freeItemLimit,
+      subscriptionExpiresAt: resultado.subscriptionExpiresAt,
+      subscriptionRecordCount: resultado.subscriptionRecordCount,
     );
     if (!mounted) {
       return;
@@ -193,6 +197,10 @@ class _LoginScreenState extends State<LoginScreen> {
         // El backend es la verdad absoluta: si no manda modo, es retail.
         businessMode: resultado.businessMode ?? 'retail',
         storeId: resultado.storeId,
+        subscriptionStatus: resultado.subscriptionStatus,
+        freeItemLimit: resultado.freeItemLimit,
+        subscriptionExpiresAt: resultado.subscriptionExpiresAt,
+        subscriptionRecordCount: resultado.subscriptionRecordCount,
       );
       if (!mounted) {
         return;

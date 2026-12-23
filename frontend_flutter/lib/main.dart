@@ -6,6 +6,7 @@ import 'config/app_settings.dart';
 import 'screens/wake_up_screen.dart';
 import 'theme/app_theme.dart';
 import 'widgets/assistant_floating_bubble.dart';
+import 'widgets/subscription_gate.dart';
 
 /// Navigator global: la burbuja flotante vive fuera del Navigator y lo usa
 /// para abrir su hoja inferior.
@@ -46,12 +47,15 @@ class TiendaApp extends StatelessWidget {
           navigatorKey: assistantNavigatorKey,
           builder: (context, child) => Directionality(
             textDirection: AppSettings.direccion,
-            child: Stack(
-              children: [
-                child ?? const SizedBox.shrink(),
-                // Burbuja del asistente sobre todas las pantallas.
-                AssistantFloatingBubble(navigatorKey: assistantNavigatorKey),
-              ],
+            child: SubscriptionGate(
+              navigatorKey: assistantNavigatorKey,
+              child: Stack(
+                children: [
+                  child ?? const SizedBox.shrink(),
+                  // Burbuja del asistente sobre todas las pantallas.
+                  AssistantFloatingBubble(navigatorKey: assistantNavigatorKey),
+                ],
+              ),
             ),
           ),
           // La pantalla de arranque despierta el servidor y entra al panel,

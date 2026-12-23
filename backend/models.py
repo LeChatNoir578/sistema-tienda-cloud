@@ -96,6 +96,10 @@ class TokenResponse(BaseModel):
     store_id: Optional[str] = None
     employee_name: Optional[str] = None
     business_mode: Optional[str] = None
+    subscription_status: Optional[str] = None
+    free_item_limit: int = 10
+    subscription_expires_at: Optional[datetime] = None
+    subscription_record_count: int = 0
     language: Optional[str] = None
     currency_code: Optional[str] = None
     currency_symbol: Optional[str] = None
@@ -113,6 +117,10 @@ class UsuarioOut(BaseModel):
     store_id: Optional[str] = None
     employee_name: Optional[str] = None
     business_mode: Optional[str] = None
+    subscription_status: Optional[str] = None
+    free_item_limit: int = 10
+    subscription_expires_at: Optional[datetime] = None
+    subscription_record_count: int = 0
     language: Optional[str] = None
     currency_code: Optional[str] = None
     currency_symbol: Optional[str] = None
@@ -792,6 +800,32 @@ class AdminTiendaOut(BaseModel):
 class AdminDetalleTiendaOut(AdminTiendaOut):
     owner_username: Optional[str] = None
     owner_name: Optional[str] = None
+
+
+class AdminSuscripcionOut(BaseModel):
+    id: str
+    nombre: str
+    business_mode: str = "retail"
+    subscription_status: str = "lifetime"
+    subscription_expires_at: Optional[datetime] = None
+    free_item_limit: int = 10
+    record_count: int = 0
+    last_payment_at: Optional[datetime] = None
+    last_payment_notes: Optional[str] = None
+
+
+class AdminPlanAccion(BaseModel):
+    """Días a sumar o "lifetime" para activar/renovar una suscripción."""
+
+    days: int | Literal["lifetime"] = 30
+    notes: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("days")
+    @classmethod
+    def _dias_validos(cls, value: int | str) -> int | str:
+        if isinstance(value, int) and not (1 <= value <= 3650):
+            raise ValueError("Los días deben estar entre 1 y 3650")
+        return value
 
 
 class AdminEstadoUpdate(BaseModel):

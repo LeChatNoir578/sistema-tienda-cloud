@@ -48,6 +48,8 @@ const Map<String, String> _accionesLegibles = <String, String>{
   'store_read_only': 'Puso en solo lectura',
   'plan_changed': 'Cambió plan',
   'mode_changed': 'Cambió tipo de negocio',
+  'subscription_activated': 'Activó / renovó suscripción',
+  'subscription_expired': 'Venció suscripción',
   'support_access': 'Acceso de soporte',
   'reset_access': 'Restableció acceso',
 };
@@ -60,11 +62,15 @@ class _AdminScreenState extends State<AdminScreen> {
   List<AdminStore> _tiendas = <AdminStore>[];
   List<AuditLog> _actividad = <AuditLog>[];
   List<ApiErrorLog> _errores = <ApiErrorLog>[];
+  List<AdminSuscripcion> _suscripciones = <AdminSuscripcion>[];
 
   bool _cargandoTiendas = true;
   bool _cargandoActividad = false;
   bool _cargandoErrores = false;
+  bool _cargandoSuscripciones = false;
   String? _errorTiendas;
+  String? _errorSuscripciones;
+  final Set<String> _ocupadosSuscripcion = <String>{};
   String? _filtroTienda;
   String? _filtroAccion;
   final Set<String> _ocupados = <String>{};
@@ -166,6 +172,88 @@ class _AdminScreenState extends State<AdminScreen> {
     }
     if (seccion == 2 && _errores.isEmpty && !_cargandoErrores) {
       _cargarErrores();
+    }
+    if (seccion == 3 && _suscripciones.isEmpty && !_cargandoSuscripciones) {
+      _cargarSuscripciones();
+    }
+  }
+
+  Future<void> _cargarSuscripciones() async {
+    setState(() {
+      _cargandoSuscripciones = true;
+      _errorSuscripciones = null;
+    });
+    try {
+      final lista = await _api.getAdminSubscriptions();
+      if (!mounted) return;
+      setState(() {
+        _suscripciones = lista;
+        _cargandoSuscripciones = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorSuscripciones = error.message;
+        _cargandoSuscripciones = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorSuscripciones = 'No se pudieron cargar las suscripciones.';
+        _cargandoSuscripciones = false;
+      });
+    }
+  }
+
+  Future<void> _activarSuscripcion(
+    AdminSuscripcion suscripcion,
+    Object days,
+  ) async {
+    if (_ocupadosSuscripcion.contains(suscripcion.id)) return;
+    setState(() => _ocupadosSuscripcion.add(suscripcion.id));
+    try {
+      final actualizada = await _api.activarPlanAdmin(
+        suscripcion.id,
+        days: days,
+        notes: days == 'lifetime'
+            ? 'Panel Super Admin · Vitalicio'
+            : 'Panel Super Admin · +$days días',
+      );
+      if (!mounted) return;
+      setState(() {
+        final i = _suscripciones.indexWhere((s) => s.id == actualizada.id);
+        if (i >= 0) _suscripciones[i] = actualizada;
+      });
+      _snack(
+        '${suscripcion.nombre}: plan '
+        '${days == 'lifetime' ? 'vitalicio' : '+$days días'} aplicado.',
+      );
+    } on ApiException catch (error) {
+      _snack(error.message);
+    } finally {
+      if (mounted) {
+        setState(() => _ocupadosSuscripcion.remove(suscripcion.id));
+      }
+    }
+  }
+
+  Future<void> _expirarSuscripcion(AdminSuscripcion suscripcion) async {
+    if (_ocupadosSuscripcion.contains(suscripcion.id)) return;
+    setState(() => _ocupadosSuscripcion.add(suscripcion.id));
+    try {
+      final actualizada = await _api.expirarPlanAdmin(suscripcion.id);
+      if (!mounted) return;
+      setState(() {
+        final i = _suscripciones.indexWhere((s) => s.id == actualizada.id);
+        if (i >= 0) _suscripciones[i] = actualizada;
+      });
+      _snack('${suscripcion.nombre}: suscripción marcada como vencida.');
+    } on ApiException catch (error) {
+      _snack(error.message);
+    } finally {
+      if (mounted) {
+        setState(() => _ocupadosSuscripcion.remove(suscripcion.id));
+      }
     }
   }
 
@@ -424,6 +512,7 @@ class _AdminScreenState extends State<AdminScreen> {
                   child: switch (_seccion) {
                     1 => _buildActividad(),
                     2 => _buildErrores(),
+                    3 => _buildSuscripciones(),
                     _ => _buildTiendas(),
                   },
                 ),
@@ -530,8 +619,66 @@ class _AdminScreenState extends State<AdminScreen> {
               onTap: () => _cambiarSeccion(2),
             ),
           ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _AdminTab(
+              label: 'Suscripciones',
+              icon: Icons.workspace_premium_outlined,
+              selected: _seccion == 3,
+              onTap: () => _cambiarSeccion(3),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSuscripciones() {
+    if (_cargandoSuscripciones) {
+      return const GlassLoading(message: 'Cargando suscripciones...');
+    }
+    if (_errorSuscripciones != null && _suscripciones.isEmpty) {
+      return GlassEmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: 'No se pudo conectar',
+        message: _errorSuscripciones!,
+        action: SizedBox(
+          width: 180,
+          child: GlassButton(
+            label: 'Reintentar',
+            icon: Icons.refresh_rounded,
+            onPressed: _cargarSuscripciones,
+          ),
+        ),
+      );
+    }
+    if (_suscripciones.isEmpty) {
+      return const GlassEmptyState(
+        icon: Icons.workspace_premium_outlined,
+        title: 'Sin negocios',
+        message: 'Cuando existan tiendas aparecerán aquí sus planes.',
+      );
+    }
+    return ListView.builder(
+      key: const PageStorageKey<String>('admin_suscripciones'),
+      addAutomaticKeepAlives: false,
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: _suscripciones.length,
+      itemBuilder: (context, index) {
+        final s = _suscripciones[index];
+        final ocupado = _ocupadosSuscripcion.contains(s.id);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _SuscripcionCard(
+            suscripcion: s,
+            ocupado: ocupado,
+            on30: () => _activarSuscripcion(s, 30),
+            on365: () => _activarSuscripcion(s, 365),
+            onLifetime: () => _activarSuscripcion(s, 'lifetime'),
+            onExpire: () => _expirarSuscripcion(s),
+          ),
+        );
+      },
     );
   }
 
@@ -938,6 +1085,135 @@ String _planLabel(String plan) => switch (plan) {
   'annual' => 'Anual',
   _ => 'Piloto',
 };
+
+String _modoLabel(String modo) => switch (modo) {
+  'food' => 'Comida',
+  'livestock' => 'Ganado',
+  'hardware' => 'Ferretería',
+  _ => 'Tienda',
+};
+
+String _suscripcionLabel(String estado) => switch (estado) {
+  'trial' => 'Prueba',
+  'active' => 'Activo',
+  'expired' => 'Vencido',
+  _ => 'Vitalicio',
+};
+
+Color _suscripcionColor(String estado) => switch (estado) {
+  'trial' => AppTheme.amber,
+  'active' => AppTheme.success,
+  'expired' => AppTheme.danger,
+  _ => AppTheme.sand,
+};
+
+/// Plan de una tienda con acciones rápidas de activación.
+class _SuscripcionCard extends StatelessWidget {
+  const _SuscripcionCard({
+    required this.suscripcion,
+    required this.ocupado,
+    required this.on30,
+    required this.on365,
+    required this.onLifetime,
+    required this.onExpire,
+  });
+
+  final AdminSuscripcion suscripcion;
+  final bool ocupado;
+  final VoidCallback on30;
+  final VoidCallback on365;
+  final VoidCallback onLifetime;
+  final VoidCallback onExpire;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = suscripcion;
+    final acento = AppTheme.accentForMode(s.businessMode);
+    final color = _suscripcionColor(s.subscriptionStatus);
+    return GlassContainer(
+      padding: const EdgeInsets.all(12),
+      borderRadius: 14,
+      blur: 0,
+      showShadow: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.nombre,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ivory,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _Badge(label: _modoLabel(s.businessMode), color: acento),
+              const SizedBox(width: 6),
+              _Badge(
+                label: _suscripcionLabel(s.subscriptionStatus),
+                color: color,
+                icon: s.vencida
+                    ? Icons.lock_clock_rounded
+                    : Icons.verified_outlined,
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '${s.recordCount}/${s.freeItemLimit} registros'
+            '${s.subscriptionExpiresAt == null ? '' : ' · vence ${formatDate(s.subscriptionExpiresAt)}'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: AppTheme.mint),
+          ),
+          if (s.lastPaymentAt != null)
+            Text(
+              'Último pago: ${formatDate(s.lastPaymentAt)}'
+              '${(s.lastPaymentNotes ?? '').isEmpty ? '' : ' · ${s.lastPaymentNotes}'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10.5, color: AppTheme.mint),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _MiniAccion(
+                label: '+ 30 días',
+                icon: Icons.add_rounded,
+                onTap: ocupado ? null : on30,
+              ),
+              _MiniAccion(
+                label: '+ 1 año',
+                icon: Icons.event_available_rounded,
+                onTap: ocupado ? null : on365,
+              ),
+              _MiniAccion(
+                label: 'Vitalicio',
+                icon: Icons.all_inclusive_rounded,
+                destacado: true,
+                onTap: ocupado ? null : onLifetime,
+              ),
+              _MiniAccion(
+                label: 'Suspender',
+                icon: Icons.block_rounded,
+                onTap: ocupado ? null : onExpire,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _TiendaCard extends StatelessWidget {
   const _TiendaCard({

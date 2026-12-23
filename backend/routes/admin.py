@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from bson import ObjectId
@@ -19,13 +19,22 @@ from ..models import (
     AdminDetalleTiendaOut,
     AdminErrorOut,
     AdminEstadoUpdate,
+    AdminPlanAccion,
     AdminPlanUpdate,
     AdminResetAccess,
+    AdminSuscripcionOut,
     AdminTiendaOut,
     MensajeOut,
 )
 from ..security import hash_password
 from ..serializers import doc_to_api
+from ..suscripciones import (
+    contar_registros,
+    estado_efectivo,
+    fecha_utc,
+    limite_prueba,
+    modo_tienda,
+)
 
 logger = logging.getLogger("sistema_tienda.admin")
 
@@ -97,6 +106,125 @@ async def listar_tiendas() -> list[AdminTiendaOut]:
         get_db().negocios.find({}).sort("creado_en", -1).to_list(None)
     )
     return [await _tienda_out(doc) for doc in documentos]
+
+
+async def _suscripcion_out(doc: dict[str, Any]) -> AdminSuscripcionOut:
+    tienda_id = str(doc["_id"])
+    modo = modo_tienda(doc)
+    return AdminSuscripcionOut(
+        id=tienda_id,
+        nombre=doc.get("nombre", "Tienda"),
+        business_mode=modo,
+        subscription_status=estado_efectivo(doc),
+        subscription_expires_at=fecha_utc(
+            doc.get("subscription_expires_at")
+        ),
+        free_item_limit=limite_prueba(doc),
+        record_count=await contar_registros(tienda_id, modo),
+        last_payment_at=fecha_utc(doc.get("last_payment_at")),
+        last_payment_notes=doc.get("last_payment_notes"),
+    )
+
+
+# Debe ir antes de /stores/{store_id} para que "subscriptions" no se
+# interprete como un id de tienda.
+@router.get(
+    "/stores/subscriptions", response_model=list[AdminSuscripcionOut]
+)
+async def listar_suscripciones() -> list[AdminSuscripcionOut]:
+    """Estado de suscripción y conteo de registros por tienda."""
+    documentos = await (
+        get_db().negocios.find({}).sort("creado_en", -1).to_list(None)
+    )
+    return [await _suscripcion_out(doc) for doc in documentos]
+
+
+@router.post(
+    "/stores/{store_id}/activate-plan",
+    response_model=AdminSuscripcionOut,
+)
+async def activar_plan(
+    store_id: str,
+    payload: AdminPlanAccion,
+    admin: dict = Depends(require_superadmin),
+) -> AdminSuscripcionOut:
+    """Activa, renueva o vuelve vitalicia una suscripción."""
+    oid: ObjectId = object_id_or_400(store_id)
+    db = get_db()
+    tienda = await db.negocios.find_one({"_id": oid})
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+
+    momento = datetime.now(timezone.utc)
+    cambios: dict[str, Any] = {
+        "last_payment_at": momento,
+        "last_payment_notes": payload.notes,
+    }
+    if payload.days == "lifetime" or tienda.get("subscription_status") == "lifetime":
+        cambios.update(
+            {"subscription_status": "lifetime", "subscription_expires_at": None}
+        )
+        detalle = "lifetime"
+    else:
+        expira = fecha_utc(tienda.get("subscription_expires_at"))
+        base = expira if expira and expira > momento else momento
+        dias = int(payload.days)
+        cambios.update(
+            {
+                "subscription_status": "active",
+                "subscription_expires_at": base + timedelta(days=dias),
+            }
+        )
+        detalle = f"{dias} días"
+
+    actualizada = await db.negocios.find_one_and_update(
+        {"_id": oid}, {"$set": cambios}, return_document=ReturnDocument.AFTER
+    )
+    await registrar_auditoria(
+        "subscription_activated",
+        actor=admin,
+        store_id=store_id,
+        store_name=(actualizada or tienda).get("nombre"),
+        details={"plan": detalle, "notes": payload.notes},
+    )
+    return await _suscripcion_out(actualizada or tienda)
+
+
+@router.post(
+    "/stores/{store_id}/expire-plan",
+    response_model=AdminSuscripcionOut,
+)
+async def expirar_plan(
+    store_id: str,
+    admin: dict = Depends(require_superadmin),
+) -> AdminSuscripcionOut:
+    """Suspende la suscripción manualmente (pruebas o falta de pago)."""
+    oid: ObjectId = object_id_or_400(store_id)
+    db = get_db()
+    actualizada = await db.negocios.find_one_and_update(
+        {"_id": oid},
+        {
+            "$set": {
+                "subscription_status": "expired",
+                "subscription_expires_at": datetime.now(timezone.utc),
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if actualizada is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    await registrar_auditoria(
+        "subscription_expired",
+        actor=admin,
+        store_id=store_id,
+        store_name=actualizada.get("nombre"),
+        details={"manual": True},
+    )
+    return await _suscripcion_out(actualizada)
 
 
 @router.get("/stores/{store_id}", response_model=AdminDetalleTiendaOut)

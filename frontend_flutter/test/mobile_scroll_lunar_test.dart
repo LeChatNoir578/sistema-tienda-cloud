@@ -44,6 +44,8 @@ import 'package:sistema_tienda_cloud/screens/rancho_screen.dart';
 import 'package:sistema_tienda_cloud/utils/voice_order_parser.dart';
 import 'package:sistema_tienda_cloud/widgets/hid_scanner_listener.dart';
 import 'package:sistema_tienda_cloud/widgets/marca_icono.dart';
+import 'package:sistema_tienda_cloud/widgets/subscription_banner.dart';
+import 'package:sistema_tienda_cloud/widgets/subscription_gate.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
@@ -4714,5 +4716,282 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('Suscripción: estado por sesión, vencido y limpieza', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(ApiConfig.clearSession);
+
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'superadmin',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'trial',
+      freeItemLimit: 10,
+      subscriptionRecordCount: 3,
+    );
+    expect(ApiConfig.esTrial, isTrue);
+    expect(ApiConfig.registrosRestantes, 7);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('subscription_status'), 'trial');
+
+    await ApiConfig.actualizarSuscripcion({
+      'subscription_status': 'active',
+      'subscription_expires_at': '2030-01-01T00:00:00Z',
+      'subscription_record_count': 12,
+    });
+    expect(ApiConfig.subscriptionStatus, 'active');
+    expect(ApiConfig.subscriptionExpiresAt, isNotNull);
+    expect(ApiConfig.subscriptionRecordCount, 12);
+
+    ApiConfig.marcarSuscripcionVencida();
+    expect(ApiConfig.esSoloLectura, isTrue);
+
+    await ApiConfig.clearSession();
+    expect(ApiConfig.subscriptionStatus, 'lifetime');
+    expect(ApiConfig.esSoloLectura, isFalse);
+    expect(prefs.getString('subscription_status'), isNull);
+  });
+
+  testWidgets('Suscripción: el 402 de límite abre el modal y el plan', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'superadmin',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'trial',
+      freeItemLimit: 10,
+      subscriptionRecordCount: 10,
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode({'detail': 'trial_limit_reached', 'limit': 10}),
+        402,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiService(client: client);
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        home: SubscriptionGate(
+          navigatorKey: navigatorKey,
+          child: const Scaffold(body: Text('inicio')),
+        ),
+      ),
+    );
+
+    await expectLater(api.getAnimales(), throwsA(isA<ApiException>()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('¡Límite de prueba alcanzado (10/10)!'), findsOneWidget);
+    expect(
+      find.textContaining('Tus 10 registros están seguros'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Activar Plan Mensual'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Plan y Suscripción'), findsOneWidget);
+    expect(find.textContaining('Prueba gratuita: 10/10'), findsOneWidget);
+    expect(find.text('Contactar por WhatsApp para activar'), findsOneWidget);
+  });
+
+  testWidgets('Suscripción: vencido muestra franja y modal de renovación', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'superadmin',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'expired',
+      freeItemLimit: 10,
+      subscriptionRecordCount: 4,
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode({'detail': 'subscription_expired'}),
+        402,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiService(client: client);
+    addTearDown(api.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        home: SubscriptionGate(
+          navigatorKey: navigatorKey,
+          child: Scaffold(body: SubscriptionBanner(api: api)),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.textContaining('Plan vencido · Modo solo lectura'),
+      findsOneWidget,
+    );
+    expect(find.text('Renovar'), findsOneWidget);
+
+    await expectLater(api.getAnimales(), throwsA(isA<ApiException>()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Plan vencido'), findsOneWidget);
+    expect(find.text('Seguir viendo'), findsOneWidget);
+    await tester.tap(find.text('Seguir viendo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Seguir viendo'), findsNothing);
+  });
+
+  testWidgets('Panel admin: pestaña Suscripciones activa planes', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'superadmin',
+      employeeName: 'Soporte',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'lifetime',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final suscripciones = <Map<String, dynamic>>[
+      {
+        'id': 's1',
+        'nombre': 'Rancho A',
+        'business_mode': 'livestock',
+        'subscription_status': 'trial',
+        'free_item_limit': 10,
+        'record_count': 4,
+        'last_payment_notes': null,
+      },
+    ];
+    Map<String, dynamic>? activado;
+    String? accion;
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/admin/stores')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' &&
+          path.endsWith('/admin/stores/subscriptions')) {
+        return http.Response(
+          jsonEncode(suscripciones),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' &&
+          path.endsWith('/admin/stores/s1/activate-plan')) {
+        activado = jsonDecode(request.body) as Map<String, dynamic>;
+        accion = 'activar';
+        suscripciones[0] = {
+          ...suscripciones[0],
+          'subscription_status': activado!['days'] == 'lifetime'
+              ? 'lifetime'
+              : 'active',
+        };
+        return http.Response(
+          jsonEncode(suscripciones[0]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' &&
+          path.endsWith('/admin/stores/s1/expire-plan')) {
+        accion = 'expirar';
+        suscripciones[0] = {
+          ...suscripciones[0],
+          'subscription_status': 'expired',
+        };
+        return http.Response(
+          jsonEncode(suscripciones[0]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: AdminScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.text('Suscripciones'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Rancho A'), findsOneWidget);
+    expect(find.text('Ganado'), findsWidgets);
+    expect(find.text('Prueba'), findsOneWidget);
+    expect(find.text('4/10 registros'), findsOneWidget);
+
+    await tester.tap(find.text('+ 30 días'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(accion, 'activar');
+    expect(activado!['days'], 30);
+    expect(activado!['notes'], contains('+30 días'));
+    expect(find.text('Activo'), findsOneWidget);
+
+    await tester.tap(find.text('Vitalicio'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(activado!['days'], 'lifetime');
+    expect(find.text('Vitalicio'), findsWidgets);
+
+    await tester.tap(find.text('Suspender'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(accion, 'expirar');
+    expect(find.text('Vencido'), findsOneWidget);
   });
 }

@@ -18,6 +18,7 @@ from ..dependencies import (
 from ..models import LoginRequest, RegisterRequest, TokenResponse, UsuarioOut
 from ..security import create_access_token, hash_password, verify_password
 from ..serializers import doc_to_api
+from ..suscripciones import datos_suscripcion
 
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
 
@@ -70,6 +71,11 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         "status": "active",
         "plan": "pilot",
         "payment_status": "pending",
+        "subscription_status": "trial",
+        "free_item_limit": 10,
+        "subscription_expires_at": None,
+        "last_payment_at": None,
+        "last_payment_notes": None,
         "creado_en": ahora,
     }
     usuario_doc = {
@@ -115,6 +121,10 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         store_id=str(tienda_oid),
         employee_name="Dueño",
         business_mode=payload.business_mode,
+        subscription_status="trial",
+        free_item_limit=10,
+        subscription_expires_at=None,
+        subscription_record_count=0,
     )
 
 
@@ -159,7 +169,18 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         if ObjectId.is_valid(tienda_id):
             tienda_doc = await get_db().negocios.find_one(
                 {"_id": ObjectId(tienda_id)},
-                {"status": 1, "business_mode": 1, "language": 1, "currency_code": 1, "currency_symbol": 1, "country_phone_code": 1, "timezone": 1},
+                {
+                    "status": 1,
+                    "business_mode": 1,
+                    "language": 1,
+                    "currency_code": 1,
+                    "currency_symbol": 1,
+                    "country_phone_code": 1,
+                    "timezone": 1,
+                    "subscription_status": 1,
+                    "free_item_limit": 1,
+                    "subscription_expires_at": 1,
+                },
             )
         if (tienda_doc or {}).get("status") == "suspended":
             raise HTTPException(
@@ -170,6 +191,16 @@ async def login(credentials: LoginRequest) -> TokenResponse:
                 ),
             )
     modo_sesion = _modo_sesion(usuario, role, tienda_doc)
+    sub = (
+        await datos_suscripcion(tienda_doc or {}, tienda_id)
+        if role != "superadmin"
+        else {
+            "subscription_status": "lifetime",
+            "free_item_limit": 10,
+            "subscription_expires_at": None,
+            "subscription_record_count": 0,
+        }
+    )
     token = create_access_token(
         user_id=str(usuario["_id"]),
         username=usuario["username"],
@@ -188,6 +219,10 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         store_id=tienda_id,
         employee_name=employee_name,
         business_mode=modo_sesion,
+        subscription_status=sub["subscription_status"],
+        free_item_limit=sub["free_item_limit"],
+        subscription_expires_at=sub["subscription_expires_at"],
+        subscription_record_count=sub["subscription_record_count"],
         language=(tienda_doc or {}).get("language", "es")
         if role != "superadmin"
         else None,
@@ -218,6 +253,12 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
     )
     business_mode = None
     regional = {}
+    sub = {
+        "subscription_status": "lifetime",
+        "free_item_limit": 10,
+        "subscription_expires_at": None,
+        "subscription_record_count": 0,
+    }
     if role != "superadmin":
         tienda = {}
         if ObjectId.is_valid(tienda_id):
@@ -225,10 +266,13 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
                 await get_db().negocios.find_one(
                     {"_id": ObjectId(tienda_id)},
                     {"business_mode": 1, "language": 1, "currency_code": 1,
-                     "currency_symbol": 1, "country_phone_code": 1, "timezone": 1},
+                     "currency_symbol": 1, "country_phone_code": 1,
+                     "timezone": 1, "subscription_status": 1,
+                     "free_item_limit": 1, "subscription_expires_at": 1},
                 )
                 or {}
             )
+        sub = await datos_suscripcion(tienda, tienda_id)
         business_mode = _modo_sesion(usuario, role, tienda)
         regional = {
             "language": tienda.get("language", "es"),
@@ -247,6 +291,10 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
         store_id=tienda_id,
         employee_name=nombre_empleado(usuario),
         business_mode=business_mode,
+        subscription_status=sub["subscription_status"],
+        free_item_limit=sub["free_item_limit"],
+        subscription_expires_at=sub["subscription_expires_at"],
+        subscription_record_count=sub["subscription_record_count"],
         language=regional.get("language"),
         currency_code=regional.get("currency_code"),
         currency_symbol=regional.get("currency_symbol"),

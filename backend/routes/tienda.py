@@ -15,6 +15,7 @@ from ..dependencies import (
     rol_efectivo,
 )
 from ..models import StoreConfigUpdate, StoreSettingsUpdate
+from ..suscripciones import datos_suscripcion
 
 router = APIRouter(prefix="/store", tags=["Mi Tienda"])
 
@@ -36,6 +37,7 @@ async def ver_tienda(usuario: dict = Depends(get_current_user)) -> dict:
         "business_mode": tienda.get("business_mode", "retail"),
         "status": tienda.get("status", "active"),
         **_regionales(tienda),
+        **await datos_suscripcion(tienda, str(tienda["_id"])),
     }
 
 
@@ -191,6 +193,7 @@ async def ver_settings(tienda_id: str = Depends(get_current_tienda)) -> dict:
         "nombre": tienda.get("nombre", "Mi Tienda"),
         "business_mode": tienda.get("business_mode", "retail"),
         **_regionales(tienda),
+        **await datos_suscripcion(tienda, str(tienda["_id"])),
     }
 
 
@@ -248,4 +251,5 @@ async def cambiar_settings(
         "nombre": tienda.get("nombre", "Mi Tienda"),
         "business_mode": tienda.get("business_mode", "retail"),
         **_regionales(tienda),
+        **await datos_suscripcion(tienda, str(tienda["_id"])),
     }

@@ -484,6 +484,16 @@ async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
         {"business_mode": {"$exists": False}},
         {"$set": {"business_mode": "retail"}},
     )
+    # Suscripciones: las tiendas existentes conservan acceso vitalicio;
+    # los registros nuevos se crean explícitamente en "trial".
+    await db.negocios.update_many(
+        {"subscription_status": {"$exists": False}},
+        {"$set": {"subscription_status": "lifetime"}},
+    )
+    await db.negocios.update_many(
+        {"free_item_limit": {"$exists": False}},
+        {"$set": {"free_item_limit": 10}},
+    )
     # Configuración regional (defaults de México; no afecta a tiendas ya creadas).
     await db.negocios.update_many(
         {"language": {"$exists": False}}, {"$set": {"language": "es"}}

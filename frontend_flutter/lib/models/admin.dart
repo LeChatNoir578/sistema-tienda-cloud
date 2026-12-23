@@ -58,6 +58,50 @@ class AdminStore {
   }
 }
 
+/// Suscripción de una tienda vista desde el panel de Super Admin.
+class AdminSuscripcion {
+  const AdminSuscripcion({
+    required this.id,
+    required this.nombre,
+    this.businessMode = 'retail',
+    this.subscriptionStatus = 'lifetime',
+    this.subscriptionExpiresAt,
+    this.freeItemLimit = 10,
+    this.recordCount = 0,
+    this.lastPaymentAt,
+    this.lastPaymentNotes,
+  });
+
+  final String id;
+  final String nombre;
+  final String businessMode;
+  final String subscriptionStatus;
+  final DateTime? subscriptionExpiresAt;
+  final int freeItemLimit;
+  final int recordCount;
+  final DateTime? lastPaymentAt;
+  final String? lastPaymentNotes;
+
+  bool get vencida => subscriptionStatus == 'expired';
+
+  factory AdminSuscripcion.fromJson(Map<String, dynamic> json) {
+    DateTime? fecha(String clave) =>
+        DateTime.tryParse((json[clave] ?? '').toString())?.toLocal();
+    return AdminSuscripcion(
+      id: (json['id'] ?? '').toString(),
+      nombre: (json['nombre'] ?? 'Tienda').toString(),
+      businessMode: (json['business_mode'] ?? 'retail').toString(),
+      subscriptionStatus: (json['subscription_status'] ?? 'lifetime')
+          .toString(),
+      subscriptionExpiresAt: fecha('subscription_expires_at'),
+      freeItemLimit: (json['free_item_limit'] as num?)?.toInt() ?? 10,
+      recordCount: (json['record_count'] as num?)?.toInt() ?? 0,
+      lastPaymentAt: fecha('last_payment_at'),
+      lastPaymentNotes: json['last_payment_notes']?.toString(),
+    );
+  }
+}
+
 /// Registro de actividad del panel.
 class AuditLog {
   const AuditLog({
