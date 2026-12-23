@@ -44,6 +44,7 @@ import 'hardware_screen.dart';
 import 'rancho_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
+import 'proveedores_screen.dart';
 import 'reportes_dashboard_screen.dart';
 
 /// Pantalla 2: dashboard de una sola vista con búsqueda, acciones y grid.
@@ -919,6 +920,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             await PlanSuscripcionDialog.show(context, api: _api);
           case 'respaldo':
             await _abrirRespaldo();
+          case 'proveedores':
+            await Navigator.of(context).push(ProveedoresScreen.route());
           case 'modo':
             final modo = await cambiarModoNegocio(context, _api);
             if (!mounted) {
@@ -1011,7 +1014,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Icons.bar_chart_rounded,
             AppSettings.t('ganancias_cortes'),
           ),
-          item('empleados', Icons.badge_outlined, AppSettings.t('empleados')),
+          if (ApiConfig.empleadosDisponibles)
+            item('empleados', Icons.badge_outlined, AppSettings.t('empleados')),
           item('plan', Icons.workspace_premium_outlined, 'Plan y Suscripción'),
           item(
             'respaldo',
@@ -1019,6 +1023,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             AppSettings.t('respaldo_datos'),
           ),
         ],
+        item('proveedores', Icons.local_shipping_outlined, 'Proveedores'),
         item('idioma', Icons.language_rounded, AppSettings.t('idioma_region')),
         item('guia', Icons.help_outline_rounded, AppSettings.t('ver_guia')),
         item('salir', Icons.logout_rounded, AppSettings.t('cerrar_sesion')),

@@ -233,6 +233,20 @@ async def get_current_tienda(
     return tienda_id or DEFAULT_TENANT_ID
 
 
+async def get_current_modo(
+    tienda_id: str = Depends(get_current_tienda),
+) -> str:
+    """Giro vigente de la tienda autenticada (nunca viene del cliente)."""
+    if ObjectId.is_valid(tienda_id):
+        tienda = await get_db().negocios.find_one(
+            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+        )
+        modo = str((tienda or {}).get("business_mode") or "retail").strip()
+        if modo in {"retail", "food", "livestock", "hardware"}:
+            return modo
+    return "retail"
+
+
 def filtro_modo(tienda_id: str, modo: str) -> dict[str, Any]:
     """Filtro de MongoDB por tienda y modo.
 

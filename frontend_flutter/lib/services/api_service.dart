@@ -17,6 +17,7 @@ import '../models/ganado.dart';
 import '../models/empleado.dart';
 import '../models/extra.dart';
 import '../models/producto.dart';
+import '../models/proveedor.dart';
 import '../models/turno.dart';
 import '../utils/barcode.dart';
 import '../models/reporte.dart';
@@ -1273,6 +1274,74 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida del asistente.');
     }
     return Map<String, dynamic>.from(data);
+  }
+
+  // ---------------------------------------------------------------------
+  // Proveedores y agenda de llegadas
+  // ---------------------------------------------------------------------
+  Future<List<Proveedor>> getProveedores() async {
+    final data = await _request('GET', '/suppliers');
+    if (data is! List) {
+      throw ApiException(500, 'La lista de proveedores es inválida.');
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => Proveedor.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  Future<Proveedor> crearProveedor({
+    required String nombre,
+    required DateTime proximaVisita,
+    String recurrencia = 'once',
+    String? telefono,
+    String? notaProductos,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/suppliers',
+      body: {
+        'name': nombre.trim(),
+        'phone': ?telefono?.trim(),
+        'products_note': ?notaProductos?.trim(),
+        'next_visit_date': proximaVisita.toUtc().toIso8601String(),
+        'recurrence': recurrencia,
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al crear el proveedor.');
+    }
+    return Proveedor.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<Proveedor> cambiarEstadoProveedor(
+    String id, {
+    required String estado,
+    DateTime? proximaVisita,
+    String? nota,
+  }) async {
+    final data = await _request(
+      'PATCH',
+      '/suppliers/$id/status',
+      body: {
+        'status': estado,
+        if (proximaVisita != null)
+          'next_visit_date': proximaVisita.toUtc().toIso8601String(),
+        'note': ?nota?.trim(),
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al actualizar el proveedor.');
+    }
+    return Proveedor.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<String> eliminarProveedor(String id) async {
+    final data = await _request('DELETE', '/suppliers/$id');
+    if (data is Map && data['mensaje'] != null) {
+      return data['mensaje'].toString();
+    }
+    return 'Proveedor eliminado.';
   }
 
   // ---------------------------------------------------------------------

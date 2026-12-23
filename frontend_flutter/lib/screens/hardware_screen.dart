@@ -27,6 +27,7 @@ import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
 import 'food_screen.dart';
 import 'rancho_screen.dart';
+import 'proveedores_screen.dart';
 import 'login_screen.dart';
 
 /// Modo Ferretería: cotizaciones, inventario técnico y asistente de IA.
@@ -637,6 +638,8 @@ class _HardwareScreenState extends State<HardwareScreen> {
                   await PlanSuscripcionDialog.show(context, api: _api);
                 case 'respaldo':
                   await BackupDialog.show(context, api: _api, theme: _theme);
+                case 'proveedores':
+                  await Navigator.of(context).push(ProveedoresScreen.route());
                 case 'guia':
                   await OnboardingDialog.show(context);
                 case 'salir':
@@ -706,7 +709,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
                     ],
                   ),
                 ),
-              if (ApiConfig.isOwner)
+              if (ApiConfig.isOwner && ApiConfig.empleadosDisponibles)
                 _ajuste('empleados', Icons.badge_outlined, 'Empleados'),
               if (ApiConfig.isOwner)
                 _ajuste(
@@ -716,6 +719,11 @@ class _HardwareScreenState extends State<HardwareScreen> {
                 ),
               if (ApiConfig.isOwner)
                 _ajuste('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
+              _ajuste(
+                'proveedores',
+                Icons.local_shipping_outlined,
+                'Proveedores',
+              ),
               _ajuste('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
               _ajuste('salir', Icons.logout_rounded, 'Cerrar sesión'),
             ],

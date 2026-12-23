@@ -17,6 +17,7 @@ import 'package:sistema_tienda_cloud/screens/food_screen.dart';
 import 'package:sistema_tienda_cloud/screens/hardware_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/register_business_dialog.dart';
 import 'package:sistema_tienda_cloud/screens/login_screen.dart';
+import 'package:sistema_tienda_cloud/screens/proveedores_screen.dart';
 import 'package:sistema_tienda_cloud/dialogs/add_product_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/backup_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/cantidad_dialog.dart';
@@ -4993,5 +4994,308 @@ void main() {
     }
     expect(accion, 'expirar');
     expect(find.text('Vencido'), findsOneWidget);
+  });
+
+  testWidgets('Proveedores: agenda, llegada, falta y alta', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Ferretería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'hardware',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final hoy = DateTime.now();
+    DateTime enDias(int dias, {int hora = 10}) {
+      final d = DateTime.now().add(Duration(days: dias));
+      return DateTime(d.year, d.month, d.day, hora);
+    }
+
+    String iso(DateTime d) => d.toUtc().toIso8601String();
+    String corta(DateTime d) {
+      final local = d.toLocal();
+      String dos(int v) => v.toString().padLeft(2, '0');
+      return '${dos(local.day)}/${dos(local.month)}/${local.year}';
+    }
+
+    final lista = <Map<String, dynamic>>[
+      {
+        'id': 's1',
+        'name': 'Coca-Cola',
+        'phone': '555-1234',
+        'products_note': 'Refrescos',
+        'next_visit_date': iso(DateTime(hoy.year, hoy.month, hoy.day, 10)),
+        'recurrence': 'weekly',
+        'last_status': 'pending',
+        'missed_count': 0,
+      },
+      {
+        'id': 's3',
+        'name': 'Panadería',
+        'next_visit_date': iso(enDias(5)),
+        'recurrence': 'monthly',
+        'last_status': 'pending',
+        'missed_count': 0,
+      },
+      {
+        'id': 's2',
+        'name': 'Distribuidora',
+        'next_visit_date': iso(enDias(-1)),
+        'recurrence': 'once',
+        'last_status': 'missed',
+        'missed_count': 2,
+      },
+    ];
+    Map<String, dynamic>? estadoBody;
+    Map<String, dynamic>? creadoBody;
+    String? estadoPath;
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/suppliers')) {
+        return http.Response(
+          jsonEncode(lista),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/suppliers')) {
+        creadoBody = jsonDecode(request.body) as Map<String, dynamic>;
+        final nuevo = {
+          'id': 's4',
+          'name': creadoBody!['name'],
+          'phone': creadoBody!['phone'],
+          'products_note': creadoBody!['products_note'],
+          'next_visit_date': creadoBody!['next_visit_date'],
+          'recurrence': creadoBody!['recurrence'],
+          'last_status': 'pending',
+          'missed_count': 0,
+        };
+        lista.add(nuevo);
+        return http.Response(
+          jsonEncode(nuevo),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      final match = RegExp(r'/suppliers/([^/]+)/status').firstMatch(path);
+      if (request.method == 'PATCH' && match != null) {
+        estadoPath = match.group(1);
+        estadoBody = jsonDecode(request.body) as Map<String, dynamic>;
+        final i = lista.indexWhere((p) => p['id'] == estadoPath);
+        lista[i] = {
+          ...lista[i],
+          'last_status': estadoBody!['status'],
+          'missed_count':
+              (lista[i]['missed_count'] as int? ?? 0) +
+              (estadoBody!['status'] == 'missed' ? 1 : 0),
+          if (estadoBody!['next_visit_date'] != null)
+            'next_visit_date': estadoBody!['next_visit_date'],
+        };
+        return http.Response(
+          jsonEncode(lista[i]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: ProveedoresScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // Ordenados por próxima visita: atrasado, hoy, futuro.
+    expect(find.text('Distribuidora'), findsOneWidget);
+    expect(find.text('Atrasado / No llegó'), findsOneWidget);
+    expect(find.text('2 faltas'), findsOneWidget);
+    expect(find.text('Llega hoy'), findsOneWidget);
+    expect(find.text('Próximo: ${corta(enDias(5))}'), findsOneWidget);
+    expect(find.text('Coca-Cola'), findsOneWidget);
+
+    // Llegó en el primero (atrasado).
+    await tester.tap(find.text('Llegó').first);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(estadoPath, 's2');
+    expect(estadoBody!['status'], 'arrived');
+
+    // No llegó en el siguiente.
+    await tester.tap(find.text('No llegó').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('No llegó ·'), findsOneWidget);
+    await tester.tap(find.text('Registrar y reprogramar'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(estadoBody!['status'], 'missed');
+    expect(estadoBody!['next_visit_date'], isNotNull);
+
+    // Alta corta con recurrencia.
+    await tester.tap(find.text('+ Nuevo proveedor'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final campos = find.byType(TextFormField);
+    await tester.enterText(campos.at(0), 'Nuevo Prov');
+    await tester.enterText(campos.at(1), '777-0000');
+    await tester.enterText(campos.at(2), 'Agua');
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Semanal'),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Guardar'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(creadoBody, isNotNull);
+    expect(creadoBody!['name'], 'Nuevo Prov');
+    expect(creadoBody!['phone'], '777-0000');
+    expect(creadoBody!['products_note'], 'Agua');
+    expect(creadoBody!['recurrence'], 'weekly');
+    expect(find.text('Nuevo Prov'), findsOneWidget);
+  });
+
+  test(
+    'Empleados visible en retail/food/hardware y oculto en livestock',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(ApiConfig.clearSession);
+      await ApiConfig.saveSession(
+        token: 't',
+        tienda: 'X',
+        role: 'owner',
+        businessMode: 'retail',
+        storeId: 's1',
+      );
+      expect(ApiConfig.empleadosDisponibles, isTrue);
+      await ApiConfig.setBusinessMode('food');
+      expect(ApiConfig.empleadosDisponibles, isTrue);
+      await ApiConfig.setBusinessMode('hardware');
+      expect(ApiConfig.empleadosDisponibles, isTrue);
+      await ApiConfig.setBusinessMode('livestock');
+      expect(ApiConfig.empleadosDisponibles, isFalse);
+
+      // La vista previa manda sobre el modo real.
+      await ApiConfig.saveSession(
+        token: 't',
+        tienda: 'X',
+        role: 'superadmin',
+        businessMode: 'retail',
+        storeId: 's1',
+      );
+      ApiConfig.setPreviewBusinessMode('livestock');
+      expect(ApiConfig.empleadosDisponibles, isFalse);
+      ApiConfig.setPreviewBusinessMode(null);
+      expect(ApiConfig.empleadosDisponibles, isTrue);
+    },
+  );
+
+  testWidgets('Ferretería muestra Empleados y Ganado lo oculta', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Ferretería Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'hardware',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' &&
+          (path.endsWith('/productos') ||
+              path.endsWith('/hardware-quotes') ||
+              path.endsWith('/hardware-shelves'))) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: HardwareScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Empleados'), findsOneWidget);
+    expect(find.text('Proveedores'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // En Ganado la entrada desaparece por completo.
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Rancho Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'livestock',
+      storeId: 'store1',
+    );
+    final ranchoClient = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' &&
+          (path.endsWith('/livestock') || path.endsWith('/ranch-supplies'))) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: RanchoScreen(api: ApiService(client: ranchoClient)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Empleados'), findsNothing);
+    expect(find.text('Proveedores'), findsOneWidget);
   });
 }

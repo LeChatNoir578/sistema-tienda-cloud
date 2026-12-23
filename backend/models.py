@@ -1345,6 +1345,70 @@ class LivestockAssistantOut(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Proveedores y agenda de llegadas
+# ---------------------------------------------------------------------------
+class SupplierCreate(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(
+        min_length=1,
+        max_length=120,
+        validation_alias=AliasChoices("name", "nombre"),
+    )
+    phone: Optional[str] = Field(
+        default=None,
+        max_length=40,
+        validation_alias=AliasChoices("phone", "telefono"),
+    )
+    products_note: Optional[str] = Field(
+        default=None,
+        max_length=240,
+        validation_alias=AliasChoices("products_note", "nota_productos"),
+    )
+    next_visit_date: datetime = Field(
+        validation_alias=AliasChoices("next_visit_date", "proxima_visita")
+    )
+    recurrence: Literal["once", "weekly", "biweekly", "monthly"] = "once"
+    last_visit_note: Optional[str] = Field(default=None, max_length=240)
+
+    @field_validator("name")
+    @classmethod
+    def _nombre_limpio(cls, value: str) -> str:
+        limpio = " ".join(str(value).split())
+        if not limpio:
+            raise ValueError("El nombre del proveedor no puede estar vacío")
+        return limpio
+
+    @field_validator("phone", "products_note", "last_visit_note")
+    @classmethod
+    def _texto_limpio(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return " ".join(str(value).split()) or None
+
+
+class SupplierStatusUpdate(BaseModel):
+    status: Literal["arrived", "missed"]
+    next_visit_date: Optional[datetime] = None
+    note: Optional[str] = Field(default=None, max_length=240)
+
+
+class SupplierOut(BaseModel):
+    id: str
+    name: str
+    phone: Optional[str] = None
+    products_note: Optional[str] = None
+    next_visit_date: datetime
+    recurrence: str = "once"
+    last_status: str = "pending"
+    missed_count: int = 0
+    last_visit_note: Optional[str] = None
+    last_visit_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+# ---------------------------------------------------------------------------
 # Modo Ferretería: cotizaciones y asistente
 # ---------------------------------------------------------------------------
 class ShelfCreate(BaseModel):

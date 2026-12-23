@@ -31,6 +31,7 @@ import '../widgets/mode_banners.dart';
 import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
+import 'proveedores_screen.dart';
 import 'hardware_screen.dart';
 import 'rancho_screen.dart';
 import 'corte_meseros_screen.dart';
@@ -740,6 +741,8 @@ class _FoodScreenState extends State<FoodScreen> {
                   await PlanSuscripcionDialog.show(context, api: _api);
                 case 'respaldo':
                   await _abrirRespaldo();
+                case 'proveedores':
+                  await Navigator.of(context).push(ProveedoresScreen.route());
                 case 'modo':
                   final modo = await cambiarModoNegocio(context, _api);
                   if (!mounted) {
@@ -836,7 +839,8 @@ class _FoodScreenState extends State<FoodScreen> {
                   Icons.bar_chart_rounded,
                   'Ganancias / Cortes',
                 ),
-                _ajusteItem('empleados', Icons.badge_outlined, 'Empleados'),
+                if (ApiConfig.empleadosDisponibles)
+                  _ajusteItem('empleados', Icons.badge_outlined, 'Empleados'),
                 _ajusteItem(
                   'plan',
                   Icons.workspace_premium_outlined,
@@ -848,6 +852,11 @@ class _FoodScreenState extends State<FoodScreen> {
                   'Respaldo de datos',
                 ),
               ],
+              _ajusteItem(
+                'proveedores',
+                Icons.local_shipping_outlined,
+                'Proveedores',
+              ),
               _ajusteItem('idioma', Icons.language_rounded, 'Idioma y Región'),
               _ajusteItem(
                 'guia',

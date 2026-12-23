@@ -29,6 +29,7 @@ from .routes import (
     ganado,
     facturas,
     productos,
+    proveedores,
     reportes,
     sync,
     tienda,
@@ -72,7 +73,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.36.0",
+    version="2.37.0",
     lifespan=lifespan,
 )
 
@@ -202,6 +203,7 @@ app.include_router(tienda.router, prefix="/api/v1")
 app.include_router(tienda.router_stores, prefix="/api/v1")
 app.include_router(turnos.router, prefix="/api/v1")
 app.include_router(voz.router, prefix="/api/v1")
+app.include_router(proveedores.router, prefix="/api/v1")
 app.include_router(productos.router, prefix="/api/v1/productos")
 app.include_router(
     productos.router,

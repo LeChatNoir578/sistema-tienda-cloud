@@ -203,6 +203,14 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         [("tienda_id", ASCENDING), ("name", ASCENDING)],
         name="ix_ranch_supplies_tienda_nombre",
     )
+    await db.suppliers.create_index(
+        [
+            ("store_id", ASCENDING),
+            ("business_mode", ASCENDING),
+            ("next_visit_date", ASCENDING),
+        ],
+        name="ix_suppliers_store_modo_fecha",
+    )
 
     # Ferretería: cotizaciones por tienda.
     await db.hardware_quotes.create_index(
