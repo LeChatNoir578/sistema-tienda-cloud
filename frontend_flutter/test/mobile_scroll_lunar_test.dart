@@ -4995,15 +4995,31 @@ void main() {
     final suscripciones = <Map<String, dynamic>>[
       {
         'id': 's1',
-        'nombre': 'Rancho A',
+        'store_id': 's1',
+        'name': 'Rancho A',
         'business_mode': 'livestock',
         'subscription_status': 'preview',
+        'subscription_expires_at': null,
         'free_item_limit': 10,
         'record_count': 4,
+        'last_payment_at': null,
         'last_payment_notes': null,
+      },
+      {
+        'id': '6b2c28bbb94167db29b258f8',
+        'store_id': '6b2c28bbb94167db29b258f8',
+        'name': 'Ferretería B',
+        'business_mode': 'hardware',
+        'subscription_status': 'expired',
+        'subscription_expires_at': null,
+        'free_item_limit': 10,
+        'record_count': 7,
+        'last_payment_at': '2026-11-01T10:00:00Z',
+        'last_payment_notes': 'Transferencia',
       },
     ];
     Map<String, dynamic>? activado;
+    final diasEnviados = <Object>[];
     String? accion;
 
     final client = MockClient((request) async {
@@ -5026,12 +5042,18 @@ void main() {
       if (request.method == 'POST' &&
           path.endsWith('/admin/stores/s1/activate-plan')) {
         activado = jsonDecode(request.body) as Map<String, dynamic>;
+        diasEnviados.add(activado!['days']!);
         accion = 'activar';
         suscripciones[0] = {
           ...suscripciones[0],
           'subscription_status': activado!['days'] == 'lifetime'
               ? 'lifetime'
               : 'active',
+          'subscription_expires_at': activado!['days'] == 'lifetime'
+              ? null
+              : '2030-01-01T00:00:00Z',
+          'last_payment_at': '2026-12-23T12:00:00Z',
+          'last_payment_notes': activado!['notes'],
         };
         return http.Response(
           jsonEncode(suscripciones[0]),
@@ -5071,32 +5093,102 @@ void main() {
     }
 
     expect(find.text('Rancho A'), findsOneWidget);
+    expect(find.text('Ferretería B'), findsOneWidget);
     expect(find.text('Ganado'), findsWidgets);
-    expect(find.text('Vista previa'), findsOneWidget);
+    expect(find.text('Exploración'), findsOneWidget);
+    expect(find.text('Vencido'), findsOneWidget);
     expect(find.text('4/10 registros'), findsOneWidget);
+    expect(find.byTooltip('Copiar ID'), findsNWidgets(2));
+    expect(find.textContaining('6b2c28bb'), findsOneWidget);
+    expect(find.textContaining('Último pago:'), findsOneWidget);
+    expect(find.textContaining('Transferencia'), findsOneWidget);
+
+    // Buscador por nombre y por store_id.
+    final buscador = find.byType(TextFormField).first;
+    await tester.enterText(buscador, '6b2c28bb');
+    await tester.pump();
+    expect(find.text('Ferretería B'), findsOneWidget);
+    expect(find.text('Rancho A'), findsNothing);
+    await tester.enterText(buscador, 'Rancho A');
+    await tester.pump();
+    // Texto del buscador + tarjeta del negocio.
+    expect(find.text('Rancho A'), findsNWidgets(2));
+    expect(find.text('Ferretería B'), findsNothing);
 
     await tester.tap(find.text('+ 30 días'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(accion, 'activar');
-    expect(activado!['days'], 30);
-    expect(activado!['notes'], contains('+30 días'));
-    expect(find.text('Activo'), findsOneWidget);
+    expect(find.textContaining('Activo hasta'), findsOneWidget);
+
+    await tester.tap(find.text('+ 90 días'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('+ 1 año'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(diasEnviados, [30, 90, 365]);
 
     await tester.tap(find.text('Vitalicio'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(activado!['days'], 'lifetime');
+    expect(diasEnviados.last, 'lifetime');
     expect(find.text('Vitalicio'), findsWidgets);
 
     await tester.tap(find.text('Suspender'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('¿Suspender suscripción?'), findsOneWidget);
+    await tester.tap(find.text('Sí, suspender'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(accion, 'expirar');
     expect(find.text('Vencido'), findsOneWidget);
+  });
+
+  testWidgets('Panel admin: Suscripciones sólo para super_admin', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Tienda normal',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = MockClient((request) async {
+      return http.Response(
+        '[]',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: AdminScreen(api: ApiService(client: client)),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Tiendas'), findsWidgets);
+    expect(find.text('Suscripciones'), findsNothing);
   });
 
   testWidgets('Proveedores: agenda, llegada, falta y alta', (tester) async {

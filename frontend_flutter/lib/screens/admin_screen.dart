@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
@@ -71,6 +72,7 @@ class _AdminScreenState extends State<AdminScreen> {
   String? _errorTiendas;
   String? _errorSuscripciones;
   final Set<String> _ocupadosSuscripcion = <String>{};
+  final TextEditingController _busquedaSuscripciones = TextEditingController();
   String? _filtroTienda;
   String? _filtroAccion;
   final Set<String> _ocupados = <String>{};
@@ -84,8 +86,21 @@ class _AdminScreenState extends State<AdminScreen> {
 
   @override
   void dispose() {
+    _busquedaSuscripciones.dispose();
     _api.dispose();
     super.dispose();
+  }
+
+  List<AdminSuscripcion> get _suscripcionesFiltradas {
+    final q = _busquedaSuscripciones.text.trim().toLowerCase();
+    if (q.isEmpty) return _suscripciones;
+    return _suscripciones
+        .where(
+          (s) =>
+              s.nombre.toLowerCase().contains(q) ||
+              s.id.toLowerCase().contains(q),
+        )
+        .toList();
   }
 
   Future<void> _cargarTiendas() async {
@@ -166,6 +181,7 @@ class _AdminScreenState extends State<AdminScreen> {
 
   void _cambiarSeccion(int seccion) {
     if (_seccion == seccion) return;
+    if (seccion == 3 && !ApiConfig.isSuperAdmin) return;
     setState(() => _seccion = seccion);
     if (seccion == 1 && _actividad.isEmpty && !_cargandoActividad) {
       _cargarActividad();
@@ -178,17 +194,20 @@ class _AdminScreenState extends State<AdminScreen> {
     }
   }
 
-  Future<void> _cargarSuscripciones() async {
-    setState(() {
-      _cargandoSuscripciones = true;
-      _errorSuscripciones = null;
-    });
+  Future<void> _cargarSuscripciones({bool silencioso = false}) async {
+    if (!silencioso) {
+      setState(() {
+        _cargandoSuscripciones = true;
+        _errorSuscripciones = null;
+      });
+    }
     try {
       final lista = await _api.getAdminSubscriptions();
       if (!mounted) return;
       setState(() {
         _suscripciones = lista;
         _cargandoSuscripciones = false;
+        _errorSuscripciones = null;
       });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -212,7 +231,7 @@ class _AdminScreenState extends State<AdminScreen> {
     if (_ocupadosSuscripcion.contains(suscripcion.id)) return;
     setState(() => _ocupadosSuscripcion.add(suscripcion.id));
     try {
-      final actualizada = await _api.activarPlanAdmin(
+      await _api.activarPlanAdmin(
         suscripcion.id,
         days: days,
         notes: days == 'lifetime'
@@ -220,13 +239,11 @@ class _AdminScreenState extends State<AdminScreen> {
             : 'Panel Super Admin · +$days días',
       );
       if (!mounted) return;
-      setState(() {
-        final i = _suscripciones.indexWhere((s) => s.id == actualizada.id);
-        if (i >= 0) _suscripciones[i] = actualizada;
-      });
+      await _cargarSuscripciones(silencioso: true);
       _snack(
-        '${suscripcion.nombre}: plan '
-        '${days == 'lifetime' ? 'vitalicio' : '+$days días'} aplicado.',
+        days == 'lifetime'
+            ? 'Plan vitalicio activado.'
+            : 'Plan activado por $days días.',
       );
     } on ApiException catch (error) {
       _snack(error.message);
@@ -239,15 +256,38 @@ class _AdminScreenState extends State<AdminScreen> {
 
   Future<void> _expirarSuscripcion(AdminSuscripcion suscripcion) async {
     if (_ocupadosSuscripcion.contains(suscripcion.id)) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.glassSurface,
+        title: const Text('¿Suspender suscripción?'),
+        content: Text(
+          '${suscripcion.nombre} pasará a modo solo lectura. '
+          'No se borrará ningún dato.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(
+              'Sí, suspender',
+              style: TextStyle(color: AppTheme.terracottaLight),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
     setState(() => _ocupadosSuscripcion.add(suscripcion.id));
     try {
-      final actualizada = await _api.expirarPlanAdmin(suscripcion.id);
+      await _api.expirarPlanAdmin(suscripcion.id);
       if (!mounted) return;
-      setState(() {
-        final i = _suscripciones.indexWhere((s) => s.id == actualizada.id);
-        if (i >= 0) _suscripciones[i] = actualizada;
-      });
-      _snack('${suscripcion.nombre}: suscripción marcada como vencida.');
+      await _cargarSuscripciones(silencioso: true);
+      _snack('Suscripción suspendida.');
     } on ApiException catch (error) {
       _snack(error.message);
     } finally {
@@ -619,22 +659,31 @@ class _AdminScreenState extends State<AdminScreen> {
               onTap: () => _cambiarSeccion(2),
             ),
           ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: _AdminTab(
-              label: 'Suscripciones',
-              icon: Icons.workspace_premium_outlined,
-              selected: _seccion == 3,
-              onTap: () => _cambiarSeccion(3),
+          if (ApiConfig.isSuperAdmin) ...[
+            const SizedBox(width: 4),
+            Expanded(
+              child: _AdminTab(
+                label: 'Suscripciones',
+                icon: Icons.workspace_premium_outlined,
+                selected: _seccion == 3,
+                onTap: () => _cambiarSeccion(3),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildSuscripciones() {
-    if (_cargandoSuscripciones) {
+    if (!ApiConfig.isSuperAdmin) {
+      return const GlassEmptyState(
+        icon: Icons.lock_outline_rounded,
+        title: 'Solo Super Admin',
+        message: 'Esta sección administra los planes de las tiendas.',
+      );
+    }
+    if (_cargandoSuscripciones && _suscripciones.isEmpty) {
       return const GlassLoading(message: 'Cargando suscripciones...');
     }
     if (_errorSuscripciones != null && _suscripciones.isEmpty) {
@@ -652,33 +701,71 @@ class _AdminScreenState extends State<AdminScreen> {
         ),
       );
     }
-    if (_suscripciones.isEmpty) {
-      return const GlassEmptyState(
-        icon: Icons.workspace_premium_outlined,
-        title: 'Sin negocios',
-        message: 'Cuando existan tiendas aparecerán aquí sus planes.',
-      );
-    }
-    return ListView.builder(
-      key: const PageStorageKey<String>('admin_suscripciones'),
-      addAutomaticKeepAlives: false,
-      padding: const EdgeInsets.only(bottom: 24),
-      itemCount: _suscripciones.length,
-      itemBuilder: (context, index) {
-        final s = _suscripciones[index];
-        final ocupado = _ocupadosSuscripcion.contains(s.id);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: _SuscripcionCard(
-            suscripcion: s,
-            ocupado: ocupado,
-            on30: () => _activarSuscripcion(s, 30),
-            on365: () => _activarSuscripcion(s, 365),
-            onLifetime: () => _activarSuscripcion(s, 'lifetime'),
-            onExpire: () => _expirarSuscripcion(s),
-          ),
-        );
-      },
+
+    final filtradas = _suscripcionesFiltradas;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassTextField(
+          controller: _busquedaSuscripciones,
+          hint: 'Buscar por negocio o store_id',
+          icon: Icons.search_rounded,
+          onChanged: (_) => setState(() {}),
+          suffix: _busquedaSuscripciones.text.isEmpty
+              ? null
+              : GlassIconButton(
+                  icon: Icons.close_rounded,
+                  size: 32,
+                  iconSize: 16,
+                  tooltip: 'Limpiar búsqueda',
+                  onPressed: () {
+                    _busquedaSuscripciones.clear();
+                    setState(() {});
+                  },
+                ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: filtradas.isEmpty
+              ? GlassEmptyState(
+                  icon: _suscripciones.isEmpty
+                      ? Icons.workspace_premium_outlined
+                      : Icons.search_off_rounded,
+                  title: _suscripciones.isEmpty
+                      ? 'Sin negocios'
+                      : 'Sin resultados',
+                  message: _suscripciones.isEmpty
+                      ? 'Cuando existan tiendas aparecerán aquí sus planes.'
+                      : 'Prueba con otro nombre o store_id.',
+                )
+              : ListView.builder(
+                  key: const PageStorageKey<String>('admin_suscripciones'),
+                  addAutomaticKeepAlives: false,
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: filtradas.length,
+                  itemBuilder: (context, index) {
+                    final s = filtradas[index];
+                    final ocupado = _ocupadosSuscripcion.contains(s.id);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _SuscripcionCard(
+                        suscripcion: s,
+                        ocupado: ocupado,
+                        on30: () => _activarSuscripcion(s, 30),
+                        on90: () => _activarSuscripcion(s, 90),
+                        on365: () => _activarSuscripcion(s, 365),
+                        onLifetime: () => _activarSuscripcion(s, 'lifetime'),
+                        onExpire: () => _expirarSuscripcion(s),
+                        onCopiar: () async {
+                          await Clipboard.setData(ClipboardData(text: s.id));
+                          _snack('ID copiado: ${s.id}');
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -1093,10 +1180,25 @@ String _modoLabel(String modo) => switch (modo) {
   _ => 'Tienda',
 };
 
-String _suscripcionLabel(String estado) => switch (estado) {
-  'preview' => 'Vista previa',
-  'trial' => 'Vista previa',
-  'active' => 'Activo',
+String _idCorto(String id) {
+  if (id.length <= 14) return id;
+  return '${id.substring(0, 8)}…${id.substring(id.length - 4)}';
+}
+
+String _fechaCorta(DateTime? fecha) {
+  if (fecha == null) return '';
+  final local = fecha.toLocal();
+  String dos(int v) => v.toString().padLeft(2, '0');
+  return '${dos(local.day)}/${dos(local.month)}/${local.year}';
+}
+
+String _suscripcionLabel(AdminSuscripcion s) => switch (s.subscriptionStatus) {
+  'preview' => 'Exploración',
+  'trial' => 'Exploración',
+  'active' =>
+    s.subscriptionExpiresAt == null
+        ? 'Activo'
+        : 'Activo hasta ${_fechaCorta(s.subscriptionExpiresAt)}',
   'expired' => 'Vencido',
   _ => 'Vitalicio',
 };
@@ -1115,17 +1217,21 @@ class _SuscripcionCard extends StatelessWidget {
     required this.suscripcion,
     required this.ocupado,
     required this.on30,
+    required this.on90,
     required this.on365,
     required this.onLifetime,
     required this.onExpire,
+    required this.onCopiar,
   });
 
   final AdminSuscripcion suscripcion;
   final bool ocupado;
   final VoidCallback on30;
+  final VoidCallback on90;
   final VoidCallback on365;
   final VoidCallback onLifetime;
   final VoidCallback onExpire;
+  final VoidCallback onCopiar;
 
   @override
   Widget build(BuildContext context) {
@@ -1141,25 +1247,24 @@ class _SuscripcionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
+          Text(
+            s.nombre,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.ivory,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
             children: [
-              Expanded(
-                child: Text(
-                  s.nombre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.ivory,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
               _Badge(label: _modoLabel(s.businessMode), color: acento),
-              const SizedBox(width: 6),
               _Badge(
-                label: _suscripcionLabel(s.subscriptionStatus),
+                label: _suscripcionLabel(s),
                 color: color,
                 icon: s.soloLectura
                     ? Icons.lock_clock_rounded
@@ -1167,17 +1272,43 @@ class _SuscripcionCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 3),
+          Row(
+            children: [
+              const Icon(
+                Icons.fingerprint_rounded,
+                size: 14,
+                color: AppTheme.mint,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  'ID: ${_idCorto(s.id)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5, color: AppTheme.mint),
+                ),
+              ),
+              GlassIconButton(
+                icon: Icons.copy_rounded,
+                size: 28,
+                iconSize: 14,
+                color: AppTheme.sand,
+                tooltip: 'Copiar ID',
+                onPressed: ocupado ? null : onCopiar,
+              ),
+            ],
+          ),
           Text(
             '${s.recordCount}/${s.freeItemLimit} registros'
-            '${s.subscriptionExpiresAt == null ? '' : ' · vence ${formatDate(s.subscriptionExpiresAt)}'}',
+            '${s.subscriptionExpiresAt == null ? '' : ' · vence ${_fechaCorta(s.subscriptionExpiresAt)}'}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11.5, color: AppTheme.mint),
           ),
           if (s.lastPaymentAt != null)
             Text(
-              'Último pago: ${formatDate(s.lastPaymentAt)}'
+              'Último pago: ${_fechaCorta(s.lastPaymentAt)}'
               '${(s.lastPaymentNotes ?? '').isEmpty ? '' : ' · ${s.lastPaymentNotes}'}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1192,6 +1323,11 @@ class _SuscripcionCard extends StatelessWidget {
                 label: '+ 30 días',
                 icon: Icons.add_rounded,
                 onTap: ocupado ? null : on30,
+              ),
+              _MiniAccion(
+                label: '+ 90 días',
+                icon: Icons.add_rounded,
+                onTap: ocupado ? null : on90,
               ),
               _MiniAccion(
                 label: '+ 1 año',
