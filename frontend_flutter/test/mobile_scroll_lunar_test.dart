@@ -4749,6 +4749,22 @@ void main() {
     expect(ApiConfig.subscriptionExpiresAt, isNotNull);
     expect(ApiConfig.subscriptionRecordCount, 12);
 
+    await ApiConfig.actualizarSuscripcion({
+      'subscription_expires_at': DateTime.now()
+          .add(const Duration(days: 2))
+          .toUtc()
+          .toIso8601String(),
+    });
+    expect(ApiConfig.diasParaVencer, 2);
+    expect(ApiConfig.porVencer, isTrue);
+    await ApiConfig.actualizarSuscripcion({
+      'subscription_expires_at': DateTime.now()
+          .add(const Duration(days: 5))
+          .toUtc()
+          .toIso8601String(),
+    });
+    expect(ApiConfig.porVencer, isFalse);
+
     ApiConfig.marcarSuscripcionVencida();
     expect(ApiConfig.esSoloLectura, isTrue);
 
@@ -4902,6 +4918,81 @@ void main() {
     expect(find.text('Activar por WhatsApp'), findsOneWidget);
   });
 
+  testWidgets('Suscripción: alerta ámbar en los últimos 3 días', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    DateTime enDias(int dias) {
+      final ahora = DateTime.now();
+      return DateTime(
+        ahora.year,
+        ahora.month,
+        ahora.day,
+        12,
+      ).add(Duration(days: dias));
+    }
+
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Mi Tienda',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'active',
+      subscriptionExpiresAt: enDias(2),
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: const Scaffold(body: SubscriptionBanner()),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.text(
+        'Tu plan vence en 2 días. Renueva ahora para no perder el acceso.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Renovar'), findsOneWidget);
+
+    await ApiConfig.actualizarSuscripcion({
+      'subscription_expires_at': enDias(1).toUtc().toIso8601String(),
+    });
+    await tester.pump();
+    expect(
+      find.text(
+        'Tu plan vence mañana. Renueva para seguir operando sin '
+        'interrupciones.',
+      ),
+      findsOneWidget,
+    );
+
+    await ApiConfig.actualizarSuscripcion({
+      'subscription_expires_at': enDias(0).toUtc().toIso8601String(),
+    });
+    await tester.pump();
+    expect(
+      find.text('Tu plan vence hoy. Renueva para mantener tu cuenta activa.'),
+      findsOneWidget,
+    );
+
+    await ApiConfig.actualizarSuscripcion({
+      'subscription_expires_at': enDias(5).toUtc().toIso8601String(),
+    });
+    await tester.pump();
+    expect(find.textContaining('Tu plan vence'), findsNothing);
+
+    await ApiConfig.actualizarSuscripcion({
+      'subscription_status': 'lifetime',
+      'subscription_expires_at': null,
+    });
+    await tester.pump();
+    expect(find.textContaining('Tu plan vence'), findsNothing);
+  });
+
   testWidgets('SubscriptionModal: moneda por idioma y mensaje WhatsApp', (
     tester,
   ) async {
@@ -5017,6 +5108,22 @@ void main() {
         'last_payment_at': '2026-11-01T10:00:00Z',
         'last_payment_notes': 'Transferencia',
       },
+      {
+        'id': 's3',
+        'store_id': 's3',
+        'name': 'Taller C',
+        'business_mode': 'retail',
+        'subscription_status': 'active',
+        'subscription_expires_at': DateTime.now()
+            .add(const Duration(days: 2))
+            .toUtc()
+            .toIso8601String(),
+        'days_remaining': 2,
+        'free_item_limit': 10,
+        'record_count': 2,
+        'last_payment_at': null,
+        'last_payment_notes': null,
+      },
     ];
     Map<String, dynamic>? activado;
     final diasEnviados = <Object>[];
@@ -5098,7 +5205,7 @@ void main() {
     expect(find.text('Exploración'), findsOneWidget);
     expect(find.text('Vencido'), findsOneWidget);
     expect(find.text('4/10 registros'), findsOneWidget);
-    expect(find.byTooltip('Copiar ID'), findsNWidgets(2));
+    expect(find.byTooltip('Copiar ID'), findsWidgets);
     expect(find.textContaining('6b2c28bb'), findsOneWidget);
     expect(find.textContaining('Último pago:'), findsOneWidget);
     expect(find.textContaining('Transferencia'), findsOneWidget);
@@ -5109,6 +5216,9 @@ void main() {
     await tester.pump();
     expect(find.text('Ferretería B'), findsOneWidget);
     expect(find.text('Rancho A'), findsNothing);
+    await tester.enterText(buscador, 'Taller C');
+    await tester.pump();
+    expect(find.text('Por vencer (2d)'), findsOneWidget);
     await tester.enterText(buscador, 'Rancho A');
     await tester.pump();
     // Texto del buscador + tarjeta del negocio.

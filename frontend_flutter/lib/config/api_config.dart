@@ -101,6 +101,23 @@ class ApiConfig {
     return restantes < 0 ? 0 : restantes;
   }
 
+  /// Días de calendario hasta el vencimiento (0 = vence hoy).
+  static int? get diasParaVencer {
+    final expira = _subscriptionExpiresAt;
+    if (expira == null) return null;
+    final fecha = DateTime(expira.year, expira.month, expira.day);
+    final ahora = DateTime.now();
+    final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+    return fecha.difference(hoy).inDays;
+  }
+
+  /// Plan activo en sus últimos 3 días: avisa sin bloquear.
+  static bool get porVencer {
+    if (_subscriptionStatus != 'active') return false;
+    final dias = diasParaVencer;
+    return dias != null && dias >= 0 && dias <= 3;
+  }
+
   static String _estadoValido(dynamic valor) {
     final estado = (valor ?? '').toString().trim().toLowerCase();
     // "trial" era el esquema anterior; el backend lo migra a lifetime.
@@ -125,9 +142,13 @@ class ApiConfig {
       if (limite != null && limite >= 0) _freeItemLimit = limite;
     }
     if (data.containsKey('subscription_expires_at')) {
-      _subscriptionExpiresAt = DateTime.tryParse(
+      final nueva = DateTime.tryParse(
         (data['subscription_expires_at'] ?? '').toString(),
       )?.toLocal();
+      if (nueva != _subscriptionExpiresAt) {
+        _subscriptionExpiresAt = nueva;
+        cambio = true;
+      }
     }
     if (data.containsKey('subscription_record_count')) {
       final total = (data['subscription_record_count'] as num?)?.toInt();

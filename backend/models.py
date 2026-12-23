@@ -810,6 +810,7 @@ class AdminSuscripcionOut(BaseModel):
     business_mode: str = "retail"
     subscription_status: str = "lifetime"
     subscription_expires_at: Optional[datetime] = None
+    days_remaining: Optional[int] = None
     free_item_limit: int = 10
     record_count: int = 0
     last_payment_at: Optional[datetime] = None

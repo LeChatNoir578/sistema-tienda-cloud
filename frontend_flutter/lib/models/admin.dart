@@ -66,6 +66,7 @@ class AdminSuscripcion {
     this.businessMode = 'retail',
     this.subscriptionStatus = 'lifetime',
     this.subscriptionExpiresAt,
+    this.daysRemaining,
     this.freeItemLimit = 10,
     this.recordCount = 0,
     this.lastPaymentAt,
@@ -77,6 +78,7 @@ class AdminSuscripcion {
   final String businessMode;
   final String subscriptionStatus;
   final DateTime? subscriptionExpiresAt;
+  final int? daysRemaining;
   final int freeItemLimit;
   final int recordCount;
   final DateTime? lastPaymentAt;
@@ -85,6 +87,22 @@ class AdminSuscripcion {
   bool get vencida => subscriptionStatus == 'expired';
   bool get esPreview => subscriptionStatus == 'preview';
   bool get soloLectura => vencida || esPreview;
+
+  /// Días de calendario hasta vencer; se recalcula con la fecha.
+  int? get diasParaVencer {
+    final expira = subscriptionExpiresAt;
+    if (expira == null) return daysRemaining;
+    final fecha = DateTime(expira.year, expira.month, expira.day);
+    final ahora = DateTime.now();
+    final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+    return fecha.difference(hoy).inDays;
+  }
+
+  bool get porVencer {
+    if (subscriptionStatus != 'active') return false;
+    final dias = diasParaVencer;
+    return dias != null && dias >= 0 && dias <= 3;
+  }
 
   factory AdminSuscripcion.fromJson(Map<String, dynamic> json) {
     DateTime? fecha(String clave) =>
@@ -96,6 +114,7 @@ class AdminSuscripcion {
       subscriptionStatus: (json['subscription_status'] ?? 'lifetime')
           .toString(),
       subscriptionExpiresAt: fecha('subscription_expires_at'),
+      daysRemaining: (json['days_remaining'] as num?)?.toInt(),
       freeItemLimit: (json['free_item_limit'] as num?)?.toInt() ?? 10,
       recordCount: (json['record_count'] as num?)?.toInt() ?? 0,
       lastPaymentAt: fecha('last_payment_at'),

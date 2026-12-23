@@ -30,6 +30,7 @@ from ..security import hash_password
 from ..serializers import doc_to_api
 from ..suscripciones import (
     contar_registros,
+    dias_restantes,
     estado_efectivo,
     fecha_utc,
     limite_prueba,
@@ -122,6 +123,7 @@ async def _suscripcion_out(doc: dict[str, Any]) -> AdminSuscripcionOut:
         subscription_expires_at=fecha_utc(
             doc.get("subscription_expires_at")
         ),
+        days_remaining=dias_restantes(doc.get("subscription_expires_at")),
         free_item_limit=limite_prueba(doc),
         record_count=await contar_registros(tienda_id, modo),
         last_payment_at=fecha_utc(doc.get("last_payment_at")),

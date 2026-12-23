@@ -1270,6 +1270,12 @@ class _SuscripcionCard extends StatelessWidget {
                     ? Icons.lock_clock_rounded
                     : Icons.verified_outlined,
               ),
+              if (s.porVencer)
+                _Badge(
+                  label: 'Por vencer (${s.diasParaVencer}d)',
+                  color: AppTheme.acentoHardware,
+                  icon: Icons.schedule_rounded,
+                ),
             ],
           ),
           const SizedBox(height: 3),

@@ -68,6 +68,17 @@ def estado_efectivo(tienda: dict[str, Any]) -> str:
     return estado
 
 
+def dias_restantes(expira: Any) -> Optional[int]:
+    """Días de calendario hasta el vencimiento (0 = vence hoy).
+
+    Puede ser negativo si ya pasó; la UI sólo avisa entre 0 y 3.
+    """
+    fecha = fecha_utc(expira)
+    if fecha is None:
+        return None
+    return (fecha.date() - ahora().date()).days
+
+
 def modo_tienda(tienda: dict[str, Any]) -> str:
     modo = str(tienda.get("business_mode") or "retail").strip()
     return modo if modo in {"retail", "food", "livestock", "hardware"} else "retail"
@@ -110,6 +121,9 @@ async def datos_suscripcion(
         "subscription_status": estado,
         "free_item_limit": limite_prueba(tienda),
         "subscription_expires_at": fecha_utc(
+            tienda.get("subscription_expires_at")
+        ),
+        "days_remaining": dias_restantes(
             tienda.get("subscription_expires_at")
         ),
         "subscription_record_count": total,
