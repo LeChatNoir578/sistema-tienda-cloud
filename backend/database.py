@@ -493,9 +493,21 @@ async def _backfill_tiendas(db: AsyncIOMotorDatabase) -> None:
         {"$set": {"business_mode": "retail"}},
     )
     # Suscripciones: las tiendas existentes conservan acceso vitalicio;
-    # los registros nuevos se crean explícitamente en "trial".
+    # los registros nuevos se crean explícitamente en "preview".
+    # "trial" era el esquema anterior: se migra a lifetime para no bloquear
+    # cuentas que ya estaban usando la app.
     await db.negocios.update_many(
-        {"subscription_status": {"$exists": False}},
+        {"subscription_status": "trial"},
+        {"$set": {"subscription_status": "lifetime"}},
+    )
+    await db.negocios.update_many(
+        {
+            "$or": [
+                {"subscription_status": {"$exists": False}},
+                {"subscription_status": None},
+                {"subscription_status": ""},
+            ]
+        },
         {"$set": {"subscription_status": "lifetime"}},
     )
     await db.negocios.update_many(

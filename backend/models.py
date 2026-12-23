@@ -804,6 +804,8 @@ class AdminDetalleTiendaOut(AdminTiendaOut):
 
 class AdminSuscripcionOut(BaseModel):
     id: str
+    store_id: Optional[str] = None
+    name: Optional[str] = None
     nombre: str
     business_mode: str = "retail"
     subscription_status: str = "lifetime"

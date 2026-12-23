@@ -18,6 +18,7 @@ class SubscriptionBanner extends StatelessWidget {
       builder: (context, _, _) {
         if (!ApiConfig.esSoloLectura) return const SizedBox.shrink();
         final rojo = AppTheme.danger;
+        final preview = ApiConfig.esPreview;
         return Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
@@ -30,11 +31,14 @@ class SubscriptionBanner extends StatelessWidget {
             children: [
               Icon(Icons.lock_clock_rounded, size: 17, color: rojo),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Plan vencido · Modo solo lectura — Tus datos están '
-                  'seguros. Renueva para seguir editando y cobrando.',
-                  style: TextStyle(
+                  preview
+                      ? 'Vista gratuita · Modo solo lectura — Explora la '
+                            'app. Activa tu plan para editar y cobrar.'
+                      : 'Plan vencido · Modo solo lectura — Tus datos están '
+                            'seguros. Renueva para seguir editando y cobrando.',
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.ivory,
@@ -49,9 +53,12 @@ class SubscriptionBanner extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text(
-                  'Renovar',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                child: Text(
+                  preview ? 'Activar plan' : 'Renovar',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],

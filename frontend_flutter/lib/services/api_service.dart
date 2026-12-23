@@ -204,7 +204,13 @@ class ApiService {
     if (response.statusCode == 402) {
       final detalle = data is Map ? data['detail'] : null;
       final limite = data is Map ? (data['limit'] as num?)?.toInt() : null;
-      if (detalle == 'subscription_expired') {
+      if (detalle == 'subscription_required') {
+        final estado = data is Map ? (data['status'] ?? '').toString() : '';
+        ApiConfig.marcarEstadoSoloLectura(estado.isEmpty ? 'expired' : estado);
+        SubscriptionEvents.instance.emitir(
+          const SubscriptionEvent(SubscriptionEventKind.expired),
+        );
+      } else if (detalle == 'subscription_expired') {
         ApiConfig.marcarSuscripcionVencida();
         SubscriptionEvents.instance.emitir(
           const SubscriptionEvent(SubscriptionEventKind.expired),
@@ -239,6 +245,13 @@ class ApiService {
       if (detalle == 'trial_limit_reached') {
         return 'Límite de prueba alcanzado. Activa el plan mensual para '
             'agregar más registros.';
+      }
+      if (detalle == 'subscription_required') {
+        return ApiConfig.esPreview
+            ? 'Vista gratuita en solo lectura. Activa tu plan para editar, '
+                  'cobrar y usar la IA.'
+            : 'Tu plan venció. Tus datos están seguros: renueva para '
+                  'seguir editando y cobrando.';
       }
       if (detalle == 'subscription_expired') {
         return 'Tu plan venció. Tus datos están seguros: renueva para '

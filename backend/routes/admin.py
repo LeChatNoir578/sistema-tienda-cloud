@@ -111,9 +111,12 @@ async def listar_tiendas() -> list[AdminTiendaOut]:
 async def _suscripcion_out(doc: dict[str, Any]) -> AdminSuscripcionOut:
     tienda_id = str(doc["_id"])
     modo = modo_tienda(doc)
+    nombre = str(doc.get("nombre") or "Tienda")
     return AdminSuscripcionOut(
         id=tienda_id,
-        nombre=doc.get("nombre", "Tienda"),
+        store_id=tienda_id,
+        name=nombre,
+        nombre=nombre,
         business_mode=modo,
         subscription_status=estado_efectivo(doc),
         subscription_expires_at=fecha_utc(

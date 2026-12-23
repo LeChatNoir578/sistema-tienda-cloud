@@ -1,4 +1,4 @@
-"""Acceso por suscripción: prueba, plan activo, vencido y vitalicio."""
+"""Acceso por suscripción: vista previa, plan activo, vencido y vitalicio."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from fastapi import Request, status
 
 from .database import DEFAULT_TENANT_ID, get_db
 
-ESTADOS = {"trial", "active", "expired", "lifetime"}
+ESTADOS = {"preview", "active", "expired", "lifetime"}
 METODOS_LECTURA = {"GET", "HEAD", "OPTIONS"}
 LIMITE_PRUEBA = 10
 
@@ -118,33 +118,20 @@ async def datos_suscripcion(
     }
 
 
-def _es_creacion_principal(ruta: str, modo: str) -> bool:
-    """Rutas que crean el registro principal de cada giro."""
-    ruta = (ruta or "").rstrip("/")
-    productos = {
-        "/api/v1/productos",
-        "/api/v1/products",
-        "/api/v1/productos/express",
-        "/api/v1/products/express",
-    }
-    if modo in {"retail", "hardware"}:
-        return ruta in productos
-    if modo == "food":
-        return ruta == "/api/v1/menu-items"
-    if modo == "livestock":
-        return ruta == "/api/v1/livestock"
-    return False
-
-
-async def check_store_access(
+async def check_store_write_access(
     usuario: dict[str, Any], request: Request, rol: str
 ) -> None:
-    """Aplica prueba, plan vencido y modo vitalicio a cada petición.
+    """Aplica vista previa, plan vencido y modo vitalicio a cada petición.
 
     Se ejecuta desde ``get_current_user`` para cubrir todos los routers
-    protegidos sin repetir la lógica en cada endpoint.
+    protegidos sin repetir la lógica en cada endpoint. La tienda y el rol
+    salen del usuario autenticado en el servidor, nunca del body/query.
     """
     if rol == "superadmin":
+        return
+    # El panel /admin valida el rol por su cuenta: un no-superadmin debe
+    # recibir 403, no el 402 de suscripción.
+    if request.url.path.startswith("/api/v1/admin"):
         return
     tienda_id = str(
         usuario.get("tienda_id")
@@ -158,34 +145,18 @@ async def check_store_access(
     if tienda is None:
         return
 
-    # estado_efectivo devuelve expired si un plan activo ya venció.
     estado = estado_efectivo(tienda)
-    if estado == "expired" and tienda.get("subscription_status") != "expired":
+    guardado = str(tienda.get("subscription_status") or "").strip()
+    if estado == "expired" and guardado != "expired":
+        # Un plan activo cuya fecha ya pasó queda vencido en MongoDB.
         await db.negocios.update_one(
             {"_id": ObjectId(tienda_id)},
             {"$set": {"subscription_status": "expired"}},
         )
 
-    if estado == "lifetime":
-        return
-
-    if estado == "expired":
-        if request.method not in METODOS_LECTURA:
-            raise SuscripcionError({"detail": "subscription_expired"})
-        return
-
-    if estado == "active":
-        return
-
-    # Prueba gratuita: sólo limita la creación del registro principal.
-    if request.method != "POST":
-        return
-    modo = modo_tienda(tienda)
-    if not _es_creacion_principal(request.url.path, modo):
-        return
-    limite = limite_prueba(tienda)
-    total = await contar_registros(tienda_id, modo)
-    if total >= limite:
+    if estado in {"preview", "expired"} and (
+        request.method not in METODOS_LECTURA
+    ):
         raise SuscripcionError(
-            {"detail": "trial_limit_reached", "limit": limite}
+            {"detail": "subscription_required", "status": estado}
         )

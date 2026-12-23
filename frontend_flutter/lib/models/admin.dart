@@ -83,13 +83,15 @@ class AdminSuscripcion {
   final String? lastPaymentNotes;
 
   bool get vencida => subscriptionStatus == 'expired';
+  bool get esPreview => subscriptionStatus == 'preview';
+  bool get soloLectura => vencida || esPreview;
 
   factory AdminSuscripcion.fromJson(Map<String, dynamic> json) {
     DateTime? fecha(String clave) =>
         DateTime.tryParse((json[clave] ?? '').toString())?.toLocal();
     return AdminSuscripcion(
-      id: (json['id'] ?? '').toString(),
-      nombre: (json['nombre'] ?? 'Tienda').toString(),
+      id: (json['id'] ?? json['store_id'] ?? '').toString(),
+      nombre: (json['name'] ?? json['nombre'] ?? 'Tienda').toString(),
       businessMode: (json['business_mode'] ?? 'retail').toString(),
       subscriptionStatus: (json['subscription_status'] ?? 'lifetime')
           .toString(),

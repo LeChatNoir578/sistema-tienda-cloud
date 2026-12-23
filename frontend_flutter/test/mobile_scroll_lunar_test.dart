@@ -4729,14 +4729,15 @@ void main() {
       role: 'superadmin',
       businessMode: 'retail',
       storeId: 's1',
-      subscriptionStatus: 'trial',
+      subscriptionStatus: 'preview',
       freeItemLimit: 10,
       subscriptionRecordCount: 3,
     );
-    expect(ApiConfig.esTrial, isTrue);
+    expect(ApiConfig.esPreview, isTrue);
+    expect(ApiConfig.esSoloLectura, isTrue);
     expect(ApiConfig.registrosRestantes, 7);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('subscription_status'), 'trial');
+    expect(prefs.getString('subscription_status'), 'preview');
 
     await ApiConfig.actualizarSuscripcion({
       'subscription_status': 'active',
@@ -4756,7 +4757,7 @@ void main() {
     expect(prefs.getString('subscription_status'), isNull);
   });
 
-  testWidgets('Suscripción: el 402 de límite abre el modal y el plan', (
+  testWidgets('Suscripción: el 402 de vista previa abre el modal y el plan', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -4766,16 +4767,16 @@ void main() {
       role: 'superadmin',
       businessMode: 'retail',
       storeId: 's1',
-      subscriptionStatus: 'trial',
+      subscriptionStatus: 'preview',
       freeItemLimit: 10,
-      subscriptionRecordCount: 10,
+      subscriptionRecordCount: 3,
     );
     addTearDown(ApiConfig.clearSession);
 
     final navigatorKey = GlobalKey<NavigatorState>();
     final client = MockClient((request) async {
       return http.Response(
-        jsonEncode({'detail': 'trial_limit_reached', 'limit': 10}),
+        jsonEncode({'detail': 'subscription_required', 'status': 'preview'}),
         402,
         headers: {'content-type': 'application/json'},
       );
@@ -4798,17 +4799,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('¡Límite de prueba alcanzado (10/10)!'), findsOneWidget);
-    expect(
-      find.textContaining('Tus 10 registros están seguros'),
-      findsOneWidget,
-    );
+    expect(find.text('Vista gratuita · Solo lectura'), findsOneWidget);
+    expect(find.textContaining('Explora toda la app'), findsOneWidget);
 
-    await tester.tap(find.text('Activar Plan Mensual'));
+    await tester.tap(find.text('Activar plan'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Plan y Suscripción'), findsOneWidget);
-    expect(find.textContaining('Prueba gratuita: 10/10'), findsOneWidget);
+    expect(find.text('Vista gratuita · Solo lectura'), findsWidgets);
     expect(find.text('Contactar por WhatsApp para activar'), findsOneWidget);
   });
 
@@ -4894,7 +4892,7 @@ void main() {
         'id': 's1',
         'nombre': 'Rancho A',
         'business_mode': 'livestock',
-        'subscription_status': 'trial',
+        'subscription_status': 'preview',
         'free_item_limit': 10,
         'record_count': 4,
         'last_payment_notes': null,
@@ -4969,7 +4967,7 @@ void main() {
 
     expect(find.text('Rancho A'), findsOneWidget);
     expect(find.text('Ganado'), findsWidgets);
-    expect(find.text('Prueba'), findsOneWidget);
+    expect(find.text('Vista previa'), findsOneWidget);
     expect(find.text('4/10 registros'), findsOneWidget);
 
     await tester.tap(find.text('+ 30 días'));

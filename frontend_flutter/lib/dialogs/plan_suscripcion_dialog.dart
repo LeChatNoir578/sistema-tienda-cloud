@@ -52,8 +52,7 @@ class _PlanSuscripcionDialogState extends State<PlanSuscripcionDialog> {
   }
 
   String get _estadoTitulo => switch (ApiConfig.subscriptionStatus) {
-    'trial' =>
-      'Prueba gratuita: ${ApiConfig.subscriptionRecordCount.clamp(0, ApiConfig.freeItemLimit)}/${ApiConfig.freeItemLimit} registros',
+    'preview' => 'Vista gratuita · Solo lectura',
     'active' =>
       ApiConfig.subscriptionExpiresAt == null
           ? 'Plan Pro activo'
@@ -63,10 +62,8 @@ class _PlanSuscripcionDialogState extends State<PlanSuscripcionDialog> {
   };
 
   String get _estadoDetalle => switch (ApiConfig.subscriptionStatus) {
-    'trial' =>
-      ApiConfig.registrosRestantes == 1
-          ? 'Te queda 1 registro gratis.'
-          : 'Te quedan ${ApiConfig.registrosRestantes} registros gratis.',
+    'preview' =>
+      'Conoce toda la app. Activa tu plan para editar, cobrar y usar la IA.',
     'active' => 'Tus registros y funciones Pro están disponibles.',
     'expired' =>
       'Tus datos están seguros. Renueva para seguir editando y cobrando.',
@@ -75,7 +72,7 @@ class _PlanSuscripcionDialogState extends State<PlanSuscripcionDialog> {
 
   Color get _colorEstado => switch (ApiConfig.subscriptionStatus) {
     'expired' => AppTheme.danger,
-    'trial' => AppTheme.acentoHardware,
+    'preview' => AppTheme.sand,
     'active' => AppTheme.acentoLivestock,
     _ => AppTheme.sand,
   };

@@ -1094,13 +1094,15 @@ String _modoLabel(String modo) => switch (modo) {
 };
 
 String _suscripcionLabel(String estado) => switch (estado) {
-  'trial' => 'Prueba',
+  'preview' => 'Vista previa',
+  'trial' => 'Vista previa',
   'active' => 'Activo',
   'expired' => 'Vencido',
   _ => 'Vitalicio',
 };
 
 Color _suscripcionColor(String estado) => switch (estado) {
+  'preview' => AppTheme.sand,
   'trial' => AppTheme.amber,
   'active' => AppTheme.success,
   'expired' => AppTheme.danger,
@@ -1159,7 +1161,7 @@ class _SuscripcionCard extends StatelessWidget {
               _Badge(
                 label: _suscripcionLabel(s.subscriptionStatus),
                 color: color,
-                icon: s.vencida
+                icon: s.soloLectura
                     ? Icons.lock_clock_rounded
                     : Icons.verified_outlined,
               ),

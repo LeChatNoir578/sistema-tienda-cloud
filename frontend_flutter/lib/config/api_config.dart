@@ -91,8 +91,9 @@ class ApiConfig {
   static int get freeItemLimit => _freeItemLimit;
   static DateTime? get subscriptionExpiresAt => _subscriptionExpiresAt;
   static int get subscriptionRecordCount => _subscriptionRecordCount;
-  static bool get esSoloLectura => _subscriptionStatus == 'expired';
-  static bool get esTrial => _subscriptionStatus == 'trial';
+  static bool get esSoloLectura =>
+      _subscriptionStatus == 'preview' || _subscriptionStatus == 'expired';
+  static bool get esPreview => _subscriptionStatus == 'preview';
   static bool get esVitalicio => _subscriptionStatus == 'lifetime';
 
   static int get registrosRestantes {
@@ -102,7 +103,9 @@ class ApiConfig {
 
   static String _estadoValido(dynamic valor) {
     final estado = (valor ?? '').toString().trim().toLowerCase();
-    return const {'trial', 'active', 'expired', 'lifetime'}.contains(estado)
+    // "trial" era el esquema anterior; el backend lo migra a lifetime.
+    if (estado == 'trial') return 'lifetime';
+    return const {'preview', 'active', 'expired', 'lifetime'}.contains(estado)
         ? estado
         : 'lifetime';
   }
@@ -149,12 +152,17 @@ class ApiConfig {
     }
   }
 
-  /// El backend confirmó que el plan venció: sólo lectura inmediata.
-  static void marcarSuscripcionVencida() {
-    if (_subscriptionStatus == 'expired') return;
-    _subscriptionStatus = 'expired';
+  /// El backend confirmó un estado de solo lectura (preview o expired).
+  static void marcarEstadoSoloLectura(String estado) {
+    final valido = _estadoValido(estado);
+    if (valido != 'preview' && valido != 'expired') return;
+    if (_subscriptionStatus == valido) return;
+    _subscriptionStatus = valido;
     modeRevision.value += 1;
   }
+
+  /// El backend confirmó que el plan venció: sólo lectura inmediata.
+  static void marcarSuscripcionVencida() => marcarEstadoSoloLectura('expired');
 
   /// El backend confirmó el límite de prueba alcanzado.
   static void marcarLimitePrueba() {

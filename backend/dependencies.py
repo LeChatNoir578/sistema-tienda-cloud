@@ -10,7 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .database import DEFAULT_TENANT_ID, get_db
 from .security import decode_access_token
-from .suscripciones import check_store_access
+from .suscripciones import check_store_write_access
 
 bearer_scheme = HTTPBearer(
     auto_error=False,
@@ -79,8 +79,11 @@ async def get_current_user(
                     ),
                 )
 
-    # Suscripción: plan vencido (solo lectura) o límite de prueba.
-    await check_store_access(usuario, request, rol_efectivo(usuario))
+    # Suscripción: vista previa/vencido en solo lectura; active y lifetime
+    # mantienen escritura. El rol sale del usuario verificado.
+    await check_store_write_access(
+        usuario, request, rol_efectivo(usuario)
+    )
     return usuario
 
 

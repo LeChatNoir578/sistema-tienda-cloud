@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_config.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import 'plan_suscripcion_dialog.dart';
@@ -82,22 +83,26 @@ class SubscriptionExpiredDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final preview = ApiConfig.esPreview;
     return AlertDialog(
       backgroundColor: AppTheme.glassSurface,
-      icon: const Icon(
+      icon: Icon(
         Icons.lock_clock_rounded,
-        color: AppTheme.danger,
+        color: preview ? AppTheme.sand : AppTheme.danger,
         size: 30,
       ),
-      title: const Text(
-        'Plan vencido',
+      title: Text(
+        preview ? 'Vista gratuita · Solo lectura' : 'Plan vencido',
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
       ),
-      content: const Text(
-        'Tus datos están seguros. Renueva para seguir editando y cobrando.',
+      content: Text(
+        preview
+            ? 'Explora toda la app sin costo. Activa tu plan para editar, '
+                  'cobrar y usar la IA.'
+            : 'Tus datos están seguros. Renueva para seguir editando y cobrando.',
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 13, color: AppTheme.mint),
+        style: const TextStyle(fontSize: 13, color: AppTheme.mint),
       ),
       actionsAlignment: MainAxisAlignment.center,
       actions: [
@@ -107,7 +112,7 @@ class SubscriptionExpiredDialog extends StatelessWidget {
         ),
         TextButton(
           onPressed: () => _abrirPlan(context),
-          child: const Text('Renovar'),
+          child: Text(preview ? 'Activar plan' : 'Renovar'),
         ),
       ],
     );
