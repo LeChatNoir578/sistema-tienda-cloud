@@ -1299,6 +1299,8 @@ class ApiService {
     List<int>? bytes,
     String filename = 'nota.jpg',
     String? text,
+    String? itemsJson,
+    String? supplier,
   }) async {
     final uri = _uri('/invoices/parse-photo');
     final request = http.MultipartRequest('POST', uri);
@@ -1310,6 +1312,12 @@ class ApiService {
     request.headers['Authorization'] = 'Bearer $token';
     if ((text ?? '').trim().isNotEmpty) {
       request.fields['text'] = text!.trim();
+    }
+    if ((itemsJson ?? '').isNotEmpty) {
+      request.fields['items_json'] = itemsJson!;
+    }
+    if ((supplier ?? '').trim().isNotEmpty) {
+      request.fields['supplier'] = supplier!.trim();
     }
     if (bytes != null && bytes.isNotEmpty) {
       request.files.add(
@@ -1342,6 +1350,19 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida del escáner de notas.');
     }
     return NotaProveedorParse.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Interpreta la lista dictada por el proveedor (subtotales del servidor).
+  Future<NotaCreador> parseSupplierNote(String texto) async {
+    final data = await _request(
+      'POST',
+      '/supplier-notes/parse-voice',
+      body: {'text': texto.trim(), 'lang': AppSettings.language},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del creador de notas.');
+    }
+    return NotaCreador.fromJson(Map<String, dynamic>.from(data));
   }
 
   /// Aplica la nota confirmada: actualiza existentes y crea nuevos.

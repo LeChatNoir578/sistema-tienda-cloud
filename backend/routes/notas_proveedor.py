@@ -228,56 +228,90 @@ async def _groq_json(mensajes: list[dict[str, Any]], modelo: str) -> dict:
 async def parsear_nota(
     file: Optional[UploadFile] = File(default=None),
     text: Optional[str] = Form(default=None),
+    items_json: Optional[str] = Form(default=None),
+    supplier: Optional[str] = Form(default=None),
     tienda_id: str = Depends(get_current_tienda),
     modo: str = Depends(get_current_modo),
 ) -> InvoiceParseOut:
-    """Lee una foto (o texto OCR) y sugiere precios con el margen de la tienda."""
-    contenido = b""
-    tipo = "image/jpeg"
-    if file is not None:
-        contenido = await file.read()
-        tipo = (file.content_type or "image/jpeg").lower()
-        if not contenido:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="La imagen llegó vacía.",
-            )
-        if len(contenido) > MAX_IMAGE_BYTES:
+    """Lee una foto/texto o importa ítems ya estructurados y sugiere precios."""
+    datos: dict[str, Any]
+    if (items_json or "").strip():
+        if len(items_json) > 500_000:
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail="La imagen es demasiado grande (máximo 8 MB).",
+                detail="La nota importada es demasiado grande.",
             )
-        if tipo not in TIPOS_IMAGEN:
+        try:
+            importados = json.loads(items_json)
+        except (TypeError, ValueError) as exc:
             raise HTTPException(
-                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-                detail="Formato de imagen no soportado (usa JPG, PNG o WEBP).",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El archivo MaLife no tiene un JSON válido.",
+            ) from exc
+        if not isinstance(importados, list):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El archivo MaLife debe traer una lista de productos.",
             )
-    elif not (text or "").strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Envía una foto o el texto de la nota.",
-        )
-
-    if contenido:
-        data_url = f"data:{tipo};base64,{base64.b64encode(contenido).decode()}"
-        mensajes = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": PROMPT_NOTA},
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                ],
-            }
-        ]
-        modelo = config.GROQ_VISION_MODEL
+        datos = {
+            "supplier": supplier,
+            "items": [x for x in importados if isinstance(x, dict)],
+        }
     else:
-        mensajes = [
-            {"role": "system", "content": PROMPT_NOTA},
-            {"role": "user", "content": (text or "").strip()[:8000]},
-        ]
-        modelo = config.GROQ_CHAT_MODEL
+        contenido = b""
+        tipo = "image/jpeg"
+        if file is not None:
+            contenido = await file.read()
+            tipo = (file.content_type or "image/jpeg").lower()
+            if not contenido:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="La imagen llegó vacía.",
+                )
+            if len(contenido) > MAX_IMAGE_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="La imagen es demasiado grande (máximo 8 MB).",
+                )
+            if tipo not in TIPOS_IMAGEN:
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail=(
+                        "Formato de imagen no soportado "
+                        "(usa JPG, PNG o WEBP)."
+                    ),
+                )
+        elif not (text or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Envía una foto o el texto de la nota.",
+            )
 
-    datos = await _groq_json(mensajes, modelo)
+        if contenido:
+            data_url = (
+                f"data:{tipo};base64,{base64.b64encode(contenido).decode()}"
+            )
+            mensajes = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": PROMPT_NOTA},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": data_url},
+                        },
+                    ],
+                }
+            ]
+            modelo = config.GROQ_VISION_MODEL
+        else:
+            mensajes = [
+                {"role": "system", "content": PROMPT_NOTA},
+                {"role": "user", "content": (text or "").strip()[:8000]},
+            ]
+            modelo = config.GROQ_CHAT_MODEL
+
+        datos = await _groq_json(mensajes, modelo)
     multiplicador, redondear = await _tienda_precios(tienda_id)
     productos = await _productos(tienda_id, modo)
 

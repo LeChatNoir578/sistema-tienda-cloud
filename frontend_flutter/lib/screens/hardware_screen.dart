@@ -18,6 +18,7 @@ import '../services/assistant_bridge.dart';
 import '../theme/app_theme.dart';
 import '../utils/cambiar_modo.dart';
 import '../utils/formatters.dart';
+import '../utils/importar_nota_malife.dart';
 import '../utils/navigation.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
@@ -30,6 +31,7 @@ import 'food_screen.dart';
 import 'invoice_scanner_screen.dart';
 import 'rancho_screen.dart';
 import 'proveedores_screen.dart';
+import 'supplier_note_creator_screen.dart';
 import 'login_screen.dart';
 
 /// Modo Ferretería: cotizaciones, inventario técnico y asistente de IA.
@@ -232,6 +234,18 @@ class _HardwareScreenState extends State<HardwareScreen> {
 
   Future<void> _abrirEscanerNota() =>
       Navigator.of(context).push(InvoiceScannerScreen.route(api: _api));
+
+  Future<void> _importarNotaMalife() async {
+    final nota = await importarNotaMalife(context, _api);
+    if (!mounted || nota == null) return;
+    await Navigator.of(
+      context,
+    ).push(InvoiceScannerScreen.route(api: _api, inicial: nota));
+    if (mounted) await _cargar();
+  }
+
+  Future<void> _abrirCreadorNota() =>
+      Navigator.of(context).push(SupplierNoteCreatorScreen.route(api: _api));
 
   Future<void> _abrirProducto({Producto? producto}) async {
     final guardado = await _ProductoHardwareDialog.show(
@@ -653,6 +667,8 @@ class _HardwareScreenState extends State<HardwareScreen> {
                   await BackupDialog.show(context, api: _api, theme: _theme);
                 case 'proveedores':
                   await Navigator.of(context).push(ProveedoresScreen.route());
+                case 'nota_proveedor':
+                  await _abrirCreadorNota();
                 case 'guia':
                   await OnboardingDialog.show(context);
                 case 'salir':
@@ -738,6 +754,11 @@ class _HardwareScreenState extends State<HardwareScreen> {
                 'proveedores',
                 Icons.local_shipping_outlined,
                 'Proveedores',
+              ),
+              _ajuste(
+                'nota_proveedor',
+                Icons.note_add_outlined,
+                'Generar Nota de Proveedor',
               ),
               _ajuste('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
               _ajuste('salir', Icons.logout_rounded, 'Cerrar sesión'),
@@ -914,6 +935,22 @@ class _HardwareScreenState extends State<HardwareScreen> {
           fontSize: 12.5,
           padding: const EdgeInsets.symmetric(vertical: 10),
           onPressed: _abrirEscanerNota,
+        ),
+        const SizedBox(height: 6),
+        GlassButton(
+          label: 'Importar archivo MaLife (.json)',
+          icon: Icons.upload_file_outlined,
+          fontSize: 12.5,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          onPressed: _importarNotaMalife,
+        ),
+        const SizedBox(height: 6),
+        GlassButton(
+          label: 'Generar Nota de Proveedor (gratis)',
+          icon: Icons.note_add_outlined,
+          fontSize: 12.5,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          onPressed: _abrirCreadorNota,
         ),
         const SizedBox(height: 8),
         _buildFiltroAnaqueles(),

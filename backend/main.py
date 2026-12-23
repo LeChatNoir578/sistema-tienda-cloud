@@ -29,6 +29,7 @@ from .routes import (
     ganado,
     facturas,
     notas_proveedor,
+    notas_suplidor,
     productos,
     proveedores,
     reportes,
@@ -74,7 +75,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.43.0",
+    version="2.44.0",
     lifespan=lifespan,
 )
 
@@ -133,7 +134,11 @@ async def limitar_peticiones(request: Request, call_next):
         clave = f"ip:{_ip_cliente(request)}"
     elif (
         ruta.startswith("/api/v1/voice/")
-        or ruta == "/api/v1/invoices/parse-photo"
+        or ruta
+        in (
+            "/api/v1/invoices/parse-photo",
+            "/api/v1/supplier-notes/parse-voice",
+        )
     ):
         limitador = _limitador_ia
         clave = _clave_ia(request)
@@ -206,6 +211,7 @@ app.include_router(turnos.router, prefix="/api/v1")
 app.include_router(voz.router, prefix="/api/v1")
 app.include_router(proveedores.router, prefix="/api/v1")
 app.include_router(notas_proveedor.router, prefix="/api/v1")
+app.include_router(notas_suplidor.router, prefix="/api/v1")
 app.include_router(productos.router, prefix="/api/v1/productos")
 app.include_router(
     productos.router,

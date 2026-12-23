@@ -31,6 +31,7 @@ import 'empleados_screen.dart';
 import 'food_screen.dart';
 import 'hardware_screen.dart';
 import 'proveedores_screen.dart';
+import 'supplier_note_creator_screen.dart';
 import 'login_screen.dart';
 
 /// Modo Ganado / Rancho: animales con genealogía y almacén de pastura.
@@ -609,6 +610,10 @@ class _RanchoScreenState extends State<RanchoScreen> {
                   await BackupDialog.show(context, api: _api, theme: _theme);
                 case 'proveedores':
                   await Navigator.of(context).push(ProveedoresScreen.route());
+                case 'nota_proveedor':
+                  await Navigator.of(
+                    context,
+                  ).push(SupplierNoteCreatorScreen.route(api: _api));
                 case 'guia':
                   await OnboardingDialog.show(context);
                 case 'salir':
@@ -694,6 +699,11 @@ class _RanchoScreenState extends State<RanchoScreen> {
                 'proveedores',
                 Icons.local_shipping_outlined,
                 'Proveedores',
+              ),
+              _ajuste(
+                'nota_proveedor',
+                Icons.note_add_outlined,
+                'Generar Nota de Proveedor',
               ),
               _ajuste('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
               _ajuste('salir', Icons.logout_rounded, 'Cerrar sesión'),

@@ -143,6 +143,14 @@ async def check_store_write_access(
     """
     if rol == "superadmin":
         return
+    ruta = request.url.path.rstrip("/")
+    # Herramientas gratuitas que no escriben en la tienda: transcribir voz y
+    # armar una nota de proveedor. El rate limit de IA sigue protegiendo Groq.
+    if ruta in {
+        "/api/v1/voice/transcribe",
+        "/api/v1/supplier-notes/parse-voice",
+    }:
+        return
     # El panel /admin valida el rol por su cuenta: un no-superadmin debe
     # recibir 403, no el 402 de suscripción.
     if request.url.path.startswith("/api/v1/admin"):

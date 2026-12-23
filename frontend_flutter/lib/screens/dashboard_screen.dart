@@ -30,6 +30,7 @@ import '../services/offline_queue.dart';
 import '../services/assistant_bridge.dart';
 import '../utils/cambiar_modo.dart';
 import '../utils/formatters.dart';
+import '../utils/importar_nota_malife.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/category_dropdown.dart';
 import '../widgets/glass_container.dart';
@@ -48,6 +49,7 @@ import 'empleados_screen.dart';
 import 'login_screen.dart';
 import 'proveedores_screen.dart';
 import 'reportes_dashboard_screen.dart';
+import 'supplier_note_creator_screen.dart';
 
 /// Pantalla 2: dashboard de una sola vista con búsqueda, acciones y grid.
 class DashboardScreen extends StatefulWidget {
@@ -320,6 +322,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _abrirEscanerNota() =>
       Navigator.of(context).push(InvoiceScannerScreen.route(api: _api));
+
+  Future<void> _importarNotaMalife() async {
+    final nota = await importarNotaMalife(context, _api);
+    if (!mounted || nota == null) return;
+    await Navigator.of(
+      context,
+    ).push(InvoiceScannerScreen.route(api: _api, inicial: nota));
+    if (mounted) await _cargar();
+  }
+
+  Future<void> _abrirCreadorNota() =>
+      Navigator.of(context).push(SupplierNoteCreatorScreen.route(api: _api));
 
   Future<void> _abrirAgregar() async {
     final creado = await AddProductDialog.show(
@@ -935,6 +949,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             await _abrirRespaldo();
           case 'proveedores':
             await Navigator.of(context).push(ProveedoresScreen.route());
+          case 'nota_proveedor':
+            await _abrirCreadorNota();
           case 'modo':
             final modo = await cambiarModoNegocio(context, _api);
             if (!mounted) {
@@ -1038,6 +1054,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
         item('proveedores', Icons.local_shipping_outlined, 'Proveedores'),
+        item(
+          'nota_proveedor',
+          Icons.note_add_outlined,
+          'Generar Nota de Proveedor',
+        ),
         item('idioma', Icons.language_rounded, AppSettings.t('idioma_region')),
         item('guia', Icons.help_outline_rounded, AppSettings.t('ver_guia')),
         item('salir', Icons.logout_rounded, AppSettings.t('cerrar_sesion')),
@@ -1167,6 +1188,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
             fontSize: 12.5,
             padding: const EdgeInsets.symmetric(vertical: 10),
             onPressed: _abrirEscanerNota,
+          ),
+          const SizedBox(height: 6),
+          GlassButton(
+            label: 'Importar archivo MaLife (.json)',
+            icon: Icons.upload_file_outlined,
+            fontSize: 12.5,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: _importarNotaMalife,
+          ),
+          const SizedBox(height: 6),
+          GlassButton(
+            label: 'Generar Nota de Proveedor (gratis)',
+            icon: Icons.note_add_outlined,
+            fontSize: 12.5,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: _abrirCreadorNota,
           ),
           if (!horizontal && !dense) ...[
             const Spacer(),

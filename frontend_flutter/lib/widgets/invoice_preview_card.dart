@@ -210,12 +210,24 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
           ),
           const SizedBox(height: 5),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                'Costo ${fila.base.costo.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 10, color: AppTheme.mint),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Costo ${fila.base.costo.toStringAsFixed(2)}',
+                    style: const TextStyle(fontSize: 10, color: AppTheme.mint),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Venta ×${widget.multiplier.toStringAsFixed(2)}',
+                    style: const TextStyle(fontSize: 8.5, color: AppTheme.mint),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: _CampoNota(
                   fieldKey: ValueKey('nota-precio-$index'),

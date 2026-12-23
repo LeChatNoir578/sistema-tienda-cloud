@@ -33,6 +33,7 @@ import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
 import 'login_screen.dart';
 import 'proveedores_screen.dart';
+import 'supplier_note_creator_screen.dart';
 import 'hardware_screen.dart';
 import 'rancho_screen.dart';
 import 'corte_meseros_screen.dart';
@@ -752,6 +753,10 @@ class _FoodScreenState extends State<FoodScreen> {
                   await _abrirRespaldo();
                 case 'proveedores':
                   await Navigator.of(context).push(ProveedoresScreen.route());
+                case 'nota_proveedor':
+                  await Navigator.of(
+                    context,
+                  ).push(SupplierNoteCreatorScreen.route(api: _api));
                 case 'modo':
                   final modo = await cambiarModoNegocio(context, _api);
                   if (!mounted) {
@@ -870,6 +875,11 @@ class _FoodScreenState extends State<FoodScreen> {
                 'proveedores',
                 Icons.local_shipping_outlined,
                 'Proveedores',
+              ),
+              _ajusteItem(
+                'nota_proveedor',
+                Icons.note_add_outlined,
+                'Generar Nota de Proveedor',
               ),
               _ajusteItem('idioma', Icons.language_rounded, 'Idioma y Región'),
               _ajusteItem(

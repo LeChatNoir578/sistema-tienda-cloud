@@ -10,3 +10,11 @@ void descargarArchivo(String nombre, String contenido, String mime) {
     ..download = nombre;
   anchor.click();
 }
+
+/// Descarga bytes (PDF, imágenes) en el navegador.
+void descargarBytes(String nombre, List<int> bytes, String mime) {
+  final anchor = web.HTMLAnchorElement()
+    ..href = 'data:$mime;base64,${base64Encode(bytes)}'
+    ..download = nombre;
+  anchor.click();
+}

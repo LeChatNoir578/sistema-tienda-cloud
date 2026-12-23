@@ -1060,6 +1060,25 @@ class InvoiceApplyOut(BaseModel):
     message: str = ""
 
 
+class SupplierNoteVoiceRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+    lang: str = "es"
+
+
+class SupplierNoteItemOut(BaseModel):
+    name: str = ""
+    quantity: float = 1
+    unit_cost: float = 0
+    suggested_price: Optional[float] = None
+    subtotal: float = 0
+
+
+class SupplierNoteParseOut(BaseModel):
+    supplier_name: Optional[str] = None
+    items: list[SupplierNoteItemOut] = Field(default_factory=list)
+    total: float = 0
+
+
 # ---------------------------------------------------------------------------
 # Turnos y corte por mesero (Modo Comida)
 # ---------------------------------------------------------------------------

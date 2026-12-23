@@ -89,6 +89,57 @@ class NotaProveedorParse {
   }
 }
 
+/// Renglón del creador de notas del proveedor.
+class NotaCreadorItem {
+  const NotaCreadorItem({
+    required this.name,
+    this.quantity = 1,
+    this.unitCost = 0,
+    this.suggestedPrice,
+    this.subtotal = 0,
+  });
+
+  final String name;
+  final double quantity;
+  final double unitCost;
+  final double? suggestedPrice;
+  final double subtotal;
+
+  factory NotaCreadorItem.fromJson(Map<String, dynamic> json) {
+    return NotaCreadorItem(
+      name: (json['name'] ?? '').toString(),
+      quantity: (json['quantity'] as num?)?.toDouble() ?? 1,
+      unitCost: (json['unit_cost'] as num?)?.toDouble() ?? 0,
+      suggestedPrice: (json['suggested_price'] as num?)?.toDouble(),
+      subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+/// Respuesta del creador de notas (subtotales y total ya calculados).
+class NotaCreador {
+  const NotaCreador({
+    this.supplierName,
+    this.items = const <NotaCreadorItem>[],
+    this.total = 0,
+  });
+
+  final String? supplierName;
+  final List<NotaCreadorItem> items;
+  final double total;
+
+  factory NotaCreador.fromJson(Map<String, dynamic> json) {
+    return NotaCreador(
+      supplierName: json['supplier_name']?.toString(),
+      items: ((json['items'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => NotaCreadorItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      total: (json['total'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
 /// Resultado de aplicar la nota al inventario.
 class NotaAplicada {
   const NotaAplicada({

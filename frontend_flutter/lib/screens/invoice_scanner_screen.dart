@@ -16,12 +16,15 @@ import '../widgets/landscape_background.dart';
 
 /// Flujo de una foto: nota de proveedor -> precios con margen -> guardar.
 class InvoiceScannerScreen extends StatefulWidget {
-  const InvoiceScannerScreen({super.key, this.api});
+  const InvoiceScannerScreen({super.key, this.api, this.inicial});
 
   final ApiService? api;
 
-  static Route<void> route({ApiService? api}) =>
-      instantRoute<void>(InvoiceScannerScreen(api: api));
+  /// Nota ya interpretada (por ejemplo, importada de un .malife.json).
+  final NotaProveedorParse? inicial;
+
+  static Route<void> route({ApiService? api, NotaProveedorParse? inicial}) =>
+      instantRoute<void>(InvoiceScannerScreen(api: api, inicial: inicial));
 
   @override
   State<InvoiceScannerScreen> createState() => _InvoiceScannerScreenState();
@@ -48,6 +51,15 @@ class _InvoiceScannerScreenState extends State<InvoiceScannerScreen> {
     super.initState();
     _propioApi = widget.api == null;
     _api = widget.api ?? ApiService();
+    final inicial = widget.inicial;
+    if (inicial != null) {
+      _nota = inicial;
+      _redondear = inicial.redondear;
+      _multiplicador.text = inicial.multiplicador.toStringAsFixed(2);
+      if ((inicial.proveedor ?? '').isNotEmpty) {
+        _proveedor.text = inicial.proveedor!;
+      }
+    }
   }
 
   @override
