@@ -51,6 +51,7 @@ const Map<String, String> _accionesLegibles = <String, String>{
   'mode_changed': 'Cambió tipo de negocio',
   'subscription_activated': 'Activó / renovó suscripción',
   'subscription_expired': 'Venció suscripción',
+  'voice_burst_create': 'Registró lote por IA',
   'support_access': 'Acceso de soporte',
   'reset_access': 'Restableció acceso',
 };

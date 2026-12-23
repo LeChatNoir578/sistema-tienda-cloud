@@ -1,7 +1,7 @@
 name: sistema_tienda_cloud
 description: "MaLife: punto de venta para tienda, comida y rancho (Flutter Web / móvil)."
 publish_to: "none"
-version: 2.41.0+1
+version: 2.42.0+1
 
 environment:
   sdk: ^3.12.2

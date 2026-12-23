@@ -3141,6 +3141,173 @@ void main() {
     ]);
   });
 
+  testWidgets('La burbuja IA previsualiza y guarda una ráfaga editable', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Test',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'lifetime',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final cuenta = Cuenta();
+    Map<String, dynamic>? agenteBody;
+    Map<String, dynamic>? confirmBody;
+    var comandoLlamado = false;
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path.endsWith('/voice/agent')) {
+        agenteBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'reply': 'Detecté 4 registros',
+            'actions': [
+              {
+                'type': 'create_product',
+                'payload': {
+                  'name': 'Coca-Cola 600',
+                  'quantity': 10,
+                  'price': 18,
+                  'unit': 'pza',
+                },
+                'missing_fields': [],
+              },
+              {
+                'type': 'create_product',
+                'payload': {
+                  'name': 'Galletas Marías',
+                  'quantity': 8,
+                  'price': null,
+                  'unit': 'pza',
+                },
+                'missing_fields': ['price'],
+              },
+              {
+                'type': 'create_product',
+                'payload': {'name': 'Arroz 1 kg', 'quantity': 5, 'price': 28},
+                'missing_fields': [],
+              },
+              {
+                'type': 'create_product',
+                'payload': {'name': 'Aceite', 'quantity': 3, 'price': 45},
+                'missing_fields': [],
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'POST' && path.endsWith('/voice/agent/confirm')) {
+        confirmBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'saved_count': 3,
+            'message': 'Listo: 3 registros guardados.',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/assistant/command')) {
+        comandoLlamado = true;
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+
+    AssistantBridge.instance.registrar(
+      'rafaga',
+      AssistantContexto(
+        cuenta: cuenta,
+        catalogo: () => const [],
+        api: api,
+        refrescar: () {},
+      ),
+    );
+    addTearDown(() => AssistantBridge.instance.desregistrar('rafaga'));
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        builder: (context, child) => Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            AssistantFloatingBubble(navigatorKey: navigatorKey),
+          ],
+        ),
+        home: const Scaffold(body: Text('inicio')),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.auto_awesome));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.enterText(
+      find.byType(TextField).last,
+      '10 cocas a 18, 8 galletas a 20, 5 arroz a 28, 3 aceite a 45',
+    );
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(agenteBody, isNotNull);
+    expect(comandoLlamado, isFalse);
+    expect(find.text('Detecté 4 registros'), findsOneWidget);
+    expect(find.text('Guardar todos (4)'), findsOneWidget);
+
+    // El precio faltante se resalta en ámbar.
+    final precioFaltante = tester.widget<TextField>(
+      find.byKey(const ValueKey('lote-precio-1')),
+    );
+    expect(
+      precioFaltante.decoration!.fillColor,
+      AppTheme.acentoHardware.withValues(alpha: 0.12),
+    );
+
+    // Edita nombre/precio y quita el cuarto registro.
+    await tester.enterText(
+      find.byKey(const ValueKey('lote-nombre-0')),
+      'Coca editada',
+    );
+    await tester.enterText(find.byKey(const ValueKey('lote-precio-1')), '21');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('lote-quitar-3')));
+    await tester.pump();
+    expect(find.text('Detecté 3 registros'), findsOneWidget);
+    expect(find.text('Guardar todos (3)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('lote-guardar')));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(confirmBody, isNotNull);
+    final acciones = (confirmBody!['actions'] as List)
+        .cast<Map<String, dynamic>>();
+    expect(acciones, hasLength(3));
+    expect(acciones[0]['payload']['name'], 'Coca editada');
+    expect(acciones[1]['payload']['price'], 21);
+    expect(find.text('Listo: 3 registros guardados.'), findsOneWidget);
+  });
+
   test('Edad del ganado en años, meses y días', () {
     expect(
       edadTexto(DateTime(2025, 9, 21), hasta: DateTime(2026, 12, 21)),

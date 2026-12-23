@@ -1860,6 +1860,40 @@ class ApiService {
     return AssistantResponse.fromJson(Map<String, dynamic>.from(data));
   }
 
+  /// Agente de registros en ráfaga: devuelve todos los ítems detectados.
+  Future<List<AgentAction>> agenteVoz(String texto, {String? lang}) async {
+    final data = await _request(
+      'POST',
+      '/voice/agent',
+      body: {'text': texto, 'lang': lang ?? AppSettings.language},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del agente.');
+    }
+    return ((data['actions'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((item) => AgentAction.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  /// Guarda el lote editado con un solo viaje al backend.
+  Future<({int savedCount, String message})> confirmarAgenteVoz(
+    List<AgentAction> acciones,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/voice/agent/confirm',
+      body: {'actions': acciones.map((a) => a.toJson()).toList()},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al guardar el lote.');
+    }
+    return (
+      savedCount: (data['saved_count'] as num?)?.toInt() ?? 0,
+      message: (data['message'] ?? 'Listo.').toString(),
+    );
+  }
+
   Future<ResumenReportes> getResumenReportes() async {
     final data = await _request('GET', '/reportes/resumen');
     if (data is! Map) {

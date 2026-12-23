@@ -7,10 +7,12 @@ import '../config/api_config.dart';
 import '../config/app_settings.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/subscription_modal.dart';
+import '../models/asistente.dart';
 import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../services/assistant_dispatcher.dart';
 import '../theme/app_theme.dart';
+import 'action_preview_card.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/voice_record_button.dart';
@@ -206,6 +208,9 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
   bool _enviando = false;
   String _estado = 'inactivo';
   String? _error;
+  List<AgentAction>? _lote;
+  bool _guardandoLote = false;
+  String? _errorLote;
 
   @override
   void dispose() {
@@ -243,6 +248,42 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     }
   }
 
+  /// Heurística ligera: varios números o separadores sugieren una lista.
+  bool _pareceRafaga(String texto) {
+    final numeros = RegExp(r'\d+').allMatches(texto).length;
+    final palabras = RegExp(
+      r'\b(?:un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte)\b',
+      caseSensitive: false,
+    ).allMatches(texto).length;
+    final separadores = RegExp(r'[,;]').allMatches(texto).length;
+    return numeros + palabras >= 2 || separadores >= 1;
+  }
+
+  Future<void> _guardarLote(List<AgentAction> acciones) async {
+    final contexto = AssistantBridge.instance.actual;
+    if (contexto == null || acciones.isEmpty) return;
+    setState(() {
+      _guardandoLote = true;
+      _errorLote = null;
+    });
+    try {
+      final resultado = await contexto.api.confirmarAgenteVoz(acciones);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      messenger.showSnackBar(SnackBar(content: Text(resultado.message)));
+      contexto.refrescar();
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _errorLote = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorLote = 'No se pudo guardar el lote.');
+      }
+    } finally {
+      if (mounted) setState(() => _guardandoLote = false);
+    }
+  }
+
   Future<void> _enviar(String texto) async {
     final comando = texto.trim();
     final contexto = AssistantBridge.instance.actual;
@@ -253,6 +294,36 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
       _enviando = true;
       _error = null;
     });
+
+    // Lista con varios ítems: primero se intenta el agente de ráfaga.
+    if (_pareceRafaga(comando)) {
+      try {
+        final lote = await contexto.api.agenteVoz(comando);
+        if (!mounted) return;
+        if (lote.isNotEmpty) {
+          _texto.clear();
+          setState(() {
+            _lote = lote;
+            _errorLote = null;
+            _enviando = false;
+          });
+          return;
+        }
+      } on ApiException catch (error) {
+        if (error.statusCode == 402) {
+          if (mounted) {
+            setState(() {
+              _error = error.message;
+              _enviando = false;
+            });
+          }
+          return;
+        }
+        // Otros fallos del agente: sigue el flujo normal del asistente.
+      } catch (_) {
+        // Continúa con el flujo tradicional.
+      }
+    }
 
     // En Comida o Ganado el comando lo ejecuta la pantalla correspondiente.
     final ejecutar = contexto.ejecutarComida ?? contexto.ejecutarGanado;
@@ -317,6 +388,9 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
   @override
   Widget build(BuildContext context) {
     final contexto = AssistantBridge.instance.actual;
+    final maxAlto = _lote != null
+        ? MediaQuery.sizeOf(context).height * 0.75
+        : widget.maxAlto;
     return Padding(
       padding: EdgeInsets.only(
         left: 10,
@@ -324,7 +398,7 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
         bottom: MediaQuery.viewInsetsOf(context).bottom + 10,
       ),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: widget.maxAlto),
+        constraints: BoxConstraints(maxHeight: maxAlto),
         child: SingleChildScrollView(
           child: GlassContainer(
             padding: const EdgeInsets.all(14),
@@ -405,34 +479,49 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
                     onPressed: _enviando ? null : () => _enviar(_texto.text),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final sugerencia in _sugerencias)
-                      ActionChip(
-                        backgroundColor: const Color(0xCC1C3D42),
-                        side: const BorderSide(color: AppTheme.glassBorder),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        label: Text(
-                          sugerencia,
-                          style: const TextStyle(
-                            color: AppTheme.ivory,
-                            fontSize: 12,
+                if (_lote != null) ...[
+                  const SizedBox(height: 8),
+                  ActionPreviewCard(
+                    key: ObjectKey(_lote),
+                    actions: _lote!,
+                    guardando: _guardandoLote,
+                    error: _errorLote,
+                    onGuardar: _guardarLote,
+                    onCancelar: () => setState(() {
+                      _lote = null;
+                      _errorLote = null;
+                    }),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final sugerencia in _sugerencias)
+                        ActionChip(
+                          backgroundColor: const Color(0xCC1C3D42),
+                          side: const BorderSide(color: AppTheme.glassBorder),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
                           ),
+                          label: Text(
+                            sugerencia,
+                            style: const TextStyle(
+                              color: AppTheme.ivory,
+                              fontSize: 12,
+                            ),
+                          ),
+                          onPressed: _enviando
+                              ? null
+                              : () {
+                                  _texto.text = sugerencia;
+                                  _enviar(sugerencia);
+                                },
                         ),
-                        onPressed: _enviando
-                            ? null
-                            : () {
-                                _texto.text = sugerencia;
-                                _enviar(sugerencia);
-                              },
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   GlassErrorBox(message: _error!),

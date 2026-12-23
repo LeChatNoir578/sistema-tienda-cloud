@@ -10,14 +10,21 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from .. import config
+from ..auditoria import registrar_auditoria
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user, require_modo
+from ..dependencies import (
+    get_current_modo,
+    get_current_tienda,
+    get_current_user,
+    require_modo,
+)
 from ..ferreteria_service import filtro_anaqueles, nombre_anaquel
 from ..models import (
     FoodAssistantOut,
@@ -36,6 +43,12 @@ from ..models import (
     VoiceParseFood,
     VoiceParseProduct,
     VoiceParsedProduct,
+    VoiceAgentAction,
+    VoiceAgentConfirmOut,
+    VoiceAgentConfirmRequest,
+    VoiceAgentRequest,
+    VoiceAgentResponse,
+    CATEGORIA_GENERAL,
 )
 
 logger = logging.getLogger("sistema_tienda.voz")
@@ -975,4 +988,319 @@ async def parse_hardware(
         project_name=_texto(datos.get("project_name")),
         items=items,
         new_product=nueva,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Agente de registros en ráfaga (burbuja de IA)
+# ---------------------------------------------------------------------------
+TIPOS_AGENTE = {
+    "retail": "create_product",
+    "hardware": "create_product",
+    "food": "create_menu_item",
+    "livestock": "create_animal",
+}
+
+_GIRO_AGENTE = {
+    "retail": "tienda de abarrotes",
+    "hardware": "ferretería",
+    "food": "restaurante / comida",
+    "livestock": "rancho / ganado",
+}
+
+_PLANTILLA_AGENTE = """Eres el asistente de registros de un punto de venta.
+El negocio está en modo __MODO__ (__GIRO__).
+
+Convierte la frase del usuario en una LISTA de registros nuevos.
+Devuelve SOLO un objeto JSON con esta forma:
+{"reply": "texto corto", "actions": [
+  {"type": "__TIPO__",
+   "payload": {"name": "texto", "quantity": 1, "price": 0,
+               "unit": "pza", "category": null, "notes": null,
+               "species": null, "breed": null, "sex": null,
+               "weight_kg": null},
+   "missing_fields": []}
+]}
+
+Reglas obligatorias:
+- En este modo el type SIEMPRE es "__TIPO__".
+- Crea UN action por CADA artículo, platillo o animal enumerado.
+  Nunca descartes los demás por uno incompleto.
+- No inventes nombres, precios ni cantidades. Si falta un dato ponlo
+  null y agrégalo a missing_fields ("name", "price" o "quantity").
+- quantity son las existencias o unidades; price es el precio unitario.
+- Para animales: name es el arete/nombre, usa species, breed, sex y
+  weight_kg si se mencionan. Para platillos: name y price.
+- Si la frase no enumera registros nuevos, devuelve "actions": [].
+- Máximo 30 actions.
+- El reply debe estar en el idioma __LANG__ (es, en, ur).
+
+Ejemplo: "Tengo 15 cocas de 600 a 18, 8 galletas Marías a 20"
+{"reply": "Detecté 2 registros", "actions": [
+ {"type": "create_product",
+  "payload": {"name": "Coca-Cola 600", "quantity": 15, "price": 18,
+              "unit": "pza"},
+  "missing_fields": []},
+ {"type": "create_product",
+  "payload": {"name": "Galletas Marías", "quantity": 8, "price": 20,
+              "unit": "pza"},
+  "missing_fields": []}
+]}
+"""
+
+
+def _sistema_agente(modo: str, lang: str) -> str:
+    tipo = TIPOS_AGENTE.get(modo, "create_product")
+    return (
+        _PLANTILLA_AGENTE.replace("__MODO__", modo)
+        .replace("__GIRO__", _GIRO_AGENTE.get(modo, modo))
+        .replace("__TIPO__", tipo)
+        .replace("__LANG__", lang)
+    )
+
+
+def _texto_agente(valor: Any) -> Optional[str]:
+    if valor is None:
+        return None
+    limpio = str(valor).strip()
+    return limpio or None
+
+
+def _numero_agente(valor: Any, defecto: float = 0) -> float:
+    if valor is None:
+        return defecto
+    try:
+        return round(float(str(valor).replace(",", ".")), 3)
+    except (TypeError, ValueError):
+        return defecto
+
+
+def _numero_opcional(valor: Any) -> Optional[float]:
+    """Número del dictado o None si falta / no se entiende."""
+    if valor is None:
+        return None
+    try:
+        return round(float(str(valor).replace(",", ".")), 3)
+    except (TypeError, ValueError):
+        return None
+
+
+@router.post("/agent", response_model=VoiceAgentResponse)
+async def agente_voz(
+    payload: VoiceAgentRequest,
+    modo: str = Depends(get_current_modo),
+) -> VoiceAgentResponse:
+    """Detecta varios registros en una sola frase (sin guardarlos aún)."""
+    if not config.GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El dictado no está configurado en el servidor.",
+        )
+    lang = payload.lang if payload.lang in ("es", "en", "ur") else "es"
+    try:
+        datos = await _chat_json(
+            payload.text,
+            _sistema_agente(modo, lang),
+            "No se pudo entender la lista. Intenta de nuevo.",
+        )
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="El asistente tardó demasiado. Intenta de nuevo.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo interpretar la ráfaga")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo entender la lista. Intenta de nuevo.",
+        ) from exc
+
+    tipo = TIPOS_AGENTE.get(modo, "create_product")
+    acciones: list[VoiceAgentAction] = []
+    for bruta in (datos.get("actions") or [])[:30]:
+        if not isinstance(bruta, dict):
+            continue
+        crudo = bruta.get("payload")
+        p = crudo if isinstance(crudo, dict) else {}
+        nombre = _texto_agente(p.get("name") or p.get("tag_id")) or ""
+        cantidad = _numero_opcional(p.get("quantity"))
+        precio = _numero_opcional(p.get("price"))
+        faltantes: list[str] = []
+        for campo in bruta.get("missing_fields") or []:
+            limpio = _texto_agente(campo)
+            if limpio and limpio not in faltantes:
+                faltantes.append(limpio)
+        if not nombre and "name" not in faltantes:
+            faltantes.append("name")
+        if precio is None and "price" not in faltantes:
+            faltantes.append("price")
+        if cantidad is None and "quantity" not in faltantes:
+            faltantes.append("quantity")
+
+        acciones.append(
+            VoiceAgentAction(
+                type=tipo,
+                payload={
+                    "name": nombre,
+                    "quantity": cantidad if cantidad is not None else 1,
+                    "price": precio,
+                    "unit": _texto_agente(p.get("unit")),
+                    "category": _texto_agente(p.get("category")),
+                    "notes": _texto_agente(p.get("notes")),
+                    "species": _texto_agente(p.get("species")),
+                    "breed": _texto_agente(p.get("breed")),
+                    "sex": _texto_agente(p.get("sex")),
+                    "weight_kg": (
+                        _numero_agente(p.get("weight_kg"), 0)
+                        if p.get("weight_kg") is not None
+                        else None
+                    ),
+                },
+                missing_fields=faltantes,
+            )
+        )
+
+    respuesta = _texto_agente(datos.get("reply")) or (
+        f"Detecté {len(acciones)} registros" if acciones else "No detecté registros nuevos."
+    )
+    return VoiceAgentResponse(reply=respuesta, actions=acciones)
+
+
+@router.post("/agent/confirm", response_model=VoiceAgentConfirmOut)
+async def confirmar_agente_voz(
+    payload: VoiceAgentConfirmRequest,
+    tienda_id: str = Depends(get_current_tienda),
+    modo: str = Depends(get_current_modo),
+    usuario: dict = Depends(get_current_user),
+) -> VoiceAgentConfirmOut:
+    """Guarda el lote editado con insert_many, siempre en la tienda actual."""
+    esperado = TIPOS_AGENTE.get(modo, "create_product")
+    if any(a.type != esperado for a in payload.actions):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Los registros no corresponden al giro actual.",
+        )
+
+    ahora = datetime.now(timezone.utc)
+    documentos: list[dict[str, Any]] = []
+    for accion in payload.actions:
+        p = accion.payload or {}
+        nombre = str(p.get("name") or "").strip()
+        if not nombre:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Completa el nombre de todos los registros.",
+            )
+        cantidad = max(0, int(round(_numero_agente(p.get("quantity"), 1))))
+        precio = max(0.0, round(_numero_agente(p.get("price"), 0), 2))
+        unidad = _texto_agente(p.get("unit")) or "pza"
+        if unidad not in ("pza", "metro", "kg", "litro", "caja", "bulto"):
+            unidad = "pza"
+        notas = _texto_agente(p.get("notes"))
+
+        if modo in ("retail", "hardware"):
+            categoria = _texto_agente(p.get("category")) or (
+                "Ferretería" if modo == "hardware" else CATEGORIA_GENERAL
+            )
+            documentos.append(
+                {
+                    "tienda_id": tienda_id,
+                    "store_id": tienda_id,
+                    "business_mode": modo,
+                    "nombre": nombre,
+                    "codigo_barras": None,
+                    "cantidad": cantidad,
+                    "precio_venta": precio,
+                    "categoria": categoria,
+                    "especificaciones": None,
+                    "needs_completion": precio <= 0,
+                    "is_free_item": False,
+                    "client_tx_id": None,
+                    "modulo": modo,
+                    "sku": None,
+                    "brand": None,
+                    "size_spec": None,
+                    "location": None,
+                    "shelf_id": None,
+                    "unit_type": unidad,
+                    "bulk_pack_size": None,
+                    "supplier": None,
+                    "min_stock": None,
+                    "busqueda": f"{nombre} {categoria}".casefold(),
+                    "actualizado_en": ahora,
+                }
+            )
+        elif modo == "food":
+            categoria = _texto_agente(p.get("category")) or "General"
+            documentos.append(
+                {
+                    "tienda_id": tienda_id,
+                    "store_id": tienda_id,
+                    "business_mode": "food",
+                    "name": nombre,
+                    "category": categoria,
+                    "price": precio,
+                    "cost": 0.0,
+                    "available": True,
+                    "modifier_groups": [],
+                    "notes": notas,
+                    "created_at": ahora,
+                    "updated_at": ahora,
+                }
+            )
+        else:
+            sexo = _texto_agente(p.get("sex")) or "unknown"
+            if sexo not in ("female", "male", "unknown"):
+                sexo = "unknown"
+            documentos.append(
+                {
+                    "tienda_id": tienda_id,
+                    "store_id": tienda_id,
+                    "business_mode": "livestock",
+                    "tag_id": nombre,
+                    "species": _texto_agente(p.get("species")) or "Borrego",
+                    "breed": _texto_agente(p.get("breed")) or "",
+                    "weight_kg": max(
+                        0.0, _numero_agente(p.get("weight_kg"), 0)
+                    ),
+                    "birth_date": None,
+                    "photo_base64": None,
+                    "notes": notas,
+                    "status": "active",
+                    "sale_price": None,
+                    "sold_at": None,
+                    "sex": sexo,
+                    "mother_id": None,
+                    "father_id": None,
+                    "created_at": ahora,
+                    "updated_at": ahora,
+                }
+            )
+
+    try:
+        if modo in ("retail", "hardware"):
+            resultado = await get_db().productos.insert_many(documentos)
+        elif modo == "food":
+            resultado = await get_db().menu_items.insert_many(documentos)
+        else:
+            resultado = await get_db().livestock.insert_many(documentos)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo guardar la ráfaga")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="No se pudieron guardar los registros. Intenta de nuevo.",
+        ) from exc
+
+    total = len(resultado.inserted_ids)
+    await registrar_auditoria(
+        "voice_burst_create",
+        actor=usuario,
+        store_id=tienda_id,
+        details={"count": total, "business_mode": modo},
+    )
+    return VoiceAgentConfirmOut(
+        saved_count=total,
+        message=f"Listo: {total} registros guardados.",
     )

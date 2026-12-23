@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Dict, Literal, Optional, Union
+from typing import Any, Dict, Literal, Optional, Union
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
@@ -1131,6 +1131,35 @@ class AssistantAction(BaseModel):
 class AssistantResponse(BaseModel):
     reply: str
     actions: list[AssistantAction] = Field(default_factory=list)
+
+
+class VoiceAgentRequest(BaseModel):
+    """Frase libre que puede contener varios registros."""
+
+    text: str = Field(min_length=1, max_length=2000)
+    lang: str = "es"
+
+
+class VoiceAgentAction(BaseModel):
+    """Un registro detectado, con sus datos y campos faltantes."""
+
+    type: str = "create_product"
+    payload: dict[str, Any] = Field(default_factory=dict)
+    missing_fields: list[str] = Field(default_factory=list, max_length=12)
+
+
+class VoiceAgentResponse(BaseModel):
+    reply: str = ""
+    actions: list[VoiceAgentAction] = Field(default_factory=list)
+
+
+class VoiceAgentConfirmRequest(BaseModel):
+    actions: list[VoiceAgentAction] = Field(min_length=1, max_length=50)
+
+
+class VoiceAgentConfirmOut(BaseModel):
+    saved_count: int = 0
+    message: str = ""
 
 
 # ---------------------------------------------------------------------------
