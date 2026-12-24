@@ -695,11 +695,12 @@ class _RanchoScreenState extends State<RanchoScreen> {
                 _ajuste('margen', Icons.percent_rounded, 'Margen de precios'),
               if (ApiConfig.isOwner)
                 _ajuste('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
-              _ajuste(
-                'proveedores',
-                Icons.local_shipping_outlined,
-                'Proveedores',
-              ),
+              if (ApiConfig.proveedoresDisponibles)
+                _ajuste(
+                  'proveedores',
+                  Icons.local_shipping_outlined,
+                  'Proveedores',
+                ),
               _ajuste(
                 'nota_proveedor',
                 Icons.note_add_outlined,

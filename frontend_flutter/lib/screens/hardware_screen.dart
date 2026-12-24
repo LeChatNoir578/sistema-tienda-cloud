@@ -631,6 +631,16 @@ class _HardwareScreenState extends State<HardwareScreen> {
               ],
             ),
           ),
+          if (ApiConfig.proveedoresDisponibles) ...[
+            GlassIconButton(
+              key: const ValueKey('proveedores-directo'),
+              icon: Icons.local_shipping_outlined,
+              tooltip: 'Proveedores',
+              onPressed: () =>
+                  Navigator.of(context).push(ProveedoresScreen.route()),
+            ),
+            const SizedBox(width: 8),
+          ],
           PopupMenuButton<String>(
             tooltip: 'Ajustes',
             color: const Color(0xF21C3D42),
@@ -752,11 +762,12 @@ class _HardwareScreenState extends State<HardwareScreen> {
                 _ajuste('margen', Icons.percent_rounded, 'Margen de precios'),
               if (ApiConfig.isOwner)
                 _ajuste('respaldo', Icons.backup_outlined, 'Respaldo de datos'),
-              _ajuste(
-                'proveedores',
-                Icons.local_shipping_outlined,
-                'Proveedores',
-              ),
+              if (ApiConfig.proveedoresDisponibles)
+                _ajuste(
+                  'proveedores',
+                  Icons.local_shipping_outlined,
+                  'Proveedores',
+                ),
               _ajuste(
                 'nota_proveedor',
                 Icons.note_add_outlined,

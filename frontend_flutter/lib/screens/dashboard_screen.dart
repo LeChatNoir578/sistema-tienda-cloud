@@ -895,6 +895,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(width: 10),
           Tooltip(message: 'Abrir cuenta de cobro', child: _buildCuentaChip()),
+          if (ApiConfig.proveedoresDisponibles) ...[
+            const SizedBox(width: 8),
+            GlassIconButton(
+              key: const ValueKey('proveedores-directo'),
+              icon: Icons.local_shipping_outlined,
+              tooltip: 'Proveedores',
+              onPressed: () =>
+                  Navigator.of(context).push(ProveedoresScreen.route()),
+            ),
+          ],
           const SizedBox(width: 8),
           _buildAjustesMenu(),
         ],
@@ -1053,7 +1063,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             AppSettings.t('respaldo_datos'),
           ),
         ],
-        item('proveedores', Icons.local_shipping_outlined, 'Proveedores'),
+        if (ApiConfig.proveedoresDisponibles)
+          item('proveedores', Icons.local_shipping_outlined, 'Proveedores'),
         item(
           'nota_proveedor',
           Icons.note_add_outlined,

@@ -725,6 +725,16 @@ class _FoodScreenState extends State<FoodScreen> {
               ],
             ),
           ),
+          if (ApiConfig.proveedoresDisponibles) ...[
+            GlassIconButton(
+              key: const ValueKey('proveedores-directo'),
+              icon: Icons.local_shipping_outlined,
+              tooltip: 'Proveedores',
+              onPressed: () =>
+                  Navigator.of(context).push(ProveedoresScreen.route()),
+            ),
+            const SizedBox(width: 8),
+          ],
           PopupMenuButton<String>(
             tooltip: 'Ajustes',
             color: const Color(0xF21C3D42),
@@ -871,11 +881,12 @@ class _FoodScreenState extends State<FoodScreen> {
                   'Respaldo de datos',
                 ),
               ],
-              _ajusteItem(
-                'proveedores',
-                Icons.local_shipping_outlined,
-                'Proveedores',
-              ),
+              if (ApiConfig.proveedoresDisponibles)
+                _ajusteItem(
+                  'proveedores',
+                  Icons.local_shipping_outlined,
+                  'Proveedores',
+                ),
               _ajusteItem(
                 'nota_proveedor',
                 Icons.note_add_outlined,

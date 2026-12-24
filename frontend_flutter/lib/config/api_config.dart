@@ -227,6 +227,10 @@ class ApiConfig {
   /// Empleados no se muestra en Ganado (sí en retail, food y hardware).
   static bool get empleadosDisponibles => effectiveBusinessMode != 'livestock';
 
+  /// Proveedores se muestra en retail, food y hardware; oculto en Ganado.
+  static bool get proveedoresDisponibles =>
+      effectiveBusinessMode != 'livestock';
+
   /// Activa o limpia la vista previa; sólo un superadmin puede activarla.
   static void setPreviewBusinessMode(String? modo) {
     final limpio = (modo ?? '').trim();

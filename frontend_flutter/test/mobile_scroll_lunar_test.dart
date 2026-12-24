@@ -6333,12 +6333,16 @@ void main() {
         storeId: 's1',
       );
       expect(ApiConfig.empleadosDisponibles, isTrue);
+      expect(ApiConfig.proveedoresDisponibles, isTrue);
       await ApiConfig.setBusinessMode('food');
       expect(ApiConfig.empleadosDisponibles, isTrue);
+      expect(ApiConfig.proveedoresDisponibles, isTrue);
       await ApiConfig.setBusinessMode('hardware');
       expect(ApiConfig.empleadosDisponibles, isTrue);
+      expect(ApiConfig.proveedoresDisponibles, isTrue);
       await ApiConfig.setBusinessMode('livestock');
       expect(ApiConfig.empleadosDisponibles, isFalse);
+      expect(ApiConfig.proveedoresDisponibles, isFalse);
 
       // La vista previa manda sobre el modo real.
       await ApiConfig.saveSession(
@@ -6350,8 +6354,10 @@ void main() {
       );
       ApiConfig.setPreviewBusinessMode('livestock');
       expect(ApiConfig.empleadosDisponibles, isFalse);
+      expect(ApiConfig.proveedoresDisponibles, isFalse);
       ApiConfig.setPreviewBusinessMode(null);
       expect(ApiConfig.empleadosDisponibles, isTrue);
+      expect(ApiConfig.proveedoresDisponibles, isTrue);
     },
   );
 
@@ -6398,6 +6404,8 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    // Botón directo visible en el encabezado, sin abrir Ajustes.
+    expect(find.byKey(const ValueKey('proveedores-directo')), findsOneWidget);
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -6441,7 +6449,85 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Empleados'), findsNothing);
-    expect(find.text('Proveedores'), findsOneWidget);
+    expect(find.text('Proveedores'), findsNothing);
+    expect(find.byIcon(Icons.local_shipping_outlined), findsNothing);
+    expect(find.byKey(const ValueKey('proveedores-directo')), findsNothing);
+  });
+
+  testWidgets('Tienda: botón directo de Proveedores en el encabezado', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'has_seen_onboarding': true,
+    });
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Tienda Sol',
+      role: 'owner',
+      employeeName: 'Dueño',
+      businessMode: 'retail',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path.endsWith('/productos')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/categories')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'GET' && path.endsWith('/suppliers')) {
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: GlassThemeScope(
+          theme: ScreenTheme.dashboardFallback,
+          child: DashboardScreen(api: ApiService(client: client)),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // Visible sin abrir Ajustes.
+    expect(find.byKey(const ValueKey('proveedores-directo')), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('proveedores-directo')),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('proveedores-directo')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // La ruta crea su propio ApiService (sin mock): basta comprobar que
+    // navegó a la agenda (el botón de alta siempre se dibuja).
+    expect(find.text('+ Nuevo proveedor'), findsOneWidget);
+    expect(find.text('Agenda de llegadas y seguimiento'), findsOneWidget);
   });
 
   testWidgets('ActionPreviewCard muestra create_category', (tester) async {
