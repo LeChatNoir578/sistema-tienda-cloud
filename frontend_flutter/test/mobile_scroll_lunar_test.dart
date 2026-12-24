@@ -3136,14 +3136,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Asistente'), findsOneWidget);
-    // Panel expandido (~70 % de la pantalla) con rostro, botón Hablar y
-    // campo compacto; sin el menú viejo de chips.
+    // Círculo grande centrado (sin BottomSheet): diámetro según lado menor
+    // (800x1000 -> tope 300) con rostro protagonista, botón Hablar y texto.
     expect(find.byKey(const ValueKey('assistant-panel')), findsOneWidget);
     expect(
-      tester.getSize(find.byKey(const ValueKey('assistant-panel'))).height,
-      closeTo(1000 * 0.70, 1),
+      tester
+          .getSize(find.byKey(const ValueKey('assistant-circle-expandido')))
+          .width,
+      closeTo(300, 1),
     );
+    expect(find.byKey(const ValueKey('assistant-backdrop')), findsOneWidget);
     expect(find.byKey(const ValueKey('assistant-face-idle')), findsOneWidget);
     expect(find.text('Hablar'), findsOneWidget);
     expect(find.text('Agregar producto'), findsNothing);
@@ -6528,6 +6530,91 @@ void main() {
     // navegó a la agenda (el botón de alta siempre se dibuja).
     expect(find.text('+ Nuevo proveedor'), findsOneWidget);
     expect(find.text('Agenda de llegadas y seguimiento'), findsOneWidget);
+  });
+
+  testWidgets('Burbuja expandida: fuera o X la encogen al borde', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 't',
+      tienda: 'Tienda Sol',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 'store1',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final client = MockClient((request) async => http.Response('{}', 404));
+    final api = ApiService(client: client);
+    AssistantBridge.instance.registrar(
+      'circulo',
+      AssistantContexto(
+        cuenta: Cuenta(),
+        catalogo: () => const [],
+        api: api,
+        refrescar: () {},
+      ),
+    );
+    addTearDown(() => AssistantBridge.instance.desregistrar('circulo'));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        builder: (context, child) => Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            AssistantFloatingBubble(navigatorKey: navigatorKey),
+          ],
+        ),
+        home: const Scaffold(body: Text('inicio')),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('assistant-circle-expandido')))
+          .width,
+      closeTo(390 * 0.68, 1),
+    );
+    expect(find.byKey(const ValueKey('assistant-face-idle')), findsOneWidget);
+
+    // Tocar fuera del círculo (fondo oscurecido) lo encoge de vuelta.
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.byKey(const ValueKey('assistant-circle-expandido')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('assistant-bubble-face')), findsOneWidget);
+
+    // Reabrir y cerrar con la X.
+    await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.byKey(const ValueKey('assistant-circle-expandido')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('assistant-close')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.byKey(const ValueKey('assistant-circle-expandido')),
+      findsNothing,
+    );
   });
 
   testWidgets('ActionPreviewCard muestra create_category', (tester) async {

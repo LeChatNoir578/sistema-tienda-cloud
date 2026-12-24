@@ -38,10 +38,10 @@ class VoiceRecordButton extends StatefulWidget {
   final ValueChanged<String>? onEstado;
 
   @override
-  State<VoiceRecordButton> createState() => _VoiceRecordButtonState();
+  State<VoiceRecordButton> createState() => VoiceRecordButtonState();
 }
 
-class _VoiceRecordButtonState extends State<VoiceRecordButton> {
+class VoiceRecordButtonState extends State<VoiceRecordButton> {
   final AudioRecorder _grabador = AudioRecorder();
 
   Timer? _reloj;
@@ -91,6 +91,16 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  /// Alterna grabar/detener: lo usa el círculo expandido del asistente.
+  Future<void> alternar() async {
+    if (_procesando) return;
+    if (_grabando) {
+      await _detener();
+    } else {
+      await _iniciar();
+    }
   }
 
   Future<void> _iniciar() async {

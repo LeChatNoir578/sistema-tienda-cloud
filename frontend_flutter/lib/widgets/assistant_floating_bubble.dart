@@ -12,6 +12,7 @@ import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../services/assistant_dispatcher.dart';
 import '../services/category_service.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
@@ -40,6 +41,15 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
   Offset _pos = const Offset(1, 0.72); // normalizado (0..1)
   Offset? _arrastre;
   bool _activo = false;
+  bool _mostrarExpandido = false;
+  final GlobalKey<VoiceRecordButtonState> _vozKey =
+      GlobalKey<VoiceRecordButtonState>();
+
+  /// Contexto dentro del Navigator (para diálogos) desde el overlay.
+  BuildContext get _contextoNav =>
+      widget.navigatorKey.currentContext ?? context;
+
+  void _alternarVoz() => _vozKey.currentState?.alternar();
 
   @override
   void initState() {
@@ -53,11 +63,19 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
   void dispose() {
     AssistantBridge.instance.removeListener(_reconstruir);
     ApiConfig.modeRevision.removeListener(_reconstruir);
+    _texto.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   void _reconstruir() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (AssistantBridge.instance.actual == null) {
+        _activo = false;
+        _mostrarExpandido = false;
+      }
+    });
   }
 
   Future<void> _cargarPosicion() async {
@@ -83,145 +101,27 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
     }
   }
 
-  Future<void> _abrir() async {
-    final navigator = widget.navigatorKey.currentContext;
-    if (navigator == null || AssistantBridge.instance.actual == null) {
-      return;
-    }
-    // En vista previa o plan vencido el panel sí se abre: la interpretación,
-    // consultas y cálculos son de solo lectura. El backend responde 402 al
-    // confirmar escrituras y entonces se muestra SubscriptionModal.
-    setState(() => _activo = true);
-    final tema =
-        GlassThemeScope.maybeOf(navigator) ?? ScreenTheme.dashboardFallback;
-    await showModalBottomSheet<void>(
-      context: navigator,
-      isScrollControlled: true,
-      barrierColor: Colors.black.withValues(alpha: 0.55),
-      backgroundColor: Colors.transparent,
-      useSafeArea: true,
-      builder: (_) =>
-          GlassThemeScope(theme: tema, child: const _AsistenteSheet()),
-    );
-    if (mounted) setState(() => _activo = false);
+  void _abrir() {
+    if (AssistantBridge.instance.actual == null) return;
+    // Vista previa/plan vencido: el círculo sí se abre (solo lectura IA);
+    // el backend responde 402 al confirmar y se muestra SubscriptionModal.
+    setState(() {
+      _activo = true;
+      _mostrarExpandido = true;
+    });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // Mientras el panel está abierto la burbuja se oculta para no tapar su
-    // contenido; reaparece al cerrarlo.
-    if (AssistantBridge.instance.actual == null || _activo) {
-      return const SizedBox.shrink();
-    }
-    final size = MediaQuery.sizeOf(context);
-    final acento = AppTheme.accentActual;
-    final actual =
-        _arrastre ??
-        Offset(
-          _pos.dx <= 0.5 ? 12 : size.width - _tamano - 12,
-          (_pos.dy * size.height).clamp(80.0, size.height - _tamano - 120),
-        );
-
-    return Stack(
-      children: [
-        Positioned(
-          left: actual.dx,
-          top: actual.dy,
-          child: GestureDetector(
-            onTap: _abrir,
-            onPanStart: (_) => setState(() => _arrastre = actual),
-            onPanUpdate: (detalle) {
-              setState(() {
-                _arrastre = Offset(
-                  (_arrastre!.dx + detalle.delta.dx).clamp(
-                    6.0,
-                    size.width - _tamano - 6,
-                  ),
-                  (_arrastre!.dy + detalle.delta.dy).clamp(
-                    70.0,
-                    size.height - _tamano - 90,
-                  ),
-                );
-              });
-            },
-            onPanEnd: (_) {
-              final soltado = _arrastre ?? actual;
-              setState(() {
-                _pos = Offset(
-                  soltado.dx + _tamano / 2 < size.width / 2 ? 0 : 1,
-                  (soltado.dy / size.height).clamp(0.0, 1.0),
-                );
-                _arrastre = null;
-              });
-              _guardarPosicion();
-            },
-            child: Semantics(
-              button: true,
-              label: 'Asistente',
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                width: _tamano,
-                height: _tamano,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppTheme.velvetBlack.withValues(alpha: 0.94),
-                  border: Border.all(color: acento, width: _activo ? 2.6 : 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: acento.withValues(alpha: 0.24),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                    const BoxShadow(
-                      color: Color(0x40000000),
-                      blurRadius: 8,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: AssistantFace(
-                    key: const ValueKey('assistant-bubble-face'),
-                    state: _activo
-                        ? AssistantFaceState.listening
-                        : AssistantFaceState.idle,
-                    size: 38,
-                    accent: acento,
-                    compact: true,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+  void _cerrar() {
+    if (!mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _activo = false);
+    Future<void>.delayed(const Duration(milliseconds: 270), () {
+      if (mounted && !_activo) {
+        setState(() => _mostrarExpandido = false);
+      }
+    });
   }
-}
 
-class _Turno {
-  const _Turno({
-    required this.esUsuario,
-    this.texto = '',
-    this.calculos = const <AgentAction>[],
-  });
-
-  final bool esUsuario;
-  final String texto;
-  final List<AgentAction> calculos;
-}
-
-/// Panel conversacional del asistente: rostro expresivo, botón Hablar
-/// protagonista, campo compacto, historial corto para seguimientos, resultados
-/// de calculadora grandes y confirmación visual de acciones encadenadas.
-class _AsistenteSheet extends StatefulWidget {
-  const _AsistenteSheet();
-
-  @override
-  State<_AsistenteSheet> createState() => _AsistenteSheetState();
-}
-
-class _AsistenteSheetState extends State<_AsistenteSheet> {
   final TextEditingController _texto = TextEditingController();
   final ScrollController _scroll = ScrollController();
 
@@ -236,13 +136,6 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
   String? _errorAcciones;
   bool _estadoExito = false;
   bool _necesitaAclaracion = false;
-
-  @override
-  void dispose() {
-    _texto.dispose();
-    _scroll.dispose();
-    super.dispose();
-  }
 
   String _tr(String es, String en, String ur) => switch (AppSettings.language) {
     'en' => en,
@@ -363,14 +256,16 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
         if (!mounted) return;
       }
       final messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context).pop();
+      _accionesPendientes = null;
+      _cerrar();
       messenger.showSnackBar(SnackBar(content: Text(resultado.message)));
       contexto.refrescar();
     } on ApiException catch (error) {
       if (!mounted) return;
       if (error.statusCode == 402) {
         setState(() => _guardando = false);
-        await SubscriptionModal.show(context, api: contexto.api);
+        _cerrar();
+        await SubscriptionModal.show(_contextoNav, api: contexto.api);
         return;
       }
       setState(() {
@@ -397,6 +292,9 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     String comando,
     AssistantContexto contexto,
   ) async {
+    // El formulario/diálogo externo vive en el Navigator raíz, debajo de
+    // la burbuja: se encoge primero para no tapar su contenido.
+    _cerrar();
     try {
       final ejecutar =
           contexto.ejecutarComida ??
@@ -407,7 +305,7 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
         if (!mounted) return true;
         _texto.clear();
         final messenger = ScaffoldMessenger.of(context);
-        Navigator.of(context).pop();
+        _cerrar();
         messenger.showSnackBar(SnackBar(content: Text(respuesta)));
         return true;
       }
@@ -433,10 +331,10 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
         (accion) => accion.requiresConfirmation,
       );
 
-      await ejecutarAcciones(context, respuesta.actions);
+      await ejecutarAcciones(_contextoNav, respuesta.actions);
       if (!mounted) return true;
       if (!requiereConfirmacion) {
-        Navigator.of(context).pop();
+        _cerrar();
       }
       messenger.showSnackBar(SnackBar(content: Text(respuesta.reply)));
       return true;
@@ -571,7 +469,8 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
           _enviando = false;
           _error = error.message;
         });
-        await SubscriptionModal.show(context, api: contexto.api);
+        _cerrar();
+        await SubscriptionModal.show(_contextoNav, api: contexto.api);
         return;
       }
       final puedeRespaldar =
@@ -612,162 +511,198 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// Contenido bajo el círculo grande: estado, historial corto, acciones,
+  /// dictado y texto. Sin BottomSheet ni BackdropFilter (fluidez en 4 GB).
+  Widget _buildExpandido({
+    required Size size,
+    required double diametro,
+    required double insets,
+  }) {
     final contexto = AssistantBridge.instance.actual;
-    final size = MediaQuery.sizeOf(context);
-    final insets = MediaQuery.viewInsetsOf(context).bottom;
-    final disponible = size.height - insets - 16;
-    // Panel expandido (~70 % de la pantalla) que se encoge con el teclado.
-    final alto = math.min(size.height * 0.70, math.max(220.0, disponible));
-
+    final acento = AppTheme.accentActual;
+    final escuchando = _estadoVoz == 'escuchando';
     return Padding(
-      padding: EdgeInsets.fromLTRB(8, 0, 8, insets + 8),
-      child: SizedBox(
-        key: const ValueKey('assistant-panel'),
-        height: alto,
-        child: GlassContainer(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-          borderRadius: 24,
-          blur: 0,
-          showShadow: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      key: const ValueKey('assistant-panel'),
+      padding: EdgeInsets.fromLTRB(16, 10, 16, insets + 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _titulo,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.ivory,
-                      ),
-                    ),
-                  ),
-                  GlassIconButton(
-                    icon: Icons.close_rounded,
-                    size: 44,
-                    iconSize: 20,
-                    tooltip: 'Cerrar',
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: _scroll,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(child: AssistantFace(state: _faceState, size: 74)),
-                      const SizedBox(height: 2),
-                      Text(
-                        _estadoTexto,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.mint,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      if (_turnos.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          child: Text(
-                            _tr(
-                              'Pregúntame precios, ventas, stock o pídeme '
-                                  'varias cosas en una sola frase.',
-                              'Ask me prices, sales, stock or give me several '
-                                  'requests in one sentence.',
-                              'مجھ سے قیمتیں، فروخت، اسٹاک پوچھیں یا ایک ہی '
-                                  'جملے میں کئی کام دیں۔',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.3,
-                              color: AppTheme.mint.withValues(alpha: 0.85),
-                            ),
-                          ),
-                        ),
-                      for (final turno in _turnos) _construirTurno(turno),
-                      if (_accionesPendientes != null) ...[
-                        const SizedBox(height: 6),
-                        ActionPreviewCard(
-                          key: ObjectKey(_accionesPendientes),
-                          actions: _accionesPendientes!,
-                          guardando: _guardando,
-                          error: _errorAcciones,
-                          onGuardar: _confirmar,
-                          onCancelar: () => setState(() {
-                            _accionesPendientes = null;
-                            _errorAcciones = null;
-                            _estadoExito = false;
-                          }),
-                        ),
-                      ],
-                      if (_error != null) ...[
-                        const SizedBox(height: 8),
-                        GlassErrorBox(message: _error!),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              if (contexto != null)
-                VoiceRecordButton(
-                  key: const ValueKey('assistant-hablar'),
-                  api: contexto.api,
-                  label: _hablarLabel,
-                  destacado: true,
-                  onEstado: (estado) {
-                    if (!mounted) return;
-                    setState(() {
-                      _estadoVoz = estado;
-                      if (estado == 'escuchando' || estado == 'procesando') {
-                        _error = null;
-                      }
-                    });
-                  },
-                  onText: _enviar,
-                ),
-              const SizedBox(height: 6),
-              GlassTextField(
-                key: const ValueKey('assistant-texto'),
-                controller: _texto,
-                hint: _placeholder,
-                icon: Icons.chat_bubble_outline_rounded,
-                textInputAction: TextInputAction.send,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                onSubmitted: _enviar,
-                suffix: GlassIconButton(
-                  icon: _enviando
-                      ? Icons.hourglass_top_rounded
-                      : Icons.send_rounded,
-                  size: 38,
-                  iconSize: 18,
-                  tooltip: 'Enviar',
-                  onPressed: _enviando ? null : () => _enviar(_texto.text),
-                ),
+              GlassIconButton(
+                key: const ValueKey('assistant-close'),
+                icon: Icons.close_rounded,
+                size: 40,
+                iconSize: 19,
+                tooltip: 'Cerrar',
+                onPressed: _cerrar,
               ),
             ],
           ),
-        ),
+          Center(
+            child: Semantics(
+              button: true,
+              label: escuchando
+                  ? _tr('Detener dictado', 'Stop dictation', 'بولنا بند کریں')
+                  : _titulo,
+              child: GestureDetector(
+                key: const ValueKey('assistant-circle-expandido'),
+                onTap: _alternarVoz,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  width: diametro,
+                  height: diametro,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF132E32), Color(0xFF334B51)],
+                    ),
+                    border: Border.all(
+                      color: acento,
+                      width: escuchando ? 3.2 : 2.4,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: acento.withValues(
+                          alpha: escuchando ? 0.45 : 0.28,
+                        ),
+                        blurRadius: escuchando ? 28 : 18,
+                        offset: const Offset(0, 6),
+                      ),
+                      const BoxShadow(
+                        color: Color(0x40000000),
+                        blurRadius: 22,
+                        offset: Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: AssistantFace(
+                      state: _faceState,
+                      size: diametro * 0.64,
+                      accent: acento,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _estadoTexto,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.calmingSpace,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_turnos.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        _tr(
+                          'Pregúntame precios, ventas, stock o pídeme '
+                              'varias cosas en una sola frase.',
+                          'Ask me prices, sales, stock or give me several '
+                              'requests in one sentence.',
+                          'مجھ سے قیمتیں، فروخت، اسٹاک پوچھیں یا ایک ہی '
+                              'جملے میں کئی کام دیں۔',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.3,
+                          color: AppColors.calmingSpace.withValues(alpha: 0.9),
+                        ),
+                      ),
+                    ),
+                  for (final turno in _turnos) _construirTurno(turno),
+                  if (_accionesPendientes != null) ...[
+                    const SizedBox(height: 6),
+                    ActionPreviewCard(
+                      key: ObjectKey(_accionesPendientes),
+                      actions: _accionesPendientes!,
+                      guardando: _guardando,
+                      error: _errorAcciones,
+                      onGuardar: _confirmar,
+                      onCancelar: () => setState(() {
+                        _accionesPendientes = null;
+                        _errorAcciones = null;
+                        _estadoExito = false;
+                      }),
+                    ),
+                  ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    GlassErrorBox(message: _error!),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (contexto != null)
+            KeyedSubtree(
+              key: const ValueKey('assistant-hablar'),
+              child: VoiceRecordButton(
+                key: _vozKey,
+                api: contexto.api,
+                label: _hablarLabel,
+                destacado: true,
+                onEstado: (estado) {
+                  if (!mounted) return;
+                  setState(() {
+                    _estadoVoz = estado;
+                    if (estado == 'escuchando' || estado == 'procesando') {
+                      _error = null;
+                    }
+                  });
+                },
+                onText: _enviar,
+              ),
+            ),
+          const SizedBox(height: 6),
+          GlassTextField(
+            key: const ValueKey('assistant-texto'),
+            controller: _texto,
+            hint: _placeholder,
+            icon: Icons.chat_bubble_outline_rounded,
+            textInputAction: TextInputAction.send,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 10,
+            ),
+            onSubmitted: _enviar,
+            suffix: GlassIconButton(
+              icon: _enviando
+                  ? Icons.hourglass_top_rounded
+                  : Icons.send_rounded,
+              size: 38,
+              iconSize: 18,
+              tooltip: 'Enviar',
+              onPressed: _enviando ? null : () => _enviar(_texto.text),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -860,4 +795,178 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    if (AssistantBridge.instance.actual == null) {
+      return const SizedBox.shrink();
+    }
+    final size = MediaQuery.sizeOf(context);
+    final acento = AppTheme.accentActual;
+    final insets = MediaQuery.viewInsetsOf(context).bottom;
+    // Círculo grande: 260–300 px según el lado menor (tope adaptable).
+    final diametro = (math.min(size.width, size.height) * 0.68).clamp(
+      240.0,
+      300.0,
+    );
+    final contextoNav = widget.navigatorKey.currentContext;
+    final tema = contextoNav == null
+        ? ScreenTheme.dashboardFallback
+        : (GlassThemeScope.maybeOf(contextoNav) ??
+              ScreenTheme.dashboardFallback);
+    final actual =
+        _arrastre ??
+        Offset(
+          _pos.dx <= 0.5 ? 12 : size.width - _tamano - 12,
+          (_pos.dy * size.height).clamp(80.0, size.height - _tamano - 120),
+        );
+
+    return Stack(
+      children: [
+        // Fondo oscurecido (sin BackdropFilter): tocar fuera cierra.
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: !_activo,
+            child: AnimatedOpacity(
+              opacity: _activo ? 1 : 0,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
+              child: GestureDetector(
+                key: const ValueKey('assistant-backdrop'),
+                onTap: _cerrar,
+                child: Container(color: Colors.black54),
+              ),
+            ),
+          ),
+        ),
+        // Círculo expandido al centro con el rostro protagonista.
+        if (_mostrarExpandido)
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !_activo,
+              child: AnimatedOpacity(
+                opacity: _activo ? 1 : 0,
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOutCubic,
+                child: AnimatedScale(
+                  scale: _activo ? 1 : 0.92,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.center,
+                  child: GlassThemeScope(
+                    theme: tema,
+                    // La burbuja vive sobre el Navigator: el Overlay local
+                    // da ancestro a Tooltip/diálogos del contenido expandido.
+                    child: Overlay(
+                      initialEntries: [
+                        OverlayEntry(
+                          builder: (context) => Material(
+                            type: MaterialType.transparency,
+                            child: _buildExpandido(
+                              size: size,
+                              diametro: diametro,
+                              insets: insets,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        // Burbuja pequeña en el borde (se encoge al expandir).
+        Positioned(
+          left: actual.dx,
+          top: actual.dy,
+          child: IgnorePointer(
+            ignoring: _activo,
+            child: AnimatedScale(
+              scale: _activo ? 0 : 1,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
+              child: GestureDetector(
+                onTap: _abrir,
+                onPanStart: (_) => setState(() => _arrastre = actual),
+                onPanUpdate: (detalle) {
+                  setState(() {
+                    _arrastre = Offset(
+                      (_arrastre!.dx + detalle.delta.dx).clamp(
+                        6.0,
+                        size.width - _tamano - 6,
+                      ),
+                      (_arrastre!.dy + detalle.delta.dy).clamp(
+                        70.0,
+                        size.height - _tamano - 90,
+                      ),
+                    );
+                  });
+                },
+                onPanEnd: (_) {
+                  final soltado = _arrastre ?? actual;
+                  setState(() {
+                    _pos = Offset(
+                      soltado.dx + _tamano / 2 < size.width / 2 ? 0 : 1,
+                      (soltado.dy / size.height).clamp(0.0, 1.0),
+                    );
+                    _arrastre = null;
+                  });
+                  _guardarPosicion();
+                },
+                child: Semantics(
+                  button: true,
+                  label: 'Asistente',
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOutCubic,
+                    width: _tamano,
+                    height: _tamano,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppTheme.velvetBlack.withValues(alpha: 0.94),
+                      border: Border.all(color: acento, width: 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: acento.withValues(alpha: 0.24),
+                          blurRadius: 12,
+                          offset: const Offset(0, 3),
+                        ),
+                        const BoxShadow(
+                          color: Color(0x40000000),
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: AssistantFace(
+                        key: const ValueKey('assistant-bubble-face'),
+                        state: AssistantFaceState.idle,
+                        size: 38,
+                        accent: acento,
+                        compact: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Turno {
+  const _Turno({
+    required this.esUsuario,
+    this.texto = '',
+    this.calculos = const <AgentAction>[],
+  });
+
+  final bool esUsuario;
+  final String texto;
+  final List<AgentAction> calculos;
 }
