@@ -27,6 +27,7 @@ import 'package:sistema_tienda_cloud/dialogs/pricing_settings_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/create_category_dialog.dart';
 import 'package:sistema_tienda_cloud/dialogs/search_add_panel.dart';
 import 'package:sistema_tienda_cloud/dialogs/subscription_modal.dart';
+import 'package:sistema_tienda_cloud/utils/whatsapp.dart';
 import 'package:sistema_tienda_cloud/services/anaqueles_cache.dart';
 import 'package:sistema_tienda_cloud/services/category_service.dart';
 import 'package:sistema_tienda_cloud/services/empleados_cache.dart';
@@ -2640,6 +2641,18 @@ void main() {
     expect(AppSettings.telefonoCompleto('0300-1234567'), '923001234567');
     await AppSettings.configure(countryPhoneCode: '52');
     expect(AppSettings.telefonoCompleto('5512345678'), '525512345678');
+  });
+
+  test('Activación por WhatsApp usa el número real y codifica el texto', () {
+    expect(kNumeroSoporteWhatsApp, '524951037492');
+    const mensaje = 'Hola, quiero activar el plan Anual (ID: store-9)';
+    final enlace = enlaceWhatsApp(mensaje, telefono: kNumeroSoporteWhatsApp);
+    expect(
+      enlace,
+      'https://wa.me/524951037492?text=${Uri.encodeComponent(mensaje)}',
+    );
+    expect(enlace, isNot(contains(' ')));
+    expect(enlace, isNot(contains('+')));
   });
 
   testWidgets('La sección de productos cambia con el idioma', (tester) async {

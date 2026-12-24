@@ -9,9 +9,9 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/landscape_background.dart';
 
-/// Número de soporte para activar planes (lada de país, sin "+").
-/// Cámbialo por el número real de atención.
-const String kNumeroSoporteWhatsApp = '5215500000000';
+/// Número de soporte para activar planes por WhatsApp (código de país
+/// 52 + 10 dígitos, sin "+" ni espacios).
+const String kNumeroSoporteWhatsApp = '524951037492';
 
 /// Un plan de pago con sus precios por moneda.
 class _Plan {
