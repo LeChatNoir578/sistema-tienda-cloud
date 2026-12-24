@@ -78,7 +78,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.47.0",
+    version="2.47.1",
     lifespan=lifespan,
 )
 
@@ -182,6 +182,11 @@ _CABECERAS_SEGURIDAD = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Permissions-Policy": (
+        "camera=(self), microphone=(self), geolocation=(), payment=()"
+    ),
+    "Cache-Control": "no-store",
 }
 
 

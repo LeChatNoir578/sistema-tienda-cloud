@@ -27,7 +27,7 @@ from backend.models import (
     VoiceAgentRequest,
     VoiceParseProduct,
 )
-from backend.routes import ferreteria, voz
+from backend.routes import backup, categorias, ferreteria, voz
 from backend.security import create_access_token, decode_access_token
 
 
@@ -507,6 +507,56 @@ class VozRutasTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(producto["cantidad"], 10)
         self.assertEqual(producto["precio_venta"], 15)
         auditoria.assert_awaited_once()
+
+    def test_categorias_personalizadas_se_filtran_por_tienda(self):
+        esperado = {
+            "$or": [
+                {"base": True},
+                {"tienda_id": "tienda-a"},
+            ]
+        }
+        self.assertEqual(categorias.filtro_categorias("tienda-a"), esperado)
+        self.assertEqual(backup._filtro("categories", "tienda-a"), esperado)
+        self.assertEqual(
+            backup._filtro("products", "tienda-a"), {"tienda_id": "tienda-a"}
+        )
+
+    async def test_eliminar_categoria_ajena_responde_404(self):
+        oid = ObjectId()
+
+        class CategoriasFalsas:
+            deleted = False
+
+            async def find_one(self, query):
+                if (
+                    query.get("tienda_id") == "tienda-b"
+                    and query["_id"] == oid
+                    and query.get("base") == {"$ne": True}
+                ):
+                    return {
+                        "_id": oid,
+                        "nombre": "Privada",
+                        "base": False,
+                        "tienda_id": "tienda-b",
+                    }
+                return None
+
+            async def delete_one(self, query):
+                self.deleted = True
+                return SimpleNamespace(deleted_count=1)
+
+        cats = CategoriasFalsas()
+        with patch.object(
+            categorias,
+            "get_db",
+            return_value=SimpleNamespace(categories=cats),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                await categorias.eliminar_categoria(
+                    str(oid), tienda_id="tienda-a"
+                )
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertFalse(cats.deleted)
 
     def test_mime_audio_usa_extension_o_tipo_valido(self):
         self.assertEqual(

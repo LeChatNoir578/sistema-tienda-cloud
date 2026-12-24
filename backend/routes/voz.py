@@ -425,7 +425,13 @@ async def parse_product(
 
     categorias = [c for c in payload.categories if c.strip()]
     if not categorias:
-        documentos = await get_db().categories.find({}, {"nombre": 1}).to_list(None)
+        from .categorias import filtro_categorias
+
+        documentos = await (
+            get_db()
+            .categories.find(filtro_categorias(tienda_id), {"nombre": 1})
+            .to_list(None)
+        )
         categorias = [str(d.get("nombre", "")) for d in documentos]
 
     try:

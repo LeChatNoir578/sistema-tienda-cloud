@@ -74,6 +74,7 @@ async def _drop_legacy_indexes(db: AsyncIOMotorDatabase) -> None:
         "productos": ("ux_productos_codigo_barras",),
         "facturas": ("ux_facturas_folio",),
         "ventas_cuentas": ("ux_ventas_cuentas_folio",),
+        "categories": ("ux_categories_nombre_lower",),
     }
     for nombre_coleccion, indices in legacy.items():
         coleccion = db[nombre_coleccion]
@@ -136,9 +137,18 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_productos_tienda_anaquel",
     )
 
-    # Catálogo de categorías dinámicas (nombre único sin distinguir mayúsculas).
+    # Categorías base globales + categorías personalizadas por tienda.
     await db.categories.create_index(
-        "nombre_lower", unique=True, name="ux_categories_nombre_lower"
+        "nombre_lower",
+        unique=True,
+        name="ux_categories_base_nombre_lower",
+        partialFilterExpression={"base": True},
+    )
+    await db.categories.create_index(
+        [("tienda_id", ASCENDING), ("nombre_lower", ASCENDING)],
+        unique=True,
+        name="ux_categories_tienda_nombre_lower",
+        partialFilterExpression={"tienda_id": {"$type": "string"}},
     )
     await db.categories.create_index("nombre", name="ix_categories_nombre")
 

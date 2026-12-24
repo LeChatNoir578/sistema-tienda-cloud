@@ -10,7 +10,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 from ..database import get_db
-from ..dependencies import get_current_user, object_id_or_400
+from ..dependencies import (
+    get_current_tienda,
+    get_current_user,
+    object_id_or_400,
+)
 from ..models import CATEGORIA_GENERAL, CategoriaCreate, CategoriaOut, MensajeOut
 from ..serializers import doc_to_api
 
@@ -26,10 +30,28 @@ router_es = APIRouter()
 router_es.include_router(_rutas, prefix="/categorias", tags=["Categorías"])
 
 
+def filtro_categorias(tienda_id: str) -> dict:
+    """Categorías base (globales) + las propias de la tienda autenticada.
+
+    Las categorías personalizadas nunca se exponen ni se modifican entre
+    negocios distintos.
+    """
+    return {
+        "$or": [
+            {"base": True},
+            {"tienda_id": tienda_id},
+        ]
+    }
+
+
 @_rutas.get("", response_model=list[CategoriaOut])
-async def listar_categorias() -> list[CategoriaOut]:
+async def listar_categorias(
+    tienda_id: str = Depends(get_current_tienda),
+) -> list[CategoriaOut]:
     """Categorías ordenadas alfabéticamente; ``General / Otros`` al final."""
-    documentos = await get_db().categories.find({}).to_list(None)
+    documentos = await (
+        get_db().categories.find(filtro_categorias(tienda_id)).to_list(None)
+    )
     items = [CategoriaOut(**doc_to_api(doc)) for doc in documentos]
 
     def clave(categoria: CategoriaOut) -> tuple[int, str]:
@@ -42,13 +64,25 @@ async def listar_categorias() -> list[CategoriaOut]:
 @_rutas.post(
     "", response_model=CategoriaOut, status_code=status.HTTP_201_CREATED
 )
-async def crear_categoria(payload: CategoriaCreate) -> CategoriaOut:
-    """Crea una categoría nueva; 409 si ya existe (sin distinguir mayúsculas)."""
+async def crear_categoria(
+    payload: CategoriaCreate,
+    tienda_id: str = Depends(get_current_tienda),
+) -> CategoriaOut:
+    """Crea una categoría nueva; 409 si ya existe en esta tienda o es base."""
     db = get_db()
     nombre = payload.nombre
     nombre_lower = nombre.lower()
 
-    existente = await db.categories.find_one({"nombre_lower": nombre_lower})
+    existente = await db.categories.find_one(
+        {
+            "nombre_lower": nombre_lower,
+            "tienda_id": tienda_id,
+        }
+    )
+    if existente is None:
+        existente = await db.categories.find_one(
+            {"nombre_lower": nombre_lower, "base": True}
+        )
     if existente is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -59,6 +93,8 @@ async def crear_categoria(payload: CategoriaCreate) -> CategoriaOut:
         "nombre": nombre,
         "nombre_lower": nombre_lower,
         "base": False,
+        "tienda_id": tienda_id,
+        "store_id": tienda_id,
         "creado_en": datetime.now(timezone.utc),
     }
     try:
@@ -74,22 +110,21 @@ async def crear_categoria(payload: CategoriaCreate) -> CategoriaOut:
 
 
 @_rutas.delete("/{category_id}", response_model=MensajeOut)
-async def eliminar_categoria(category_id: str) -> MensajeOut:
-    """Elimina una categoría personalizada (las base se conservan)."""
-    oid: ObjectId = object_id_or_400(category_id)
+async def eliminar_categoria(
+    category_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> MensajeOut:
+    """Elimina una categoría personalizada propia (las base se conservan)."""
+    oid = object_id_or_400(category_id)
     db = get_db()
-    documento = await db.categories.find_one({"_id": oid})
+    filtro = {"_id": oid, "base": {"$ne": True}, "tienda_id": tienda_id}
+    documento = await db.categories.find_one(filtro)
     if documento is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Categoría no encontrada",
         )
-    if documento.get("base"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Las categorías base no se pueden eliminar.",
-        )
-    await db.categories.delete_one({"_id": oid})
+    await db.categories.delete_one(filtro)
     return MensajeOut(
         ok=True,
         mensaje=f"Categoría '{documento.get('nombre', '')}' eliminada",

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/api_config.dart';
 import '../utils/categorias.dart';
 import 'api_service.dart';
 
@@ -16,24 +17,35 @@ class CategoryService {
 
   static final CategoryService instance = CategoryService._();
 
-  static const String _prefsKey = 'categorias_cache_v1';
+  // La caché se aísla por tienda para no mostrar categorías de otro negocio
+  // que haya usado el mismo dispositivo.
+  static const String _prefsPrefix = 'categorias_cache_v2_';
+  static const String _prefsKeyVieja = 'categorias_cache_v1';
+  static String get _prefsKey =>
+      '$_prefsPrefix${ApiConfig.storeId ?? 'anon'}';
 
   final ValueNotifier<List<String>> categorias = ValueNotifier<List<String>>(
     kCategoriasTienda,
   );
 
   bool _cargado = false;
+  String? _claveCargada;
 
-  /// Carga la caché local (una vez) y luego intenta el backend.
+  /// Carga la caché local de la tienda actual y luego intenta el backend.
   Future<void> ensureLoaded(ApiService api) async {
-    if (_cargado) {
+    final clave = _prefsKey;
+    if (_cargado && _claveCargada == clave) {
       return;
     }
     _cargado = true;
+    _claveCargada = clave;
+    categorias.value = kCategoriasTienda;
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_prefsKey);
+      // Limpia la caché global de versiones anteriores.
+      await prefs.remove(_prefsKeyVieja);
+      final raw = prefs.getString(clave);
       if (raw != null && raw.isNotEmpty) {
         final lista = (jsonDecode(raw) as List)
             .map((item) => item.toString())

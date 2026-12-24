@@ -35,13 +35,21 @@ COLECCIONES: dict[str, str] = {
     "orders": "orders",
 }
 
-# `categories` es un catálogo global compartido: las demás son por tienda.
+# Las demás colecciones son por tienda; las categorías base son globales
+# y las personalizadas se filtran por la tienda autenticada.
 POR_TIENDA = {"products", "invoices", "debtors", "deposits", "orders"}
 
 MAX_SNAPSHOTS = 7
 
 
 def _filtro(clave: str, tienda_id: str) -> dict[str, Any]:
+    if clave == "categories":
+        return {
+            "$or": [
+                {"base": True},
+                {"tienda_id": tienda_id},
+            ]
+        }
     return {"tienda_id": tienda_id} if clave in POR_TIENDA else {}
 
 

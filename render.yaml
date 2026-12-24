@@ -52,6 +52,19 @@ services:
       # actualiza este valor y vuelve a desplegar el sitio estático.
       - key: API_BASE_URL
         value: https://sistema-tienda-api-q4v7.onrender.com
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(self), microphone=(self), geolocation=(), payment=()"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
     routes:
       - type: rewrite
         source: /*
