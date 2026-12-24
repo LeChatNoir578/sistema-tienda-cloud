@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_config.dart';
 import '../config/screen_theme.dart';
 import '../models/nota_proveedor.dart';
 import '../services/api_service.dart';
@@ -48,6 +49,7 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
     _propioApi = widget.api == null;
     _api = widget.api ?? ApiService();
     _filas.add(_FilaCreador());
+    _prellenarNombreProveedor();
   }
 
   @override
@@ -83,6 +85,68 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
     final fila = _filas.removeAt(index);
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => fila.dispose());
+  }
+
+  /// Prefilla el campo "Nombre del proveedor" con el nombre de la cuenta
+  /// del usuario logueado; el campo sigue editable.
+  Future<void> _prellenarNombreProveedor() async {
+    if (_proveedor.text.trim().isNotEmpty) return;
+    final local = _nombreCuentaLocal();
+    if (local != null && local.trim().isNotEmpty) {
+      _proveedor.text = local.trim();
+      return;
+    }
+    if (!ApiConfig.isAuthenticated) return;
+    try {
+      final perfil = await _api.getPerfil();
+      final desdePerfil = _nombreDesdePerfil(perfil);
+      if (desdePerfil != null && desdePerfil.trim().isNotEmpty) {
+        _proveedor.text = desdePerfil.trim();
+      }
+    } catch (_) {
+      // Sin perfil (sesión caducada): el campo queda editable en blanco.
+    }
+  }
+
+  /// Fuente local: username del usuario recordado o nombre de la tienda.
+  static String? _nombreCuentaLocal() {
+    final usuario = ApiConfig.usuarioGuardado.trim();
+    if (usuario.isNotEmpty) return usuario;
+    final tienda = ApiConfig.tienda?.trim() ?? '';
+    if (tienda.isNotEmpty) return tienda;
+    return null;
+  }
+
+  /// Extrae el nombre del perfil (`user.name` / `store.name` / `username`).
+  static String? _nombreDesdePerfil(Map<String, dynamic> perfil) {
+    final usuario = perfil['usuario'];
+    if (usuario is Map) {
+      for (final clave in const [
+        'name',
+        'nombre',
+        'display_name',
+        'username',
+      ]) {
+        final valor = usuario[clave];
+        if (valor is String && valor.trim().isNotEmpty) {
+          return valor.trim();
+        }
+      }
+    }
+    final store = perfil['store'];
+    if (store is Map) {
+      final valor = store['name'];
+      if (valor is String && valor.trim().isNotEmpty) {
+        return valor.trim();
+      }
+    }
+    for (final clave in const ['username', 'nombre_tienda', 'display_name']) {
+      final valor = perfil[clave];
+      if (valor is String && valor.trim().isNotEmpty) {
+        return valor.trim();
+      }
+    }
+    return null;
   }
 
   Future<void> _interpretar() async {
@@ -170,7 +234,7 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
     final ahora = DateTime.now();
     final contenido = codificarNotaProveedor(_notaJson(ahora: ahora));
     descargarArchivo(
-      nombreArchivoNotaProveedor(ahora),
+      nombreArchivoNotaProveedor(ahora, proveedor: _proveedor.text),
       contenido,
       'application/json',
     );
@@ -183,7 +247,11 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
     try {
       final bytes = await generarPdfNotaProveedor(_notaJson(ahora: ahora));
       descargarBytes(
-        nombreArchivoNotaProveedor(ahora, pdf: true),
+        nombreArchivoNotaProveedor(
+          ahora,
+          pdf: true,
+          proveedor: _proveedor.text,
+        ),
         bytes,
         'application/pdf',
       );
@@ -220,6 +288,7 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
                         children: [
                           Expanded(
                             child: GlassTextField(
+                              key: const ValueKey('creador-proveedor'),
                               controller: _proveedor,
                               hint: 'Nombre del proveedor',
                               icon: Icons.local_shipping_outlined,
@@ -252,22 +321,22 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
                       _buildTotal(),
                       const SizedBox(height: 10),
                       GlassButton(
-                        label: 'Descargar / Compartir archivo MaLife (.json)',
-                        icon: Icons.file_download_outlined,
+                        label: 'Descargar Nota (PDF)',
+                        icon: Icons.picture_as_pdf_outlined,
                         filled: true,
                         tint: AppTheme.accentActual,
                         foreground: AppTheme.onAccentActual,
                         fontSize: 13,
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        onPressed: _exportarJson,
+                        onPressed: _exportarPdf,
                       ),
                       const SizedBox(height: 8),
                       GlassButton(
-                        label: 'Descargar Nota en PDF',
-                        icon: Icons.picture_as_pdf_outlined,
-                        fontSize: 13,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        onPressed: _exportarPdf,
+                        label: 'Exportar para importar en MaLife (.json)',
+                        icon: Icons.file_download_outlined,
+                        fontSize: 12,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        onPressed: _exportarJson,
                       ),
                       const SizedBox(height: 20),
                     ],

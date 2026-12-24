@@ -27,10 +27,35 @@ String _fechaCorta(DateTime fecha) {
   return '${local.year}-${_dosDigitos(local.month)}-${_dosDigitos(local.day)}';
 }
 
-/// `nota_proveedor_YYYYMMDD.malife.json` o `nota_proveedor_YYYYMMDD.pdf`.
-String nombreArchivoNotaProveedor(DateTime fecha, {bool pdf = false}) {
-  final base = 'nota_proveedor_${_fechaCompacta(fecha)}';
-  return pdf ? '$base.pdf' : '$base.malife.json';
+/// Limpia el nombre para el nombre de archivo: conserva letras (incluidos
+/// acentos y ñ), números, guiones y guiones bajos; elimina espacios y
+/// caracteres especiales.
+String _sanitizarNombreArchivo(String nombre) {
+  return nombre.replaceAll(RegExp(r'[^a-zA-Z0-9_\-\u00C0-\u00FF]'), '');
+}
+
+/// `Nota_<Proveedor sanitizado>_<YYYYMMDD>.pdf` o `.malife.json`.
+String nombreArchivoNotaProveedor(
+  DateTime fecha, {
+  bool pdf = false,
+  String? proveedor,
+}) {
+  var base = 'Nota';
+  final nombre = (proveedor ?? '').trim();
+  if (nombre.isNotEmpty) {
+    base = 'Nota_${_sanitizarNombreArchivo(nombre)}';
+  }
+  final sufijo = '_${_fechaCompacta(fecha)}';
+  return pdf ? '$base$sufijo.pdf' : '$base$sufijo.malife.json';
+}
+
+/// `cantidad` sin decimales si es entero.
+String _cantidadTexto(num cantidad) {
+  final valor = cantidad.toDouble();
+  if (valor == valor.roundToDouble()) {
+    return valor.round().toString();
+  }
+  return valor.toString();
 }
 
 /// Construye la nota normalizada con subtotales y total ya calculados.
@@ -66,6 +91,7 @@ Map<String, dynamic> construirNotaProveedorJson({
     'schema': notaProveedorSchema,
     'generated_at': ahora.toIso8601String(),
     'supplier': proveedor.isEmpty ? null : proveedor,
+    'supplier_name': proveedor.isEmpty ? null : proveedor,
     'customer': cliente.isEmpty ? null : cliente,
     'items': renglones,
     'total': total,
@@ -76,15 +102,34 @@ Map<String, dynamic> construirNotaProveedorJson({
 String codificarNotaProveedor(Map<String, dynamic> nota) =>
     const JsonEncoder.withIndent('  ').convert(nota);
 
-/// Genera el PDF en memoria (tabla de productos, subtotales, total y pie).
+/// Genera el PDF en memoria: título "Nota de Pedido / Entrega", datos del
+/// proveedor (nombre, fecha, folio y cliente/tienda), tabla con las columnas
+/// Cantidad | Producto | Precio Unitario | Precio Sugerido | Subtotal,
+/// total general en negritas y pie de página.
 Future<List<int>> generarPdfNotaProveedor(Map<String, dynamic> nota) async {
   final items = ((nota['items'] as List?) ?? const [])
       .whereType<Map>()
       .map((e) => Map<String, dynamic>.from(e))
       .toList();
   final fecha = DateTime.tryParse((nota['generated_at'] ?? '').toString());
+  final ahora = fecha ?? DateTime.now();
   final proveedor = (nota['supplier'] ?? '').toString().trim();
   final cliente = (nota['customer'] ?? '').toString().trim();
+  final folio = 'NP-${_fechaCompacta(ahora)}-001';
+
+  final renglones = <List<dynamic>>[
+    for (final i in items)
+      <dynamic>[
+        _cantidadTexto((i['quantity'] as num?)?.toDouble() ?? 0),
+        (i['name'] ?? '').toString(),
+        formatMoney((i['unit_cost'] as num?)?.toDouble() ?? 0),
+        i['suggested_price'] == null
+            ? '-'
+            : formatMoney((i['suggested_price'] as num?)?.toDouble() ?? 0),
+        formatMoney((i['subtotal'] as num?)?.toDouble() ?? 0),
+      ],
+  ];
+  final total = (nota['total'] as num?)?.toDouble() ?? 0;
 
   final doc = pw.Document();
   doc.addPage(
@@ -102,33 +147,27 @@ Future<List<int>> generarPdfNotaProveedor(Map<String, dynamic> nota) async {
         ],
       ),
       build: (context) => [
-        pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            pw.Text(
-              'Nota de Proveedor',
-              style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
-            ),
-            pw.Text(
-              'MaLife',
-              style: pw.TextStyle(
-                fontSize: 22,
-                fontWeight: pw.FontWeight.bold,
-                color: PdfColors.grey400,
-              ),
-            ),
-          ],
+        pw.Text(
+          'Nota de Pedido / Entrega',
+          style: const pw.TextStyle(
+            fontSize: 20,
+            fontWeight: pw.FontWeight.bold,
+          ),
         ),
         pw.SizedBox(height: 4),
-        pw.Text(
-          fecha == null ? 'Fecha: -' : 'Fecha: ${_fechaCorta(fecha)}',
-          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
-        ),
         if (proveedor.isNotEmpty)
           pw.Text(
-            'Proveedor: $proveedor',
+            'Nombre del Proveedor: $proveedor',
             style: const pw.TextStyle(fontSize: 10),
           ),
+        pw.Text(
+          'Fecha: ${_fechaCorta(ahora)}',
+          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+        ),
+        pw.Text(
+          'Folio: $folio',
+          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+        ),
         if (cliente.isNotEmpty)
           pw.Text(
             'Cliente / tienda: $cliente',
@@ -137,45 +176,47 @@ Future<List<int>> generarPdfNotaProveedor(Map<String, dynamic> nota) async {
         pw.SizedBox(height: 10),
         pw.TableHelper.fromTextArray(
           headers: const [
+            'Cantidad',
             'Producto',
-            'Cant.',
-            'Unitario',
-            'Sugerido',
+            'Precio Unitario',
+            'Precio Sugerido',
             'Subtotal',
           ],
-          data: items
-              .map(
-                (i) => [
-                  (i['name'] ?? '').toString(),
-                  (i['quantity'] ?? 0).toString(),
-                  formatMoney((i['unit_cost'] as num?) ?? 0),
-                  i['suggested_price'] == null
-                      ? '-'
-                      : formatMoney((i['suggested_price'] as num?) ?? 0),
-                  formatMoney((i['subtotal'] as num?) ?? 0),
-                ],
-              )
-              .toList(),
-          headerStyle: pw.TextStyle(
+          data: renglones,
+          cellPadding: const pw.EdgeInsets.symmetric(
+            horizontal: 6,
+            vertical: 4,
+          ),
+          headerStyle: const pw.TextStyle(
             fontSize: 9,
             fontWeight: pw.FontWeight.bold,
           ),
-          cellStyle: const pw.TextStyle(fontSize: 8.5),
-          headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
+          cellStyle: const pw.TextStyle(fontSize: 9),
           cellAlignments: {
-            0: pw.Alignment.centerLeft,
-            1: pw.Alignment.center,
+            0: pw.Alignment.center,
+            1: pw.Alignment.centerLeft,
             2: pw.Alignment.centerRight,
             3: pw.Alignment.centerRight,
             4: pw.Alignment.centerRight,
           },
+          headerAlignments: {
+            0: pw.Alignment.center,
+            1: pw.Alignment.centerLeft,
+            2: pw.Alignment.centerRight,
+            3: pw.Alignment.centerRight,
+            4: pw.Alignment.centerRight,
+          },
+          border: pw.TableBorder.all(),
         ),
         pw.SizedBox(height: 10),
         pw.Align(
           alignment: pw.Alignment.centerRight,
           child: pw.Text(
-            'Total: ${formatMoney((nota['total'] as num?) ?? 0)}',
-            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+            'Total general: ${formatMoney(total)}',
+            style: const pw.TextStyle(
+              fontSize: 14,
+              fontWeight: pw.FontWeight.bold,
+            ),
           ),
         ),
       ],

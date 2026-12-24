@@ -314,6 +314,15 @@ class ApiService {
     await _request('GET', '/health', auth: false, timeout: timeout);
   }
 
+  /// Perfil del usuario autenticado (GET /auth/me).
+  Future<Map<String, dynamic>> getPerfil() async {
+    final data = await _request('GET', '/auth/me');
+    if (data is Map) {
+      return Map<String, dynamic>.from(data);
+    }
+    return const <String, dynamic>{};
+  }
+
   Future<LoginResult> login({
     required String username,
     required String password,

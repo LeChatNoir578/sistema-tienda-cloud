@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,7 @@ import 'package:sistema_tienda_cloud/services/api_service.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/formatters.dart';
 import 'package:sistema_tienda_cloud/utils/nota_malife.dart';
+import 'package:sistema_tienda_cloud/widgets/glass_container.dart';
 import 'package:sistema_tienda_cloud/utils/nota_proveedor_export.dart';
 
 Future<void> _pump(WidgetTester tester, Widget child) async {
@@ -30,6 +32,36 @@ Future<void> _pump(WidgetTester tester, Widget child) async {
 
 String _textoDe(WidgetTester tester, String key) =>
     tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
+
+/// Extrae el texto de un PDF: descifra el stream FlateDecode y reconstruye
+/// las palabras de los operadores `TJ`/`Tj`.
+String _textoPdf(List<int> bytes) {
+  final texto = latin1.decode(bytes, allowInvalid: true);
+  final m = RegExp(r'stream\r?\n').firstMatch(texto);
+  if (m == null) return '';
+  final inicio = m.end;
+  final fin = texto.indexOf('endstream', inicio);
+  if (fin < 0) return '';
+  final chunk = texto.substring(inicio, fin).trim();
+  final stream = List<int>.generate(chunk.length, (i) => chunk.codeUnitAt(i));
+  final contenido = String.fromCharCodes(ZLibCodec().decode(stream));
+  final palabras = <String>[];
+  for (final match in RegExp(r'\[([^\]]*)\]').allMatches(contenido)) {
+    for (final palabra in match.group(1)!.split(RegExp(r'\s+'))) {
+      final limpio = palabra.replaceAll('(', '').replaceAll(')', '');
+      if (limpio.isNotEmpty) palabras.add(limpio);
+    }
+  }
+  return palabras.join(' ');
+}
+
+/// Texto del campo "Nombre del proveedor" (clave `creador-proveedor`).
+String _proveedorDe(WidgetTester tester) {
+  final w = tester.widget<GlassTextField>(
+    find.byKey(const ValueKey('creador-proveedor')),
+  );
+  return w.controller!.text;
+}
 
 void main() {
   test(
@@ -55,6 +87,7 @@ void main() {
       expect(nota['schema'], 'malife_supplier_note_v1');
       expect((nota['generated_at'] as String).endsWith('Z'), isTrue);
       expect(nota['supplier'], 'Dental Supply');
+      expect(nota['supplier_name'], 'Dental Supply');
       expect(nota['customer'], 'Tienda Central');
       final items = (nota['items'] as List).cast<Map<String, dynamic>>();
       expect(items, hasLength(2));
@@ -65,13 +98,17 @@ void main() {
       expect(items[1]['subtotal'], 130.0);
       expect(nota['total'], 176.0);
 
+      expect(nombreArchivoNotaProveedor(ahora), 'Nota_20261223.malife.json');
+      expect(nombreArchivoNotaProveedor(ahora, pdf: true), 'Nota_20261223.pdf');
+      // El nombre del proveedor se limpia (espacios y especiales) en el
+      // nombre del archivo: Nota_DistribuidoraLópez_20261223.pdf
       expect(
-        nombreArchivoNotaProveedor(ahora),
-        'nota_proveedor_20261223.malife.json',
-      );
-      expect(
-        nombreArchivoNotaProveedor(ahora, pdf: true),
-        'nota_proveedor_20261223.pdf',
+        nombreArchivoNotaProveedor(
+          ahora,
+          pdf: true,
+          proveedor: 'Distribuidora López',
+        ),
+        'Nota_DistribuidoraLópez_20261223.pdf',
       );
 
       // El JSON codificado se puede volver a leer y conserva los renglones.
@@ -83,13 +120,28 @@ void main() {
       expect(archivo.items[0]['quantity'], 2);
       expect(archivo.items[0]['unit_cost'], 23);
 
-      // PDF en memoria, con tabla, total y pie de página.
+      // PDF en memoria, con título, datos del proveedor, tabla, total y
+      // pie de página.
       final bytes = await generarPdfNotaProveedor(nota);
       expect(bytes.length, greaterThan(800));
       expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
-      final pdfTexto = latin1.decode(bytes, allowInvalid: true);
-      expect(pdfTexto, contains('%%EOF'));
+      final pdfCompleto = latin1.decode(bytes, allowInvalid: true);
+      expect(pdfCompleto, contains('%%EOF'));
+      final pdfTexto = _textoPdf(bytes);
       expect(notaProveedorPdfFooter, contains('Hecho con MaLife'));
+      expect(pdfTexto, contains('Nota de Pedido / Entrega'));
+      expect(pdfTexto, contains('Nombre del Proveedor: Dental Supply'));
+      expect(pdfTexto, contains('Fecha: 2026-12-23'));
+      expect(pdfTexto, contains('Folio: NP-20261223-001'));
+      expect(pdfTexto, contains('Cliente / tienda: Tienda Central'));
+      expect(pdfTexto, contains('Cantidad'));
+      expect(pdfTexto, contains('Producto'));
+      expect(pdfTexto, contains('Precio Unitario'));
+      expect(pdfTexto, contains('Precio Sugerido'));
+      expect(pdfTexto, contains('Subtotal'));
+      expect(pdfTexto, contains('Total general'));
+      expect(pdfTexto, contains('Total general: \$176.00'));
+      expect(pdfTexto, contains(notaProveedorPdfFooter));
     },
   );
 
@@ -132,6 +184,94 @@ void main() {
       ),
     );
   });
+
+  testWidgets(
+    'Creador de notas: precarga el proveedor de la sesión y botones PDF/JSON',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await ApiConfig.saveSession(
+        token: 't',
+        tienda: 'Abarrotes',
+        role: 'owner',
+        businessMode: 'retail',
+        storeId: 's1',
+        subscriptionStatus: 'lifetime',
+      );
+      addTearDown(ApiConfig.clearSession);
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final client = MockClient((request) async => http.Response('{}', 404));
+      final api = ApiService(client: client);
+      addTearDown(api.dispose);
+
+      await _pump(tester, SupplierNoteCreatorScreen(api: api));
+
+      // El campo "Nombre del proveedor" se precarga con la tienda de la
+      // sesión (fuente local del usuario logueado).
+      expect(_proveedorDe(tester), 'Abarrotes');
+      expect(find.text('Descargar Nota (PDF)'), findsOneWidget);
+      expect(
+        find.text('Exportar para importar en MaLife (.json)'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Descargar / Compartir archivo MaLife (.json)'),
+        findsNothing,
+      );
+
+      // El proveedor editable: el usuario puede ajustarlo.
+      await tester.enterText(
+        find.byKey(const ValueKey('creador-proveedor')),
+        'Distribuidora López',
+      );
+      await tester.pump();
+      expect(_proveedorDe(tester), 'Distribuidora López');
+
+      // Una fila de producto para validar la exportación.
+      await tester.enterText(
+        find.byKey(const ValueKey('creador-nombre-0')),
+        'Coca 600',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('creador-cantidad-0')),
+        '2',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('creador-costo-0')),
+        '10',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('creador-sugerido-0')),
+        '12',
+      );
+      await tester.pump();
+      expect(find.text('Total: ${formatMoney(20)}'), findsOneWidget);
+
+      // Botón secundario: exportar para importar en MaLife (.json).
+      await tester.ensureVisible(
+        find.text('Exportar para importar en MaLife (.json)'),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Exportar para importar en MaLife (.json)'));
+      await tester.pump();
+      expect(
+        find.text('Archivo MaLife generado. Compártelo por WhatsApp.'),
+        findsOneWidget,
+      );
+
+      // Botón principal: Descargar Nota (PDF).
+      await tester.ensureVisible(find.text('Descargar Nota (PDF)'));
+      await tester.pump();
+      await tester.tap(find.text('Descargar Nota (PDF)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Nota en PDF generada.'), findsOneWidget);
+    },
+  );
 
   testWidgets('Creador de notas: gratis desde el inicio en vista previa', (
     tester,
@@ -302,7 +442,8 @@ void main() {
     expect(_textoDe(tester, 'creador-costo-0'), '23.00');
     expect(_textoDe(tester, 'creador-sugerido-0'), '34.00');
     expect(_textoDe(tester, 'creador-nombre-1'), 'Coca 600');
-    expect(find.text('Dental Supply'), findsOneWidget);
+    // El campo "Nombre del proveedor" se precarga con la tienda de la sesión.
+    expect(_proveedorDe(tester), 'Abarrotes');
     expect(find.text('2 productos'), findsOneWidget);
     expect(find.text('Total: ${formatMoney(176)}'), findsOneWidget);
 
@@ -343,10 +484,10 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -300));
     await tester.pump();
     await tester.ensureVisible(
-      find.text('Descargar / Compartir archivo MaLife (.json)'),
+      find.text('Exportar para importar en MaLife (.json)'),
     );
     await tester.pump();
-    await tester.tap(find.text('Descargar / Compartir archivo MaLife (.json)'));
+    await tester.tap(find.text('Exportar para importar en MaLife (.json)'));
     await tester.pump();
     expect(
       find.text('Archivo MaLife generado. Compártelo por WhatsApp.'),
