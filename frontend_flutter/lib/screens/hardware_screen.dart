@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -74,7 +76,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
         catalogo: () => _productos,
         api: _api,
         refrescar: () {
-          if (mounted) setState(() {});
+          if (mounted) unawaited(_cargar());
         },
         modo: 'ferreteria',
         ejecutarHardware: _ejecutarAsistenteHardware,

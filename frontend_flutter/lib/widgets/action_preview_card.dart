@@ -88,6 +88,7 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
   }
 
   IconData _icono(String tipo) => switch (tipo) {
+    'create_category' => Icons.category_rounded,
     'create_shelf' => Icons.shelves,
     'update_stock' => Icons.inventory_2_outlined,
     'register_sale' => Icons.point_of_sale_rounded,
@@ -103,6 +104,12 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
     if (resumen.isNotEmpty) return resumen;
     final nombre = accion.name.trim();
     switch (accion.type) {
+      case 'create_category':
+        return _tr(
+          'Crear categoría: $nombre',
+          'Create category: $nombre',
+          'زمرہ بنائیں: $nombre',
+        );
       case 'create_shelf':
         return _tr(
           'Crear anaquel: $nombre',

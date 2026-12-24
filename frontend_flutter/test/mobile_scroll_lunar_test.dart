@@ -52,6 +52,7 @@ import 'package:sistema_tienda_cloud/widgets/marca_icono.dart';
 import 'package:sistema_tienda_cloud/widgets/subscription_banner.dart';
 import 'package:sistema_tienda_cloud/widgets/subscription_gate.dart';
 import 'package:sistema_tienda_cloud/theme/app_theme.dart';
+import 'package:sistema_tienda_cloud/widgets/action_preview_card.dart';
 import 'package:sistema_tienda_cloud/utils/categorias.dart';
 import 'package:sistema_tienda_cloud/widgets/category_dropdown.dart';
 import 'package:sistema_tienda_cloud/widgets/curved_lines_loader.dart';
@@ -6441,5 +6442,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Empleados'), findsNothing);
     expect(find.text('Proveedores'), findsOneWidget);
+  });
+
+  testWidgets('ActionPreviewCard muestra create_category', (tester) async {
+    final accion = AgentAction.fromJson({
+      'type': 'create_category',
+      'summary': '',
+      'payload': {'name': 'Bebidas'},
+    });
+    expect(accion.name, 'Bebidas');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: ActionPreviewCard(
+            actions: [accion],
+            onGuardar: (_) {},
+            onCancelar: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Crear categoría: Bebidas'), findsOneWidget);
+    expect(find.byIcon(Icons.category_rounded), findsOneWidget);
   });
 }

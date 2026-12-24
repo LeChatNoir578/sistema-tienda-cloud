@@ -84,7 +84,7 @@ class _FoodScreenState extends State<FoodScreen> {
         catalogo: () => const <Producto>[],
         api: _api,
         refrescar: () {
-          if (mounted) setState(() {});
+          if (mounted) unawaited(_cargar());
         },
         modo: 'comida',
         ejecutarComida: _ejecutarAsistenteComida,

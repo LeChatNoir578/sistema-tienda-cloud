@@ -370,13 +370,50 @@ class FerreteriaAnaquelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.hardware_shelves.inserted, [])
 
 
+def _coincide_doc(doc: dict, query: dict) -> bool:
+    for clave, esperado in (query or {}).items():
+        if clave == "$or":
+            if not any(_coincide_doc(doc, sub) for sub in esperado):
+                return False
+            continue
+        if clave == "$and":
+            if not all(_coincide_doc(doc, sub) for sub in esperado):
+                return False
+            continue
+        actual = doc.get(clave)
+        if isinstance(esperado, dict):
+            if "$exists" in esperado:
+                if (clave in doc) != bool(esperado["$exists"]):
+                    return False
+                continue
+            if "$ne" in esperado:
+                if actual == esperado["$ne"]:
+                    return False
+                continue
+            if "$in" in esperado:
+                if actual not in esperado["$in"]:
+                    return False
+                continue
+            if "$type" in esperado:
+                if esperado["$type"] == "string" and not isinstance(actual, str):
+                    return False
+                continue
+            if "$regex" in esperado:
+                continue
+        if actual != esperado:
+            return False
+    return True
+
+
 class FakeAgentCollection:
     def __init__(self, docs=None):
         self.docs = list(docs or [])
         self.inserted: list[dict] = []
 
     def find(self, query, projection=None):
-        return FakeCursor(self.docs)
+        return FakeCursor(
+            [doc for doc in self.docs if _coincide_doc(doc, query)]
+        )
 
     async def insert_one(self, doc):
         nuevo = dict(doc)
@@ -390,6 +427,8 @@ class FakeAgentDB:
     def __init__(self):
         self.hardware_shelves = FakeAgentCollection()
         self.productos = FakeAgentCollection()
+        self.categories = FakeAgentCollection()
+        self.menu_items = FakeAgentCollection()
 
 
 class VozRutasTest(unittest.IsolatedAsyncioTestCase):
@@ -528,6 +567,226 @@ class VozRutasTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(producto["cantidad"], 10)
         self.assertEqual(producto["precio_venta"], 15)
         auditoria.assert_awaited_once()
+
+    def test_prompt_agente_explica_categorias_y_sinonimos(self):
+        prompt = voz._sistema_agente(
+            "retail",
+            "es",
+            "CATEGORÍAS EXISTENTES DE ESTA TIENDA: Bebidas, General / Otros",
+        )
+        for texto in (
+            "create_category",
+            "sección",
+            "departamento",
+            "grupo",
+            "familia",
+            "línea",
+            "Crea una categoría llamada Bebidas",
+            "Plomería",
+            "category",
+            "needs_clarification=false",
+        ):
+            self.assertIn(texto, prompt)
+        accion = voz._normalizar_accion_agente(
+            {
+                "type": "create_category",
+                "payload": {"category": "Herramientas"},
+            },
+            "retail",
+            "es",
+        )
+        self.assertIsNotNone(accion)
+        self.assertEqual(accion.type, "create_category")
+        self.assertEqual(accion.payload["name"], "Herramientas")
+        self.assertEqual(accion.missing_fields, [])
+        self.assertIn("Herramientas", accion.summary)
+
+    async def test_agente_crea_categoria_sin_aclaracion_y_contexto_lista(self):
+        store_id = str(ObjectId())
+        db = FakeAgentDB()
+        db.categories = FakeAgentCollection(
+            [
+                {"_id": ObjectId(), "nombre": "Bebidas", "base": True},
+                {
+                    "_id": ObjectId(),
+                    "nombre": "Privada de otra",
+                    "base": False,
+                    "tienda_id": str(ObjectId()),
+                },
+                {
+                    "_id": ObjectId(),
+                    "nombre": "Herramientas",
+                    "base": False,
+                    "tienda_id": store_id,
+                },
+            ]
+        )
+        respuesta_groq = {
+            "reply": "Listo, preparé la categoría Herramientas.",
+            "needs_clarification": False,
+            "actions": [
+                {
+                    "type": "create_category",
+                    "summary": "Crear categoría: Herramientas",
+                    "payload": {"name": "Herramientas"},
+                }
+            ],
+        }
+        with (
+            patch.object(voz.config, "GROQ_API_KEY", "test-key"),
+            patch.object(voz, "get_db", return_value=db),
+            patch.object(
+                voz,
+                "_chat_json",
+                new=AsyncMock(return_value=respuesta_groq),
+            ) as chat,
+        ):
+            respuesta = await voz.agente_voz(
+                VoiceAgentRequest(
+                    text="crea una nueva categoría llamada Herramientas"
+                ),
+                modo="retail",
+                tienda_id=store_id,
+            )
+        self.assertFalse(respuesta.needs_clarification)
+        self.assertEqual(
+            [a.type for a in respuesta.actions], ["create_category"]
+        )
+        self.assertEqual(
+            respuesta.actions[0].payload, {"name": "Herramientas"}
+        )
+        self.assertEqual(respuesta.actions[0].missing_fields, [])
+        self.assertIn("Herramientas", respuesta.actions[0].summary)
+        sistema = chat.await_args.args[1]
+        self.assertIn("Bebidas", sistema)
+        self.assertIn("Herramientas", sistema)
+        self.assertNotIn("Privada de otra", sistema)
+
+    async def test_confirmar_crea_categoria_por_tienda_y_reutiliza_duplicado(
+        self,
+    ):
+        store_id = str(ObjectId())
+        otra = str(ObjectId())
+        db = FakeAgentDB()
+        db.categories = FakeAgentCollection(
+            [
+                {
+                    "_id": ObjectId(),
+                    "nombre": "Bebidas",
+                    "nombre_lower": "bebidas",
+                    "base": False,
+                    "tienda_id": otra,
+                    "store_id": otra,
+                }
+            ]
+        )
+        payload = VoiceAgentConfirmRequest(
+            actions=[
+                {
+                    "type": "create_category",
+                    "payload": {"name": "  Bebidas  "},
+                }
+            ]
+        )
+        with (
+            patch.object(voz, "get_db", return_value=db),
+            patch.object(voz, "registrar_auditoria", new=AsyncMock()),
+        ):
+            salida = await voz.confirmar_agente_voz(
+                payload=payload,
+                tienda_id=store_id,
+                modo="retail",
+                usuario={"_id": ObjectId(), "role": "owner"},
+            )
+        self.assertEqual(salida.saved_count, 1)
+        self.assertEqual(
+            [r["type"] for r in salida.results], ["create_category"]
+        )
+        self.assertFalse(salida.results[0]["reused"])
+        self.assertEqual(len(db.categories.inserted), 1)
+        doc = db.categories.inserted[0]
+        self.assertEqual(doc["nombre"], "Bebidas")
+        self.assertEqual(doc["nombre_lower"], "bebidas")
+        self.assertFalse(doc["base"])
+        self.assertEqual(doc["tienda_id"], store_id)
+        self.assertEqual(doc["store_id"], store_id)
+        self.assertEqual(doc["business_mode"], "retail")
+
+        duplicado = VoiceAgentConfirmRequest(
+            actions=[
+                {
+                    "type": "create_category",
+                    "payload": {"name": "bebidas"},
+                }
+            ]
+        )
+        with (
+            patch.object(voz, "get_db", return_value=db),
+            patch.object(voz, "registrar_auditoria", new=AsyncMock()),
+        ):
+            salida2 = await voz.confirmar_agente_voz(
+                payload=duplicado,
+                tienda_id=store_id,
+                modo="retail",
+                usuario={"_id": ObjectId(), "role": "owner"},
+            )
+        self.assertEqual(salida2.saved_count, 0)
+        self.assertTrue(salida2.results[0]["reused"])
+        self.assertIn("ya existe", salida2.results[0]["message"])
+        self.assertEqual(salida2.message, salida2.results[0]["message"])
+        self.assertEqual(len(db.categories.inserted), 1)
+
+    async def test_confirmar_categoria_hardware_crea_anaquel_y_producto(
+        self,
+    ):
+        store_id = str(ObjectId())
+        db = FakeAgentDB()
+        payload = VoiceAgentConfirmRequest(
+            actions=[
+                {
+                    "type": "create_category",
+                    "summary": "Crear categoría: Plomería",
+                    "payload": {"name": "Plomería"},
+                },
+                {
+                    "type": "create_product",
+                    "summary": "Crear producto: Codo de media",
+                    "payload": {
+                        "name": "Codo de media",
+                        "quantity": 5,
+                        "price": 12,
+                        "unit": "pza",
+                        "category": "Plomería",
+                    },
+                },
+            ]
+        )
+        with (
+            patch.object(voz, "get_db", return_value=db),
+            patch.object(voz, "registrar_auditoria", new=AsyncMock()),
+        ):
+            salida = await voz.confirmar_agente_voz(
+                payload=payload,
+                tienda_id=store_id,
+                modo="hardware",
+                usuario={"_id": ObjectId(), "role": "owner"},
+            )
+        self.assertEqual(salida.saved_count, 2)
+        self.assertEqual(
+            [r["type"] for r in salida.results],
+            ["create_category", "create_product"],
+        )
+        self.assertEqual(len(db.categories.inserted), 1)
+        self.assertEqual(db.categories.inserted[0]["business_mode"], "hardware")
+        self.assertEqual(len(db.hardware_shelves.inserted), 1)
+        anaquel = db.hardware_shelves.inserted[0]
+        producto = db.productos.inserted[0]
+        self.assertEqual(anaquel["tienda_id"], store_id)
+        self.assertEqual(anaquel["store_id"], store_id)
+        self.assertEqual(anaquel["business_mode"], "hardware")
+        self.assertEqual(anaquel["name"], "Plomería")
+        self.assertEqual(producto["categoria"], "Plomería")
+        self.assertEqual(producto["shelf_id"], str(anaquel["_id"]))
 
     def test_categorias_personalizadas_se_filtran_por_tienda(self):
         esperado = {

@@ -19,6 +19,7 @@ import httpx
 from bson import ObjectId
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from .. import config
 from ..auditoria import registrar_auditoria
@@ -63,6 +64,7 @@ from ..models import (
 )
 from ..tz import ahora_local
 from ..ventas_service import registrar_cobro
+from .categorias import filtro_categorias
 
 logger = logging.getLogger("sistema_tienda.voz")
 
@@ -425,8 +427,6 @@ async def parse_product(
 
     categorias = [c for c in payload.categories if c.strip()]
     if not categorias:
-        from .categorias import filtro_categorias
-
         documentos = await (
             get_db()
             .categories.find(filtro_categorias(tienda_id), {"nombre": 1})
@@ -1106,6 +1106,7 @@ TIPOS_AGENTE = {
 }
 
 TIPOS_PERMITIDOS = {
+    "create_category",
     "create_shelf",
     "create_product",
     "update_stock",
@@ -1127,6 +1128,13 @@ _ALIAS_TIPOS = {
     "create_sale": "register_sale",
     "sale": "register_sale",
     "create_shelves": "create_shelf",
+    "add_category": "create_category",
+    "new_category": "create_category",
+    "create_section": "create_category",
+    "create_department": "create_category",
+    "create_group": "create_category",
+    "create_family": "create_category",
+    "create_line": "create_category",
     "calc": "calculate",
     "calculator": "calculate",
     "summary": "query_summary",
@@ -1150,13 +1158,21 @@ Devuelve SIEMPRE un objeto JSON válido con esta forma exacta:
 {"reply": "respuesta natural, breve y amigable",
  "needs_clarification": false,
  "actions": [
-   {"type": "create_shelf | create_product | update_stock | register_sale | add_debt | create_livestock | query_summary | calculate",
+   {"type": "create_category | create_shelf | create_product | update_stock | register_sale | add_debt | create_livestock | query_summary | calculate",
     "summary": "descripción corta y legible para la tarjeta de confirmación",
     "expression": "solo si type == calculate, ej. 120 + 45 + 30",
     "payload": {}}
  ]}
 
+Una categoría es una agrupación o sección de productos/registros del negocio
+(ej. "Bebidas", "Herramientas", "Postres", "Plomería"). Los usuarios también
+la llaman "sección", "departamento", "grupo", "familia" o "línea": son
+sinónimos de categoría y NUNCA debes pedir aclaración solo por usar esas
+palabras.
+
 Tipos de acción y su payload:
+- create_category (todos los giros): {"name": "..."} con el nombre de la
+  categoría. Si ya existe una con el mismo nombre, el servidor la reutiliza.
 - create_shelf (solo ferretería): {"name": "...", "code": null, "description": null}
 - create_product: {"name": "...", "quantity": 1, "price": 0, "unit": "pza",
   "category": null, "shelf": null, "notes": null}. En modo food crea un
@@ -1174,15 +1190,35 @@ Tipos de acción y su payload:
 - query_summary: {"period": "hoy | semana | mes | stock | deuda"}
 - calculate: "expression" con números y operadores + - * / ( ) y payload {}.
 
+Ejemplos de categorías:
+- "Crea una categoría llamada Bebidas" ->
+  needs_clarification=false, una action create_category con
+  payload {"name": "Bebidas"} (NO pidas aclaración).
+- "Hazme la sección de Plomería y mete 5 codos de media a 12" ->
+  dos actions en orden:
+  1) create_category {"name": "Plomería"}
+  2) create_product {"name": "Codo de media", "quantity": 5, "price": 12,
+     "unit": "pza", "category": "Plomería"}
+- "Crea el departamento de Postres y agrega pastel de chocolate a 80" ->
+  [create_category {"name": "Postres"}, create_product {"name": "Pastel de
+  chocolate", "quantity": 1, "price": 80, "category": "Postres"}].
+
 Reglas obligatorias:
 - Entiende lenguaje suelto, modismos, frases incompletas y varias peticiones
   en una sola oración.
 - Devuelve una action por cada petición, EN ORDEN de ejecución. Ejemplo:
   "crea el anaquel Plomería y pon 10 codos de 1/2 a 15 pesos" ->
   [create_shelf Plomería, create_product Codos ... shelf Plomería].
+- Cuando pidan crear una categoría, sección, departamento, grupo, familia o
+  línea (aunque el nombre sea nuevo), propón create_category de inmediato con
+  needs_clarification=false; no preguntes qué es una categoría.
+- Si encadenas create_category con create_product, usa en "category"
+  exactamente el mismo nombre de la categoría creada.
 - Usa SOLO nombres e IDs que existan en el CONTEXTO; no inventes IDs ni
-  nombres de productos, anaqueles o clientes. Si no estás seguro de una
-  referencia, pregunta con needs_clarification=true y actions=[].
+  nombres de productos, anaqueles o clientes. Para asignar un producto a una
+  categoría que ya existe, usa el nombre exacto de la lista de CATEGORÍAS
+  EXISTENTES. Si no estás seguro de una referencia, pregunta con
+  needs_clarification=true y actions=[].
 - Para preguntas de seguimiento usa el HISTORIAL (ej. "ahora súmale 25" se
   refiere al producto o cálculo anterior). "¿A qué precio lo vendes?" usa el
   precio real del contexto.
@@ -1428,6 +1464,31 @@ async def _cargar_contexto_agente(
     lineas: list[str] = []
     meta: dict[str, Any] = {}
     try:
+        # Categorías visibles para la tienda autenticada (base + propias).
+        try:
+            categorias = await _docs_agente(
+                db.categories,
+                filtro_categorias(tienda_id),
+                {"nombre": 1},
+                limite=200,
+            )
+            nombres = sorted(
+                {
+                    str(d.get("nombre") or "").strip()
+                    for d in categorias
+                    if str(d.get("nombre") or "").strip()
+                },
+                key=str.casefold,
+            )
+            meta["categorias"] = len(nombres)
+            lineas.append(
+                "CATEGORÍAS EXISTENTES DE ESTA TIENDA (usa el nombre exacto):"
+            )
+            lineas.append(", ".join(nombres) if nombres else "(ninguna)")
+        except Exception:  # noqa: BLE001
+            logger.debug(
+                "Sin categorías para el contexto del agente", exc_info=True
+            )
         if modo == "food":
             docs = await _docs_agente(
                 db.menu_items, {"tienda_id": tienda_id}, limite=40
@@ -1534,6 +1595,32 @@ def _normalizar_payload_accion(
     tipo: str, payload_bruto: Any, modo: str
 ) -> dict[str, Any]:
     p = dict(payload_bruto) if isinstance(payload_bruto, dict) else {}
+
+    if tipo == "create_category":
+        return {
+            "name": _primer_texto(
+                p,
+                (
+                    "name",
+                    "nombre",
+                    "category",
+                    "categoria",
+                    "category_name",
+                    "nombre_categoria",
+                    "section",
+                    "seccion",
+                    "department",
+                    "departamento",
+                    "group",
+                    "grupo",
+                    "family",
+                    "familia",
+                    "line",
+                    "linea",
+                ),
+            )
+            or ""
+        }
 
     if tipo == "create_product":
         nombre = _primer_texto(
@@ -1764,7 +1851,10 @@ def _normalizar_payload_accion(
 
 def _faltantes_accion(tipo: str, p: dict[str, Any], bruto: dict[str, Any]) -> list[str]:
     faltantes: list[str] = []
-    if tipo == "create_product":
+    if tipo == "create_category":
+        if not _primer_texto(p, ("name",)):
+            faltantes.append("name")
+    elif tipo == "create_product":
         if not _primer_texto(p, ("name",)):
             faltantes.append("name")
         if p.get("price") is None:
@@ -1803,6 +1893,8 @@ def _faltantes_accion(tipo: str, p: dict[str, Any], bruto: dict[str, Any]) -> li
 
 
 def _resumen_accion(tipo: str, p: dict[str, Any], lang: str) -> str:
+    if tipo == "create_category":
+        return f"{_etiqueta(lang, 'Crear categoría', 'Create category', 'زمرہ بنائیں')}: {p.get('name') or ''}".strip()
     if tipo == "create_product":
         nombre = p.get("name") or _etiqueta(lang, "producto", "product", "پروڈکٹ")
         precio = p.get("price")
@@ -1931,6 +2023,209 @@ def _entero_agente(valor: Any, defecto: int = 0) -> int:
     return defecto if numero is None else int(round(numero))
 
 
+async def _buscar_categoria_agente(
+    tienda_id: str, nombre: str
+) -> Optional[dict[str, Any]]:
+    """Busca una categoría visible para la tienda sin distinguir mayúsculas."""
+    clave = " ".join(str(nombre or "").split()).casefold()
+    if not clave:
+        return None
+    try:
+        docs = await _docs_agente(
+            get_db().categories,
+            filtro_categorias(tienda_id),
+            limite=500,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    for doc in docs:
+        if str(doc.get("nombre") or "").strip().casefold() == clave:
+            return doc
+    return None
+
+
+async def _asegurar_anaquel_categoria_agente(
+    nombre: str,
+    tienda_id: str,
+    ahora: datetime,
+    nuevos: dict[str, str],
+) -> Optional[str]:
+    """En ferretería, crea o encuentra el anaquel espejo de la categoría."""
+    db = get_db()
+    clave = clave_nombre(nombre)
+    if not clave:
+        return None
+    try:
+        existentes = await _docs_agente(
+            db.hardware_shelves,
+            filtro_anaqueles(tienda_id),
+            limite=500,
+        )
+    except Exception:  # noqa: BLE001
+        existentes = []
+
+    async def _buscar() -> Optional[str]:
+        try:
+            docs = await _docs_agente(
+                db.hardware_shelves,
+                filtro_anaqueles(tienda_id),
+                limite=500,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        for doc in docs:
+            if clave_nombre(nombre_anaquel(doc)) == clave:
+                return str(doc.get("_id") or "")
+        return None
+
+    shelf_id: Optional[str] = None
+    for doc in existentes:
+        if clave_nombre(nombre_anaquel(doc)) == clave:
+            shelf_id = str(doc.get("_id") or "")
+            break
+    if shelf_id is None:
+        orden = (
+            max(
+                (
+                    _entero_agente(d.get("sort_order", d.get("orden")), 0)
+                    for d in existentes
+                ),
+                default=-1,
+            )
+            + 1
+        )
+        documento = {
+            "tienda_id": tienda_id,
+            "store_id": tienda_id,
+            "business_mode": "hardware",
+            "name": nombre,
+            "nombre": nombre,
+            "nombre_key": clave,
+            "code": None,
+            "codigo": None,
+            "description": None,
+            "descripcion": None,
+            "sort_order": orden,
+            "created_at": ahora,
+            "creado_en": ahora,
+            "updated_at": ahora,
+            "actualizado_en": ahora,
+        }
+        try:
+            resultado = await db.hardware_shelves.insert_one(documento)
+            shelf_id = str(getattr(resultado, "inserted_id", "") or "")
+        except DuplicateKeyError:
+            shelf_id = await _buscar()
+    if shelf_id:
+        nuevos[clave] = shelf_id
+        nuevos[_normalizar_nombre(nombre)] = shelf_id
+    return shelf_id
+
+
+async def _crear_categoria_agente(
+    p: dict[str, Any],
+    tienda_id: str,
+    modo: str,
+    ahora: datetime,
+    nuevos_anaqueles: dict[str, str],
+) -> dict[str, Any]:
+    """Crea una categoría de la tienda (o reutiliza una existente)."""
+    db = get_db()
+    nombre = " ".join(
+        str(
+            _primer_texto(
+                p,
+                (
+                    "name",
+                    "nombre",
+                    "category",
+                    "categoria",
+                    "category_name",
+                    "nombre_categoria",
+                    "section",
+                    "seccion",
+                    "department",
+                    "departamento",
+                    "group",
+                    "grupo",
+                    "family",
+                    "familia",
+                    "line",
+                    "linea",
+                ),
+            )
+            or ""
+        ).split()
+    )
+    if not nombre:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Escribe el nombre de la categoría.",
+        )
+    if len(nombre) > 80:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "El nombre de la categoría es demasiado largo "
+                "(máximo 80 caracteres)."
+            ),
+        )
+
+    existente = await _buscar_categoria_agente(tienda_id, nombre)
+    reused = existente is not None
+    if existente is None:
+        documento = {
+            "nombre": nombre,
+            "nombre_lower": nombre.lower(),
+            "base": False,
+            "tienda_id": tienda_id,
+            "store_id": tienda_id,
+            "business_mode": modo,
+            "creado_en": ahora,
+            "created_at": ahora,
+        }
+        try:
+            resultado = await db.categories.insert_one(documento)
+            doc_id = str(getattr(resultado, "inserted_id", "") or "")
+        except DuplicateKeyError:
+            existente = await _buscar_categoria_agente(tienda_id, nombre)
+            if existente is None:
+                raise
+            reused = True
+            doc_id = str(existente.get("_id") or "")
+    else:
+        doc_id = str(existente.get("_id") or "")
+
+    nombre_final = (
+        str(existente.get("nombre") or nombre) if reused else nombre
+    )
+    shelf_id: Optional[str] = None
+    if modo == "hardware":
+        shelf_id = await _asegurar_anaquel_categoria_agente(
+            nombre_final, tienda_id, ahora, nuevos_anaqueles
+        )
+
+    if reused:
+        datos: dict[str, Any] = {
+            "id": doc_id,
+            "name": nombre_final,
+            "reused": True,
+            "message": (
+                f'La categoría "{nombre_final}" ya existe; la reutilicé.'
+            ),
+        }
+    else:
+        datos = {
+            "id": doc_id,
+            "name": nombre_final,
+            "reused": False,
+            "message": f'Categoría "{nombre_final}" creada.',
+        }
+    if shelf_id:
+        datos["shelf_id"] = shelf_id
+    return datos
+
+
 async def _crear_anaquel_agente(
     p: dict[str, Any],
     tienda_id: str,
@@ -2053,6 +2348,16 @@ async def _crear_producto_agente(
         categoria.strip() if isinstance(categoria, str) and categoria.strip()
         else ("Ferretería" if modo == "hardware" else CATEGORIA_GENERAL)
     )
+    if (
+        shelf_id is None
+        and modo == "hardware"
+        and categoria_texto != "Ferretería"
+    ):
+        # Si la categoría creada en ferretería tiene su anaquel espejo,
+        # asigna el producto a ese anaquel para que aparezca en el filtro.
+        shelf_id = await _resolver_anaquel_agente(
+            categoria_texto, tienda_id, nuevos_anaqueles
+        )
     notas_texto = str(notas) if notas is not None else None
     documento = {
         "tienda_id": tienda_id,
@@ -2631,7 +2936,35 @@ def _error_accion(
 def _validar_accion_agente(
     tipo: str, p: dict[str, Any], modo: str, indice: int, tienda_id: str
 ) -> None:
-    if tipo == "create_shelf":
+    if tipo == "create_category":
+        nombre = _primer_texto(
+            p,
+            (
+                "name",
+                "nombre",
+                "category",
+                "categoria",
+                "section",
+                "seccion",
+            ),
+        )
+        if not nombre:
+            raise _error_accion(
+                indice,
+                "payload.name",
+                "Escribe el nombre de la categoría.",
+                modo,
+                tienda_id,
+            )
+        if len(nombre) > 80:
+            raise _error_accion(
+                indice,
+                "payload.name",
+                "El nombre de la categoría es demasiado largo (máximo 80 caracteres).",
+                modo,
+                tienda_id,
+            )
+    elif tipo == "create_shelf":
         if modo != "hardware":
             raise _error_accion(
                 indice,
@@ -2970,7 +3303,13 @@ async def confirmar_agente_voz(
 
     for indice, (tipo, p) in enumerate(acciones):
         try:
-            if tipo == "create_shelf":
+            if tipo == "create_category":
+                datos = await _crear_categoria_agente(
+                    p, tienda_id, modo, ahora, nuevos_anaqueles
+                )
+                if not datos.get("reused"):
+                    saved += 1
+            elif tipo == "create_shelf":
                 datos = await _crear_anaquel_agente(
                     p, tienda_id, modo, ahora, nuevos_anaqueles
                 )
@@ -3044,7 +3383,13 @@ async def confirmar_agente_voz(
             ) from exc
 
     solo_registros = bool(tipos_ejecutados) and all(
-        t in {"create_product", "create_livestock", "create_shelf"}
+        t
+        in {
+            "create_category",
+            "create_product",
+            "create_livestock",
+            "create_shelf",
+        }
         for t in tipos_ejecutados
     )
     if saved == 0:

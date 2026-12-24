@@ -11,6 +11,7 @@ import '../models/asistente.dart';
 import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../services/assistant_dispatcher.dart';
+import '../services/category_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
@@ -355,6 +356,12 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     try {
       final resultado = await contexto.api.confirmarAgenteVoz(acciones);
       if (!mounted) return;
+      if (acciones.any((accion) => accion.type == 'create_category')) {
+        // Refresca el catálogo de categorías/filtros al instante para que la
+        // nueva categoría aparezca sin recargar la página.
+        await CategoryService.instance.refrescar(contexto.api);
+        if (!mounted) return;
+      }
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       messenger.showSnackBar(SnackBar(content: Text(resultado.message)));
