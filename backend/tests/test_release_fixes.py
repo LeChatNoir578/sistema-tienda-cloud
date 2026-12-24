@@ -513,6 +513,10 @@ class VozRutasTest(unittest.IsolatedAsyncioTestCase):
             "$or": [
                 {"base": True},
                 {"tienda_id": "tienda-a"},
+                {
+                    "base": {"$ne": True},
+                    "tienda_id": {"$exists": False},
+                },
             ]
         }
         self.assertEqual(categorias.filtro_categorias("tienda-a"), esperado)

@@ -44,12 +44,9 @@ MAX_SNAPSHOTS = 7
 
 def _filtro(clave: str, tienda_id: str) -> dict[str, Any]:
     if clave == "categories":
-        return {
-            "$or": [
-                {"base": True},
-                {"tienda_id": tienda_id},
-            ]
-        }
+        from .categorias import filtro_categorias
+
+        return filtro_categorias(tienda_id)
     return {"tienda_id": tienda_id} if clave in POR_TIENDA else {}
 
 

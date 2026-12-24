@@ -401,6 +401,35 @@ async def _backfill_tienda_id(db: AsyncIOMotorDatabase, tienda_id: str) -> None:
         logger.warning("No se pudieron migrar los contadores: %s", exc)
 
 
+async def _backfill_categorias(db: AsyncIOMotorDatabase) -> None:
+    """Asigna a su tienda las categorías antiguas usadas por un solo negocio."""
+    try:
+        cursor = db.categories.find(
+            {"base": {"$ne": True}, "tienda_id": {"$exists": False}},
+            {"_id": 1, "nombre": 1},
+        )
+        async for categoria in cursor:
+            nombre = str(categoria.get("nombre") or "")
+            if not nombre:
+                continue
+            tiendas = await db.productos.distinct(
+                "tienda_id", {"categoria": nombre}
+            )
+            tiendas = sorted({str(t) for t in tiendas if t})
+            if len(tiendas) == 1:
+                await db.categories.update_one(
+                    {"_id": categoria["_id"], "tienda_id": {"$exists": False}},
+                    {
+                        "$set": {
+                            "tienda_id": tiendas[0],
+                            "store_id": tiendas[0],
+                        }
+                    },
+                )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudieron migrar categorías legadas: %s", exc)
+
+
 async def _seed_categories(db: AsyncIOMotorDatabase) -> None:
     """Siembra las categorías base sólo si la colección está vacía."""
     from .models import CATEGORIAS_TIENDA
@@ -634,6 +663,7 @@ async def init_db() -> AsyncIOMotorDatabase:
     await db.command("ping")
     tienda_id = await _asegurar_tenant_unico(db)
     await _backfill_tienda_id(db, tienda_id)
+    await _backfill_categorias(db)
     await _drop_legacy_indexes(db)
     await _create_indexes(db)
     await _seed_categories(db)

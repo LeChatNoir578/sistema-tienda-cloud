@@ -40,6 +40,12 @@ def filtro_categorias(tienda_id: str) -> dict:
         "$or": [
             {"base": True},
             {"tienda_id": tienda_id},
+            # Categorías antiguas sin tienda asignada: solo lectura para no
+            # perder las que ya usaban los negocios antes del aislamiento.
+            {
+                "base": {"$ne": True},
+                "tienda_id": {"$exists": False},
+            },
         ]
     }
 
@@ -82,6 +88,14 @@ async def crear_categoria(
     if existente is None:
         existente = await db.categories.find_one(
             {"nombre_lower": nombre_lower, "base": True}
+        )
+    if existente is None:
+        existente = await db.categories.find_one(
+            {
+                "nombre_lower": nombre_lower,
+                "base": {"$ne": True},
+                "tienda_id": {"$exists": False},
+            }
         )
     if existente is not None:
         raise HTTPException(
