@@ -118,6 +118,7 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         tienda_id=str(tienda_oid),
         role="owner",
         employee_name="Dueño",
+        business_mode=payload.business_mode,
     )
     return TokenResponse(
         access_token=token,
@@ -225,6 +226,7 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         tienda_id=tienda_id,
         role=role,
         employee_name=employee_name,
+        business_mode=modo_sesion,
     )
     return TokenResponse(
         access_token=token,

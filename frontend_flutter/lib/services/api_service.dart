@@ -111,6 +111,13 @@ class ApiService {
       }
       headers['Authorization'] = 'Bearer $token';
     }
+    // La vista previa es sólo de superadmin y vive en memoria: se anuncia
+    // al backend en una cabecera para que las rutas del giro previsualizado
+    // respondan y etiqueten sus datos con ese business_mode.
+    final preview = ApiConfig.previewBusinessMode;
+    if (preview != null && ApiConfig.isSuperAdmin) {
+      headers['X-MaLife-Preview-Mode'] = preview;
+    }
     return headers;
   }
 
@@ -1231,11 +1238,17 @@ class ApiService {
     String? descripcion,
     int? orden,
   }) async {
+    final limpio = nombre.trim();
+    if (limpio.isEmpty) {
+      throw ApiException(400, 'Escribe el nombre del anaquel.');
+    }
+    // store_id y business_mode los deriva el backend del JWT/sesión; nunca
+    // se envían en el cuerpo.
     final data = await _request(
       'POST',
       '/hardware-shelves',
       body: {
-        'nombre': nombre.trim(),
+        'nombre': limpio,
         'code': (codigo ?? '').trim(),
         'description': (descripcion ?? '').trim(),
         'sort_order': ?orden,
@@ -1815,6 +1828,20 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
+  /// Tipo MIME de audio según la extensión del archivo grabado.
+  MediaType _audioMediaType(String nombreArchivo) {
+    final extension = nombreArchivo.contains('.')
+        ? nombreArchivo.split('.').last.toLowerCase()
+        : 'webm';
+    return switch (extension) {
+      'm4a' || 'mp4' => MediaType('audio', 'mp4'),
+      'wav' => MediaType('audio', 'wav'),
+      'ogg' => MediaType('audio', 'ogg'),
+      'mp3' || 'mpeg' || 'mpga' => MediaType('audio', 'mpeg'),
+      _ => MediaType('audio', 'webm'),
+    };
+  }
+
   /// Envía un dictado corto a transcribir con Whisper (vía backend).
   Future<String> transcribirAudio(
     List<int> bytes, {
@@ -1823,17 +1850,27 @@ class ApiService {
   }) async {
     final uri = _uri('/voice/transcribe');
     final headers = _headers(auth: true)..remove('Content-Type');
+    final archivo = nombreArchivo.trim().isEmpty
+        ? 'dictado.webm'
+        : nombreArchivo.trim();
 
     final request = http.MultipartRequest('POST', uri)..headers.addAll(headers);
     if (language != null && language.isNotEmpty) {
       request.fields['language'] = language;
     }
+    // Content-Type explícito: sin él, http manda application/octet-stream y
+    // Whisper rechaza el audio con 400 en móviles.
     request.files.add(
-      http.MultipartFile.fromBytes('file', bytes, filename: nombreArchivo),
+      http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: archivo,
+        contentType: _audioMediaType(archivo),
+      ),
     );
 
     try {
-      final streamed = await request.send().timeout(_timeout);
+      final streamed = await _client.send(request).timeout(_timeout);
       final response = await http.Response.fromStream(
         streamed,
       ).timeout(_timeout);

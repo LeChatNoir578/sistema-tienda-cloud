@@ -45,6 +45,7 @@ def create_access_token(
     tienda_id: Optional[str] = None,
     role: Optional[str] = None,
     employee_name: Optional[str] = None,
+    business_mode: Optional[str] = None,
 ) -> str:
     """Crea un JWT HS256 firmado con la SECRET_KEY configurada."""
     now = datetime.now(timezone.utc)
@@ -63,6 +64,9 @@ def create_access_token(
         payload["role"] = role
     if employee_name:
         payload["employee_name"] = employee_name
+    modo = str(business_mode or "").strip().lower()
+    if modo in ("retail", "food", "livestock", "hardware"):
+        payload["business_mode"] = modo
     return jwt.encode(payload, config.SECRET_KEY, algorithm=config.JWT_ALGORITHM)
 
 

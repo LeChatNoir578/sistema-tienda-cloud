@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,12 +9,12 @@ import '../config/app_settings.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/subscription_modal.dart';
 import '../models/asistente.dart';
-import '../screens/invoice_scanner_screen.dart';
 import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../services/assistant_dispatcher.dart';
 import '../theme/app_theme.dart';
 import 'action_preview_card.dart';
+import 'assistant_face.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/voice_record_button.dart';
@@ -100,11 +101,10 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
       isScrollControlled: true,
       barrierColor: Colors.black.withValues(alpha: 0.55),
       backgroundColor: Colors.transparent,
+      useSafeArea: true,
       builder: (_) => GlassThemeScope(
         theme: tema,
-        child: _AsistenteSheet(
-          maxAlto: MediaQuery.sizeOf(navigator).height * 0.40,
-        ),
+        child: const _AsistenteSheet(),
       ),
     );
     if (mounted) setState(() => _activo = false);
@@ -194,11 +194,10 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
   }
 }
 
-/// Hoja inferior compacta: voz directa, texto y sugerencias.
+/// Panel expandido del asistente: rostro minimalista, botón Hablar grande,
+/// campo de texto compacto y confirmación editable de registros en ráfaga.
 class _AsistenteSheet extends StatefulWidget {
-  const _AsistenteSheet({required this.maxAlto});
-
-  final double maxAlto;
+  const _AsistenteSheet();
 
   @override
   State<_AsistenteSheet> createState() => _AsistenteSheetState();
@@ -207,7 +206,7 @@ class _AsistenteSheet extends StatefulWidget {
 class _AsistenteSheetState extends State<_AsistenteSheet> {
   final TextEditingController _texto = TextEditingController();
   bool _enviando = false;
-  String _estado = 'inactivo';
+  String _estadoVoz = 'inactivo';
   String? _error;
   List<AgentAction>? _lote;
   bool _guardandoLote = false;
@@ -219,33 +218,66 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     super.dispose();
   }
 
-  String get _placeholder => switch (AppSettings.language) {
-    'en' => 'Type or dictate your command...',
-    'ur' => 'اپنا حکم لکھیں یا بولیں...',
-    _ => 'Escribe o dicta tu comando...',
+  String _tr(String es, String en, String ur) => switch (
+    AppSettings.language
+  ) {
+    'en' => en,
+    'ur' => ur,
+    _ => es,
   };
 
-  String get _estadoTexto => switch (_estado) {
-    'escuchando' => 'Escuchando...',
-    'procesando' => 'Procesando voz...',
-    _ => 'Toca el micrófono o escribe',
-  };
+  String get _titulo => _tr('Asistente', 'Assistant', 'اسسٹنٹ');
 
-  List<String> get _sugerencias {
-    final comida = ApiConfig.esModoComida;
-    switch (AppSettings.language) {
-      case 'en':
-        return comida
-            ? const ['Add dish', 'View tabs', 'Charge']
-            : const ['Add product', 'Search', 'Sort cart'];
-      case 'ur':
-        return comida
-            ? const ['ڈش شامل کریں', 'کھاتے دیکھیں', 'وصولی کریں']
-            : const ['پروڈکٹ شامل کریں', 'تلاش', 'کارٹ ترتیب دیں'];
-      default:
-        return comida
-            ? const ['Agregar platillo', 'Ver cuentas', 'Cobrar']
-            : const ['Agregar producto', 'Buscar', 'Ordenar carrito'];
+  String get _placeholder => _tr(
+    'Escribe o dicta tu comando...',
+    'Type or dictate your command...',
+    'اپنا حکم لکھیں یا بولیں...',
+  );
+
+  String get _hablarLabel => _tr('Hablar', 'Speak', 'بولیں');
+
+  AssistantFaceState get _faceState {
+    if (_error != null || _errorLote != null) {
+      return AssistantFaceState.error;
+    }
+    if (_estadoVoz == 'escuchando') return AssistantFaceState.listening;
+    if (_enviando || _guardandoLote || _estadoVoz == 'procesando') {
+      return AssistantFaceState.thinking;
+    }
+    if (_lote != null) return AssistantFaceState.done;
+    return AssistantFaceState.idle;
+  }
+
+  String get _estadoTexto {
+    switch (_faceState) {
+      case AssistantFaceState.listening:
+        return _tr(
+          'Escuchando... toca de nuevo para terminar',
+          'Listening... tap again to finish',
+          'سن رہا ہوں... ختم کرنے کے لیے دوبارہ دبائیں',
+        );
+      case AssistantFaceState.thinking:
+        return _guardandoLote
+            ? _tr('Guardando...', 'Saving...', 'محفوظ ہو رہا ہے...')
+            : _tr('Pensando...', 'Thinking...', 'سوچ رہا ہوں...');
+      case AssistantFaceState.done:
+        return _tr(
+          'Listo. Revisa y confirma los registros.',
+          'Done. Review and confirm the records.',
+          'تیار ہے۔ ریکارڈز دیکھ کر تصدیق کریں۔',
+        );
+      case AssistantFaceState.error:
+        return _tr(
+          'Algo salió mal. Intenta de nuevo.',
+          'Something went wrong. Try again.',
+          'کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔',
+        );
+      case AssistantFaceState.idle:
+        return _tr(
+          'Toca Hablar o escribe tu comando',
+          'Tap Speak or type your command',
+          'بولیں دبائیں یا اپنا حکم لکھیں',
+        );
     }
   }
 
@@ -258,13 +290,6 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     ).allMatches(texto).length;
     final separadores = RegExp(r'[,;]').allMatches(texto).length;
     return numeros + palabras >= 2 || separadores >= 1;
-  }
-
-  Future<void> _abrirEscaner() async {
-    final contexto = AssistantBridge.instance.actual;
-    final navigator = Navigator.of(context);
-    navigator.pop();
-    await navigator.push(InvoiceScannerScreen.route(api: contexto?.api));
   }
 
   Future<void> _guardarLote(List<AgentAction> acciones) async {
@@ -298,9 +323,11 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     if (comando.isEmpty || _enviando || contexto == null) {
       return;
     }
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _enviando = true;
       _error = null;
+      _errorLote = null;
     });
 
     // Lista con varios ítems: primero se intenta el agente de ráfaga.
@@ -396,163 +423,136 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
   @override
   Widget build(BuildContext context) {
     final contexto = AssistantBridge.instance.actual;
-    final maxAlto = _lote != null
-        ? MediaQuery.sizeOf(context).height * 0.75
-        : widget.maxAlto;
+    final size = MediaQuery.sizeOf(context);
+    final insets = MediaQuery.viewInsetsOf(context).bottom;
+    final disponible = size.height - insets - 16;
+    // Panel expandido (~70 % de la pantalla) que se encoge con el teclado.
+    final alto = math.min(size.height * 0.70, math.max(220.0, disponible));
+
     return Padding(
-      padding: EdgeInsets.only(
-        left: 10,
-        right: 10,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 10,
-      ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxAlto),
-        child: SingleChildScrollView(
-          child: GlassContainer(
-            padding: const EdgeInsets.all(14),
-            borderRadius: 22,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.auto_awesome,
-                      size: 20,
-                      color: AppTheme.sand,
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Asistente',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ivory,
-                        ),
+      padding: EdgeInsets.fromLTRB(8, 0, 8, insets + 8),
+      child: SizedBox(
+        key: const ValueKey('assistant-panel'),
+        height: alto,
+        child: GlassContainer(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          borderRadius: 24,
+          blur: 0,
+          showShadow: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _titulo,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
                       ),
                     ),
-                    GlassIconButton(
-                      icon: Icons.close_rounded,
-                      size: 32,
-                      iconSize: 16,
-                      tooltip: 'Cerrar',
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                if (contexto != null)
-                  Row(
+                  ),
+                  GlassIconButton(
+                    icon: Icons.close_rounded,
+                    size: 48,
+                    iconSize: 20,
+                    tooltip: 'Cerrar',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Expanded(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        width: 150,
-                        child: VoiceRecordButton(
+                      Center(
+                        child: AssistantFace(state: _faceState, size: 92),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _estadoTexto,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.mint,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (contexto != null)
+                        VoiceRecordButton(
+                          key: const ValueKey('assistant-hablar'),
                           api: contexto.api,
+                          label: _hablarLabel,
+                          destacado: true,
                           onEstado: (estado) {
-                            if (mounted) setState(() => _estado = estado);
+                            if (!mounted) return;
+                            setState(() {
+                              _estadoVoz = estado;
+                              if (estado == 'escuchando' ||
+                                  estado == 'procesando') {
+                                _error = null;
+                              }
+                            });
                           },
                           onText: _enviar,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _estadoTexto,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppTheme.mint,
-                          ),
+                      const SizedBox(height: 8),
+                      GlassTextField(
+                        key: const ValueKey('assistant-texto'),
+                        controller: _texto,
+                        hint: _placeholder,
+                        icon: Icons.chat_bubble_outline_rounded,
+                        textInputAction: TextInputAction.send,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
                         ),
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: 8),
-                GlassTextField(
-                  controller: _texto,
-                  hint: _placeholder,
-                  icon: Icons.chat_bubble_outline_rounded,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: _enviar,
-                  suffix: GlassIconButton(
-                    icon: _enviando
-                        ? Icons.hourglass_top_rounded
-                        : Icons.send_rounded,
-                    size: 34,
-                    iconSize: 17,
-                    tooltip: 'Enviar',
-                    onPressed: _enviando ? null : () => _enviar(_texto.text),
-                  ),
-                ),
-                if (_lote != null) ...[
-                  const SizedBox(height: 8),
-                  ActionPreviewCard(
-                    key: ObjectKey(_lote),
-                    actions: _lote!,
-                    guardando: _guardandoLote,
-                    error: _errorLote,
-                    onGuardar: _guardarLote,
-                    onCancelar: () => setState(() {
-                      _lote = null;
-                      _errorLote = null;
-                    }),
-                  ),
-                ] else ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final sugerencia in _sugerencias)
-                        ActionChip(
-                          backgroundColor: const Color(0xCC1C3D42),
-                          side: const BorderSide(color: AppTheme.glassBorder),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          label: Text(
-                            sugerencia,
-                            style: const TextStyle(
-                              color: AppTheme.ivory,
-                              fontSize: 12,
-                            ),
-                          ),
+                        onSubmitted: _enviar,
+                        suffix: GlassIconButton(
+                          icon: _enviando
+                              ? Icons.hourglass_top_rounded
+                              : Icons.send_rounded,
+                          size: 40,
+                          iconSize: 18,
+                          tooltip: 'Enviar',
                           onPressed: _enviando
                               ? null
-                              : () {
-                                  _texto.text = sugerencia;
-                                  _enviar(sugerencia);
-                                },
+                              : () => _enviar(_texto.text),
                         ),
-                      ActionChip(
-                        avatar: const Icon(
-                          Icons.document_scanner_outlined,
-                          size: 16,
-                          color: AppTheme.sand,
-                        ),
-                        backgroundColor: const Color(0xCC1C3D42),
-                        side: const BorderSide(color: AppTheme.glassBorder),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        label: const Text(
-                          'Escanear nota',
-                          style: TextStyle(color: AppTheme.ivory, fontSize: 12),
-                        ),
-                        onPressed: _enviando ? null : _abrirEscaner,
                       ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 8),
+                        GlassErrorBox(message: _error!),
+                      ],
+                      if (_lote != null) ...[
+                        const SizedBox(height: 8),
+                        ActionPreviewCard(
+                          key: ObjectKey(_lote),
+                          actions: _lote!,
+                          guardando: _guardandoLote,
+                          error: _errorLote,
+                          onGuardar: _guardarLote,
+                          onCancelar: () => setState(() {
+                            _lote = null;
+                            _errorLote = null;
+                          }),
+                        ),
+                      ],
                     ],
                   ),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  GlassErrorBox(message: _error!),
-                ],
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

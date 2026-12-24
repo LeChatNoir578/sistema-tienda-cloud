@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pymongo import ReturnDocument
 
 from ..database import get_db
@@ -18,6 +18,7 @@ from ..ferreteria_service import (
     nombre_anaquel,
 )
 from ..dependencies import (
+    get_current_modo,
     get_current_tienda,
     require_modo,
     get_current_user,
@@ -375,11 +376,33 @@ async def listar_anaqueles(
 )
 async def crear_anaquel(
     payload: ShelfCreate,
+    request: Request,
     tienda_id: str = Depends(get_current_tienda),
+    modo: str = Depends(get_current_modo),
 ) -> ShelfOut:
-    """Crea un anaquel / sección para organizar el inventario."""
+    """Crea un anaquel / sección para organizar el inventario.
+
+    El negocio y el giro salen del JWT/sesión firmada, nunca del cuerpo:
+    ``store_id`` y ``business_mode`` quedan persistidos en el documento y
+    ``require_modo('hardware')`` ya validó que el giro sea Ferretería.
+    """
+    claims = getattr(request.state, "jwt_claims", None)
+    claims = claims if isinstance(claims, dict) else {}
+    store_id = str(
+        claims.get("store_id") or claims.get("tienda_id") or ""
+    ).strip()
+    if not ObjectId.is_valid(store_id):
+        store_id = tienda_id
+    business_mode = str(claims.get("business_mode") or "").strip().lower()
+    if business_mode not in {"retail", "food", "livestock", "hardware"}:
+        business_mode = modo
+    # La BD manda cuando el token pudiera estar desactualizado tras un
+    # cambio de giro: nunca se guarda un modo distinto al validado.
+    if business_mode != modo:
+        business_mode = modo
+
     db = get_db()
-    documentos = await _anaqueles_tienda(tienda_id)
+    documentos = await _anaqueles_tienda(store_id)
     nombre = " ".join(payload.nombre.split())
     clave = clave_nombre(nombre)
     if any(clave_nombre(nombre_anaquel(d)) == clave for d in documentos):
@@ -394,14 +417,16 @@ async def crear_anaquel(
     )
     ahora = _ahora()
     documento = {
-        "tienda_id": tienda_id,
-        "store_id": tienda_id,
-        "business_mode": "hardware",
+        "tienda_id": store_id,
+        "store_id": store_id,
+        "business_mode": business_mode,
         "name": nombre,
         "nombre": nombre,
         "nombre_key": clave,
         "code": payload.codigo,
+        "codigo": payload.codigo,
         "description": payload.descripcion,
+        "descripcion": payload.descripcion,
         "sort_order": orden,
         "created_at": ahora,
         "creado_en": ahora,

@@ -71,6 +71,9 @@ async def parse_voice(
     """Interpreta una lista dictada y calcula subtotales y total."""
     texto = payload.text.strip()
     if not texto:
+        logger.warning(
+            "Nota de proveedor rechazada (400): campo=text motivo=texto_vacio"
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Dicta o escribe la lista de productos.",

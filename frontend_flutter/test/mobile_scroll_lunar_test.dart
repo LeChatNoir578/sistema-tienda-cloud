@@ -37,6 +37,7 @@ import 'package:sistema_tienda_cloud/models/producto.dart';
 import 'package:sistema_tienda_cloud/models/asistente.dart';
 import 'package:sistema_tienda_cloud/services/assistant_bridge.dart';
 import 'package:sistema_tienda_cloud/services/api_service.dart';
+import 'package:sistema_tienda_cloud/widgets/assistant_face.dart';
 import 'package:sistema_tienda_cloud/widgets/assistant_floating_bubble.dart';
 import 'package:sistema_tienda_cloud/config/api_config.dart';
 import 'package:sistema_tienda_cloud/config/app_settings.dart';
@@ -3126,8 +3127,26 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Asistente'), findsOneWidget);
+    // Panel expandido (~70 % de la pantalla) con rostro, botón Hablar y
+    // campo compacto; sin el menú viejo de chips.
+    expect(find.byKey(const ValueKey('assistant-panel')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('assistant-panel'))).height,
+      closeTo(1000 * 0.70, 1),
+    );
+    expect(
+      find.byKey(const ValueKey('assistant-face-idle')),
+      findsOneWidget,
+    );
+    expect(find.text('Hablar'), findsOneWidget);
+    expect(find.text('Agregar producto'), findsNothing);
+    expect(find.text('Ordenar carrito'), findsNothing);
+    expect(find.text('Escanear nota'), findsNothing);
 
-    await tester.enterText(find.byType(TextField).last, 'ordena por nombre');
+    await tester.enterText(
+      find.byType(TextField).last,
+      '  ordena por nombre  ',
+    );
     await tester.pump();
     await tester.tap(find.byIcon(Icons.send_rounded));
     for (var i = 0; i < 8; i++) {
@@ -3274,6 +3293,10 @@ void main() {
 
     expect(agenteBody, isNotNull);
     expect(comandoLlamado, isFalse);
+    expect(
+      find.byKey(const ValueKey('assistant-face-done')),
+      findsOneWidget,
+    );
     expect(find.text('Detecté 4 registros'), findsOneWidget);
     expect(find.text('Guardar todos (4)'), findsOneWidget);
 
@@ -3310,6 +3333,182 @@ void main() {
     expect(acciones[0]['payload']['name'], 'Coca editada');
     expect(acciones[1]['payload']['price'], 21);
     expect(find.text('Listo: 3 registros guardados.'), findsOneWidget);
+  });
+
+  testWidgets('La burbuja muestra rostro de error y mensaje legible del 400', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Test',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'lifetime',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/assistant/command')) {
+        return http.Response(
+          jsonEncode({
+            'detail': "El campo 'text' está vacío. Intenta de nuevo.",
+            'field': 'text',
+          }),
+          400,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+    AssistantBridge.instance.registrar(
+      'error',
+      AssistantContexto(
+        cuenta: Cuenta(),
+        catalogo: () => const [],
+        api: api,
+        refrescar: () {},
+      ),
+    );
+    addTearDown(() => AssistantBridge.instance.desregistrar('error'));
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        builder: (context, child) => Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            AssistantFloatingBubble(navigatorKey: navigatorKey),
+          ],
+        ),
+        home: const Scaffold(body: Text('inicio')),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.auto_awesome));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byType(TextField).last, 'algo');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(
+      find.byKey(const ValueKey('assistant-face-error')),
+      findsOneWidget,
+    );
+    expect(
+      find.text("El campo 'text' está vacío. Intenta de nuevo."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('AssistantFace expone todos sus estados visuales', (
+    tester,
+  ) async {
+    for (final estado in AssistantFaceState.values) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: Scaffold(body: Center(child: AssistantFace(state: estado))),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(ValueKey('assistant-face-${estado.name}')),
+        findsOneWidget,
+      );
+    }
+  });
+
+  test('transcribirAudio envía Content-Type de audio y recorta el texto', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+    addTearDown(ApiConfig.clearSession);
+
+    http.Request? capturado;
+    final client = MockClient((request) async {
+      capturado = request;
+      return http.Response(
+        jsonEncode({'text': '  hola mundo  '}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiService(client: client);
+    final texto = await api.transcribirAudio(
+      [1, 2, 3, 4],
+      language: 'es',
+      nombreArchivo: 'dictado.m4a',
+    );
+    expect(texto, 'hola mundo');
+    expect(capturado, isNotNull);
+    expect(
+      capturado!.headers['content-type'],
+      startsWith('multipart/form-data;'),
+    );
+    final cuerpo = utf8.decode(capturado!.bodyBytes, allowMalformed: true);
+    final cuerpoMin = cuerpo.toLowerCase();
+    expect(cuerpo, contains('filename="dictado.m4a"'));
+    expect(cuerpoMin, contains('content-type: audio/mp4'));
+  });
+
+  test('crearAnaquel en vista previa superadmin anuncia el giro', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Mi Tienda',
+      role: 'superadmin',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'lifetime',
+    );
+    addTearDown(ApiConfig.clearSession);
+    ApiConfig.setPreviewBusinessMode('hardware');
+    expect(ApiConfig.previewBusinessMode, 'hardware');
+
+    http.Request? capturado;
+    final client = MockClient((request) async {
+      capturado = request;
+      return http.Response(
+        jsonEncode({
+          'id': 'sh1',
+          'name': 'Tornillería',
+          'code': 'B-2',
+          'description': null,
+          'sort_order': 0,
+          'product_count': 0,
+        }),
+        201,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiService(client: client);
+    final anaquel = await api.crearAnaquel(
+      '  Tornillería  ',
+      codigo: ' B-2 ',
+      descripcion: '  ',
+    );
+    expect(anaquel.nombre, 'Tornillería');
+    expect(capturado, isNotNull);
+    expect(capturado!.headers['x-malife-preview-mode'], 'hardware');
+    final body = jsonDecode(capturado!.body) as Map<String, dynamic>;
+    expect(body['nombre'], 'Tornillería');
+    expect(body['code'], 'B-2');
+    expect(body.containsKey('store_id'), isFalse);
+    expect(body.containsKey('business_mode'), isFalse);
+    expect(body.containsKey('sort_order'), isFalse);
   });
 
   test('Edad del ganado en años, meses y días', () {

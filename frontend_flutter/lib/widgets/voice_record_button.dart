@@ -22,6 +22,7 @@ class VoiceRecordButton extends StatefulWidget {
     required this.onText,
     this.compact = false,
     this.label = 'Dictar',
+    this.destacado = false,
     this.onEstado,
   });
 
@@ -29,6 +30,9 @@ class VoiceRecordButton extends StatefulWidget {
   final ValueChanged<String> onText;
   final bool compact;
   final String label;
+
+  /// Botón grande y sólido para el panel expandido del asistente.
+  final bool destacado;
 
   /// Avisa el estado: 'escuchando', 'procesando' o 'inactivo'.
   final ValueChanged<String>? onEstado;
@@ -123,6 +127,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
 
     if (bytes == null || bytes.isEmpty) {
       setState(() => _procesando = false);
+      widget.onEstado?.call('inactivo');
       _avisar('No se escuchó nada. Intenta de nuevo.');
       return;
     }
@@ -131,7 +136,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       final texto = await widget.api.transcribirAudio(
         bytes,
         language: _idioma,
-        nombreArchivo: 'dictado.$audioExtension',
+        nombreArchivo: 'dictado.${_grabador.extensionGrabado}',
       );
       if (!mounted) return;
       if (texto.trim().isEmpty) {
@@ -207,44 +212,70 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       );
     }
 
-    return GlassContainer(
+    final grande = widget.destacado;
+    final fondo = _grabando
+        ? AppTheme.danger
+        : _procesando
+        ? const Color(0xCC334B51)
+        : grande
+        ? AppTheme.accentActual
+        : null;
+    final colorIcono = _grabando
+        ? AppTheme.ivory
+        : _procesando || !grande
+        ? AppTheme.sand
+        : AppTheme.onAccentActual;
+    final colorTexto = activo || !grande
+        ? AppTheme.ivory
+        : AppTheme.onAccentActual;
+
+    final boton = GlassContainer(
       onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      borderRadius: 14,
+      padding: EdgeInsets.symmetric(
+        horizontal: grande ? 18 : 12,
+        vertical: grande ? 15 : 10,
+      ),
+      borderRadius: grande ? 18 : 14,
       blur: 0,
       showShadow: false,
-      borderColor: _grabando ? AppTheme.danger : AppTheme.glassBorder,
+      borderColor: _grabando
+          ? AppTheme.danger
+          : grande
+          ? AppTheme.accentActual
+          : AppTheme.glassBorder,
       gradient: LinearGradient(
-        colors: _grabando
+        colors: fondo != null
+            ? [fondo, fondo]
+            : _grabando
             ? [
                 AppTheme.danger.withValues(alpha: 0.22),
                 AppTheme.danger.withValues(alpha: 0.10),
               ]
             : const [Color(0xCC334B51), Color(0xB31F3B40)],
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            icono,
-            size: 20,
-            color: _grabando ? AppTheme.danger : AppTheme.sand,
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              etiqueta,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
-                color: activo ? AppTheme.ivory : AppTheme.sand,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: grande ? 28 : 20),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icono, size: grande ? 26 : 20, color: colorIcono),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                etiqueta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: grande ? 16 : 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: colorTexto,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+    return Semantics(button: true, label: etiqueta, child: boton);
   }
 }

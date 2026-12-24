@@ -126,6 +126,49 @@ async def _modelo_disponible(
     return None
 
 
+def _mime_audio(nombre_archivo: str, content_type: Optional[str]) -> str:
+    """Tipo MIME seguro para Groq aunque el navegador mande octet-stream.
+
+    El nombre de archivo (generado por la app según el contenedor grabado)
+    es la fuente más confiable; los navegadores móviles suelen mandar
+    ``application/octet-stream`` o alias como ``audio/x-m4a``.
+    """
+    mapa = {
+        "webm": "audio/webm",
+        "m4a": "audio/mp4",
+        "mp4": "audio/mp4",
+        "wav": "audio/wav",
+        "ogg": "audio/ogg",
+        "mp3": "audio/mpeg",
+        "mpeg": "audio/mpeg",
+        "mpga": "audio/mpeg",
+    }
+    extension = (nombre_archivo or "").rsplit(".", 1)[-1].lower()
+    if "." in (nombre_archivo or "") and extension in mapa:
+        return mapa[extension]
+    tipo = str(content_type or "").split(";")[0].strip().lower()
+    alias = {
+        "audio/x-m4a": "audio/mp4",
+        "audio/m4a": "audio/mp4",
+        "audio/x-wav": "audio/wav",
+        "audio/wave": "audio/wav",
+        "audio/x-pn-wav": "audio/wav",
+        "audio/x-ogg": "audio/ogg",
+        "audio/x-mpeg": "audio/mpeg",
+        "audio/mp4a-latm": "audio/mp4",
+    }
+    tipo = alias.get(tipo, tipo)
+    if tipo in {
+        "audio/webm",
+        "audio/mp4",
+        "audio/wav",
+        "audio/ogg",
+        "audio/mpeg",
+    }:
+        return tipo
+    return "audio/webm"
+
+
 async def _llamar_groq(
     *,
     contenido: bytes,
@@ -218,23 +261,39 @@ async def transcribir(
 
     contenido = await file.read()
     if not contenido:
+        logger.warning(
+            "Transcripción rechazada (400): campo=file motivo=audio_vacio "
+            "filename=%s content_type=%s bytes=%s",
+            file.filename,
+            file.content_type,
+            len(contenido),
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El audio llegó vacío.",
+            detail=(
+                "El audio llegó vacío. Mantén presionado Hablar un momento "
+                "y vuelve a intentar."
+            ),
         )
     if len(contenido) > MAX_BYTES:
+        logger.warning(
+            "Transcripción rechazada (413): campo=file motivo=demasiado_largo "
+            "bytes=%s",
+            len(contenido),
+        )
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail="El audio es demasiado largo.",
         )
 
     prompt = await _prompt_tienda(tienda_id)
+    nombre_archivo = file.filename or "audio.webm"
     try:
         texto = await _llamar_groq(
             contenido=contenido,
-            nombre_archivo=file.filename or "audio.webm",
-            tipo=file.content_type or "audio/webm",
-            language=language,
+            nombre_archivo=nombre_archivo,
+            tipo=_mime_audio(nombre_archivo, file.content_type),
+            language=(language or "").strip().lower() or None,
             prompt=prompt,
         )
     except HTTPException:
@@ -276,6 +335,16 @@ async def _llamar_groq_chat(texto: str, categorias: list[str]) -> dict:
 
 async def _chat_json(texto: str, sistema: str, generico: str) -> dict:
     """Pide un objeto JSON al modelo de chat (con respaldo de modelo)."""
+    limpio = str(texto or "").strip()
+    if not limpio:
+        logger.warning(
+            "Dictado rechazado (400): campo=text motivo=texto_vacio"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El texto dictado está vacío. Intenta de nuevo.",
+        )
+    texto = limpio
     headers = {"Authorization": f"Bearer {config.GROQ_API_KEY}"}
     cuerpo = {
         "model": config.GROQ_CHAT_MODEL,
@@ -1097,9 +1166,10 @@ async def agente_voz(
             detail="El dictado no está configurado en el servidor.",
         )
     lang = payload.lang if payload.lang in ("es", "en", "ur") else "es"
+    texto_dictado = payload.text.strip()
     try:
         datos = await _chat_json(
-            payload.text,
+            texto_dictado,
             _sistema_agente(modo, lang),
             "No se pudo entender la lista. Intenta de nuevo.",
         )
@@ -1177,21 +1247,41 @@ async def confirmar_agente_voz(
 ) -> VoiceAgentConfirmOut:
     """Guarda el lote editado con insert_many, siempre en la tienda actual."""
     esperado = TIPOS_AGENTE.get(modo, "create_product")
-    if any(a.type != esperado for a in payload.actions):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Los registros no corresponden al giro actual.",
-        )
+    for indice, accion in enumerate(payload.actions):
+        if accion.type != esperado:
+            logger.warning(
+                "Confirmación rechazada (400): campo=actions[%s].type "
+                "valor=%s esperado=%s modo=%s tienda=%s",
+                indice,
+                accion.type,
+                esperado,
+                modo,
+                tienda_id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Los registros no corresponden al giro actual.",
+            )
 
     ahora = datetime.now(timezone.utc)
     documentos: list[dict[str, Any]] = []
-    for accion in payload.actions:
+    for indice, accion in enumerate(payload.actions):
         p = accion.payload or {}
         nombre = str(p.get("name") or "").strip()
         if not nombre:
+            logger.warning(
+                "Confirmación rechazada (400): campo=actions[%s].payload.name "
+                "modo=%s tienda=%s",
+                indice,
+                modo,
+                tienda_id,
+            )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Completa el nombre de todos los registros.",
+                detail=(
+                    f"Completa el nombre del registro {indice + 1} antes "
+                    "de guardar."
+                ),
             )
         cantidad = max(0, int(round(_numero_agente(p.get("quantity"), 1))))
         precio = max(0.0, round(_numero_agente(p.get("price"), 0), 2))

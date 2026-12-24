@@ -5,7 +5,10 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from typing import Any
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -75,7 +78,7 @@ app = FastAPI(
         "API de inventario y facturación para tienda. "
         "FastAPI + MongoDB Atlas (Motor)."
     ),
-    version="2.45.0",
+    version="2.46.0",
     lifespan=lifespan,
 )
 
@@ -85,6 +88,91 @@ async def _suscripcion_error(
 ) -> JSONResponse:
     """402 con el cuerpo exacto que espera la app (límite o vencido)."""
     return JSONResponse(status_code=exc.status_code, content=exc.payload)
+
+
+def _campo_validacion(loc: Any) -> str:
+    """Nombre legible y exacto del campo que falló (body.actions[0].type)."""
+    partes = [
+        str(p)
+        for p in (loc or ())
+        if str(p) not in ("body", "query", "path", "header", "cookie")
+    ]
+    if not partes:
+        return "solicitud"
+    salida = partes[0]
+    for parte in partes[1:]:
+        if parte.isdigit():
+            salida += f"[{parte}]"
+        else:
+            salida += f".{parte}"
+    return salida
+
+
+def _mensaje_validacion(campo: str, tipo: str, mensaje: str) -> str:
+    if tipo == "missing":
+        return f"Falta el campo obligatorio '{campo}'."
+    if tipo in ("string_too_short", "too_short"):
+        return f"El campo '{campo}' está vacío o es demasiado corto."
+    if tipo in ("string_too_long", "too_long"):
+        return f"El campo '{campo}' es demasiado largo."
+    if tipo in ("int_parsing", "float_parsing", "decimal_parsing"):
+        return f"El campo '{campo}' debe ser un número válido."
+    if tipo == "string_type":
+        return f"El campo '{campo}' debe ser texto."
+    if tipo == "list_type":
+        return f"El campo '{campo}' debe ser una lista."
+    if tipo == "dict_type":
+        return f"El campo '{campo}' debe ser un objeto."
+    if tipo == "json_invalid":
+        return "El cuerpo de la solicitud no es un JSON válido."
+    limpio = str(mensaje or "Valor inválido").replace("Value error, ", "")
+    return f"El campo '{campo}': {limpio}"
+
+
+@app.exception_handler(RequestValidationError)
+async def _validacion_error(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """400 legible: registra el campo exacto que falló y lo explica al usuario."""
+    detalles: list[dict[str, Any]] = []
+    mensajes: list[str] = []
+    campos: list[str] = []
+    for error in exc.errors():
+        loc = error.get("loc") or ()
+        campo = _campo_validacion(loc)
+        tipo = str(error.get("type") or "")
+        mensaje = _mensaje_validacion(
+            campo, tipo, str(error.get("msg") or "")
+        )
+        if campo not in campos:
+            campos.append(campo)
+        if mensaje not in mensajes:
+            mensajes.append(mensaje)
+        detalles.append(
+            {
+                "field": campo,
+                "loc": [str(p) for p in loc],
+                "type": tipo,
+                "msg": mensaje,
+            }
+        )
+    logger.warning(
+        "Validación falló en %s %s | campos=%s | errores=%s",
+        request.method,
+        request.url.path,
+        ",".join(campos) or "solicitud",
+        detalles,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={
+            "detail": mensajes[0] if len(mensajes) == 1 else " ".join(mensajes),
+            "field": campos[0] if campos else "solicitud",
+            "fields": campos,
+            "errors": detalles,
+        },
+        headers=_CABECERAS_SEGURIDAD,
+    )
 
 
 _limitador_auth = RateLimiter(config.RATE_LIMIT_AUTH)
@@ -175,7 +263,12 @@ app.add_middleware(
     allow_origin_regex=config.CORS_ORIGIN_REGEX or None,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-MaLife-Preview-Mode",
+    ],
     expose_headers=["Retry-After"],
 )
 

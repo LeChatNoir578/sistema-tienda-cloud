@@ -11,6 +11,10 @@ class AudioRecorder {
 
   Future<Uint8List?> stop() async => null;
 
+  String get mimeGrabado => audioMime;
+
+  String get extensionGrabado => audioExtension;
+
   void dispose() {}
 }
 

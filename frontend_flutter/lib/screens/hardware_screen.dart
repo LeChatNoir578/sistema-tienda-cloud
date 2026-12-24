@@ -2101,6 +2101,11 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
         _shelfId = creado.id;
         _error = null;
       });
+      await AnaquelesCache.guardar(
+        storeId: ApiConfig.storeId ?? 'anon',
+        businessMode: 'hardware',
+        anaqueles: _anaqueles,
+      );
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     }

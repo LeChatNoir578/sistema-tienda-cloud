@@ -1,0 +1,391 @@
+"""Pruebas de regresión: validación legible, voz tolerante y anaqueles."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from bson import ObjectId
+from fastapi import HTTPException
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+
+from backend import main as main_module
+from backend.dependencies import (
+    _modo_previsto,
+    _modo_sesion,
+    _store_id_sesion,
+    require_modo,
+)
+from backend.models import (
+    AssistantCommand,
+    ShelfCreate,
+    SupplierNoteVoiceRequest,
+    VoiceAgentConfirmRequest,
+    VoiceAgentRequest,
+    VoiceParseProduct,
+)
+from backend.routes import ferreteria, voz
+from backend.security import create_access_token, decode_access_token
+
+
+class FakeRequest:
+    def __init__(
+        self,
+        method: str = "POST",
+        path: str = "/api/v1/voice/agent",
+        headers: dict[str, str] | None = None,
+    ):
+        self.method = method
+        self.url = SimpleNamespace(path=path)
+        self.headers = headers or {}
+        self.state = SimpleNamespace()
+
+
+class FakeCursor:
+    def __init__(self, docs):
+        self.docs = list(docs)
+
+    async def to_list(self, length=None):
+        return list(self.docs)
+
+
+class FakeShelves:
+    def __init__(self, docs=None):
+        self.docs = list(docs or [])
+        self.inserted: list[dict] = []
+
+    def find(self, query, projection=None):
+        return FakeCursor(self.docs)
+
+    async def insert_one(self, doc):
+        nuevo = dict(doc)
+        nuevo["_id"] = ObjectId()
+        self.inserted.append(nuevo)
+        self.docs.append(nuevo)
+        return SimpleNamespace(inserted_id=nuevo["_id"])
+
+
+class FakeDB:
+    def __init__(self, shelves=None, tienda=None):
+        self.hardware_shelves = FakeShelves(shelves)
+        self.tienda = tienda
+
+    @property
+    def negocios(self):
+        tienda = self.tienda
+
+        class Negocios:
+            async def find_one(self, query, projection=None):
+                return tienda
+
+        return Negocios()
+
+
+class VozModelosTest(unittest.TestCase):
+    def test_campos_opcionales_nulos_no_fallan(self):
+        payload = VoiceAgentRequest(
+            text="  hola  ",
+            history=None,
+            context=None,
+            lang=None,
+        )
+        self.assertEqual(payload.text, "hola")
+        self.assertEqual(payload.history, [])
+        self.assertEqual(payload.context, {})
+        self.assertEqual(payload.lang, "es")
+
+    def test_history_y_contexto_con_tipos_raros_se_normalizan(self):
+        payload = VoiceAgentRequest(
+            text="lista",
+            history="no es lista",
+            context=["tampoco"],
+            lang="fr",
+        )
+        self.assertEqual(payload.history, [])
+        self.assertEqual(payload.context, {})
+        self.assertEqual(payload.lang, "es")
+
+    def test_texto_vacio_o_espacios_se_rechaza(self):
+        for modelo in (
+            VoiceAgentRequest,
+            VoiceParseProduct,
+            SupplierNoteVoiceRequest,
+            AssistantCommand,
+        ):
+            with self.subTest(modelo=modelo.__name__):
+                with self.assertRaises(ValidationError):
+                    modelo(text="   ")
+
+    def test_categorias_y_lang_tolerantes(self):
+        payload = VoiceParseProduct(
+            text="  tornillo  ",
+            categories=None,
+        )
+        self.assertEqual(payload.text, "tornillo")
+        self.assertEqual(payload.categories, [])
+        nota = SupplierNoteVoiceRequest(text="  arroz  ", lang="EN")
+        self.assertEqual(nota.text, "arroz")
+        self.assertEqual(nota.lang, "en")
+
+    def test_confirmar_agente_normaliza_acciones(self):
+        payload = VoiceAgentConfirmRequest(
+            history=None,
+            actions={
+                "type": None,
+                "payload": None,
+                "missing_fields": "price",
+            },
+        )
+        self.assertEqual(len(payload.actions), 1)
+        self.assertEqual(payload.actions[0].type, "create_product")
+        self.assertEqual(payload.actions[0].payload, {})
+        self.assertEqual(payload.actions[0].missing_fields, ["price"])
+        with self.assertRaises(ValidationError):
+            VoiceAgentConfirmRequest(actions=None)
+
+    def test_anaquel_tolera_opcionales_y_limpia_nombre(self):
+        shelf = ShelfCreate(
+            nombre="  Tornillería   fina ",
+            code="",
+            description="   ",
+            sort_order=None,
+        )
+        self.assertEqual(shelf.nombre, "Tornillería fina")
+        self.assertIsNone(shelf.codigo)
+        self.assertIsNone(shelf.descripcion)
+        self.assertIsNone(shelf.orden)
+        with self.assertRaises(ValidationError):
+            ShelfCreate(nombre="   ")
+
+
+class JwtModoTest(unittest.TestCase):
+    def test_business_mode_queda_firmado_en_el_jwt(self):
+        token = create_access_token(
+            user_id="user-1",
+            username="dueno",
+            rol="owner",
+            tienda="Ferretería",
+            tienda_id=str(ObjectId()),
+            role="owner",
+            business_mode="hardware",
+        )
+        claims = decode_access_token(token)
+        self.assertEqual(claims["business_mode"], "hardware")
+
+    def test_business_mode_invalido_no_se_firma(self):
+        token = create_access_token(
+            user_id="user-1",
+            username="dueno",
+            rol="owner",
+            tienda="Ferretería",
+            tienda_id=str(ObjectId()),
+            business_mode="otro",
+        )
+        self.assertNotIn("business_mode", decode_access_token(token))
+
+    def test_store_id_firmado_tiene_prioridad(self):
+        token_store = ObjectId()
+        user_store = ObjectId()
+        request = FakeRequest()
+        request.state.jwt_claims = {"store_id": str(token_store)}
+        usuario = {"tienda_id": str(user_store)}
+        self.assertEqual(
+            _store_id_sesion(request, usuario), str(token_store)
+        )
+        request.state.jwt_claims = {"store_id": "$tienda_id"}
+        self.assertEqual(_store_id_sesion(request, usuario), str(user_store))
+
+
+class ModoDependenciaTest(unittest.IsolatedAsyncioTestCase):
+    async def test_solo_superadmin_puede_previsualizar(self):
+        request = FakeRequest(headers={"x-malife-preview-mode": "hardware"})
+        request.state.usuario_actual = {"role": "owner"}
+        self.assertIsNone(_modo_previsto(request))
+
+        request.state.usuario_actual = {"role": "superadmin"}
+        self.assertEqual(_modo_previsto(request), "hardware")
+
+        request.headers["x-malife-preview-mode"] = "inventado"
+        self.assertIsNone(_modo_previsto(request))
+
+    async def test_modo_preview_no_toca_la_bd(self):
+        request = FakeRequest(headers={"x-malife-preview-mode": "hardware"})
+        request.state.usuario_actual = {"role": "superadmin"}
+        request.state.jwt_claims = {"business_mode": "retail"}
+        with patch("backend.dependencies.get_db") as get_db:
+            modo = await _modo_sesion(request, str(ObjectId()))
+        self.assertEqual(modo, "hardware")
+        get_db.assert_not_called()
+
+    async def test_modo_usa_bd_y_luego_claim_como_respaldo(self):
+        oid = ObjectId()
+        request = FakeRequest()
+        request.state.usuario_actual = {"role": "owner"}
+        request.state.jwt_claims = {"business_mode": "retail"}
+        db = FakeDB(tienda={"_id": oid, "business_mode": "hardware"})
+        with patch("backend.dependencies.get_db", return_value=db):
+            self.assertEqual(await _modo_sesion(request, str(oid)), "hardware")
+        request.state.jwt_claims = {"business_mode": "food"}
+        with patch("backend.dependencies.get_db", return_value=FakeDB()):
+            self.assertEqual(await _modo_sesion(request, str(oid)), "food")
+
+    async def test_require_modo_acepta_preview_superadmin(self):
+        oid = ObjectId()
+        request = FakeRequest(headers={"x-malife-preview-mode": "hardware"})
+        request.state.usuario_actual = {"role": "superadmin"}
+        request.state.jwt_claims = {
+            "store_id": str(oid),
+            "business_mode": "retail",
+        }
+        db = FakeDB(tienda={"_id": oid, "business_mode": "retail"})
+        with patch("backend.dependencies.get_db", return_value=db):
+            usuario = await require_modo("hardware")(
+                request, {"role": "superadmin"}
+            )
+        self.assertEqual(usuario["role"], "superadmin")
+
+    async def test_require_modo_prioriza_bd_y_rechaza_otro_giro(self):
+        oid = ObjectId()
+        request = FakeRequest()
+        request.state.usuario_actual = {"role": "owner"}
+        request.state.jwt_claims = {
+            "store_id": str(oid),
+            "business_mode": "hardware",
+        }
+        db = FakeDB(tienda={"_id": oid, "business_mode": "retail"})
+        with patch("backend.dependencies.get_db", return_value=db):
+            with self.assertRaises(HTTPException) as ctx:
+                await require_modo("hardware")(request, {"role": "owner"})
+        self.assertEqual(ctx.exception.status_code, 403)
+
+
+class ValidacionHandlerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_error_validacion_es_400_con_campo_y_log(self):
+        exc = RequestValidationError(
+            [
+                {
+                    "loc": ("body", "actions", 0, "type"),
+                    "msg": "Field required",
+                    "type": "missing",
+                }
+            ]
+        )
+        request = FakeRequest(path="/api/v1/voice/agent/confirm")
+        with self.assertLogs("sistema_tienda", level="WARNING") as logs:
+            response = await main_module._validacion_error(request, exc)
+        self.assertEqual(response.status_code, 400)
+        body = json.loads(response.body)
+        self.assertEqual(body["field"], "actions[0].type")
+        self.assertEqual(body["fields"], ["actions[0].type"])
+        self.assertEqual(body["errors"][0]["type"], "missing")
+        self.assertIn("actions[0].type", body["detail"])
+        self.assertIn("actions[0].type", "\n".join(logs.output))
+
+
+class FerreteriaAnaquelTest(unittest.IsolatedAsyncioTestCase):
+    async def test_crear_anaquel_persiste_store_y_modo_del_jwt(self):
+        store_oid = ObjectId()
+        ajeno = ObjectId()
+        db = FakeDB()
+        payload = ShelfCreate(
+            nombre="  Plomería  ",
+            code="",
+            description="  ",
+            sort_order=None,
+            store_id=str(ajeno),
+            business_mode="retail",
+        )
+        request = FakeRequest()
+        request.state.jwt_claims = {
+            "store_id": str(store_oid),
+            "tienda_id": str(ajeno),
+            "business_mode": "retail",
+        }
+        request.state.usuario_actual = {"role": "owner"}
+        with patch.object(ferreteria, "get_db", return_value=db):
+            salida = await ferreteria.crear_anaquel(
+                payload=payload,
+                request=request,
+                tienda_id=str(ajeno),
+                modo="hardware",
+            )
+        self.assertEqual(salida.nombre, "Plomería")
+        self.assertEqual(len(db.hardware_shelves.inserted), 1)
+        doc = db.hardware_shelves.inserted[0]
+        self.assertEqual(doc["store_id"], str(store_oid))
+        self.assertEqual(doc["tienda_id"], str(store_oid))
+        self.assertEqual(doc["business_mode"], "hardware")
+        self.assertEqual(doc["name"], "Plomería")
+        self.assertIsNone(doc["code"])
+        self.assertIsNone(doc["description"])
+        self.assertEqual(doc["sort_order"], 0)
+
+    async def test_crear_anaquel_duplicado_responde_409(self):
+        store_oid = ObjectId()
+        existente = {
+            "_id": ObjectId(),
+            "store_id": str(store_oid),
+            "tienda_id": str(store_oid),
+            "business_mode": "hardware",
+            "name": "Plomería",
+            "nombre": "Plomería",
+        }
+        db = FakeDB(shelves=[existente])
+        request = FakeRequest()
+        request.state.jwt_claims = {"store_id": str(store_oid)}
+        request.state.usuario_actual = {"role": "owner"}
+        with patch.object(ferreteria, "get_db", return_value=db):
+            with self.assertRaises(HTTPException) as ctx:
+                await ferreteria.crear_anaquel(
+                    payload=ShelfCreate(nombre="plomería"),
+                    request=request,
+                    tienda_id=str(store_oid),
+                    modo="hardware",
+                )
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertEqual(db.hardware_shelves.inserted, [])
+
+
+class VozRutasTest(unittest.IsolatedAsyncioTestCase):
+    async def test_agente_recorta_texto_y_no_falla_por_opcionales(self):
+        payload = VoiceAgentRequest(
+            text="  2 cocas y 1 pan  ",
+            history=None,
+            context=None,
+            lang=None,
+        )
+        with (
+            patch.object(voz.config, "GROQ_API_KEY", "test-key"),
+            patch.object(
+                voz,
+                "_chat_json",
+                new=AsyncMock(return_value={"reply": "ok", "actions": []}),
+            ) as chat,
+        ):
+            respuesta = await voz.agente_voz(payload, modo="retail")
+        self.assertEqual(respuesta.reply, "ok")
+        self.assertEqual(chat.await_args.args[0], "2 cocas y 1 pan")
+
+    def test_mime_audio_usa_extension_o_tipo_valido(self):
+        self.assertEqual(
+            voz._mime_audio("dictado.m4a", "application/octet-stream"),
+            "audio/mp4",
+        )
+        self.assertEqual(
+            voz._mime_audio("dictado.webm", "application/octet-stream"),
+            "audio/webm",
+        )
+        self.assertEqual(
+            voz._mime_audio("dictado", "audio/x-m4a"), "audio/mp4"
+        )
+        self.assertEqual(
+            voz._mime_audio("dictado", "application/octet-stream"),
+            "audio/webm",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

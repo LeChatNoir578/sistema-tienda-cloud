@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from bson import ObjectId
 from fastapi import Depends, HTTPException, Request, status
@@ -16,6 +16,73 @@ bearer_scheme = HTTPBearer(
     auto_error=False,
     description="Token JWT obtenido en POST /api/v1/auth/login",
 )
+
+
+MODOS_NEGOCIO = {"retail", "food", "livestock", "hardware"}
+
+
+def _claims_sesion(request: Request) -> dict[str, Any]:
+    """Claims del JWT ya verificado por ``get_current_user``."""
+    claims = getattr(request.state, "jwt_claims", None)
+    return claims if isinstance(claims, dict) else {}
+
+
+def _store_id_sesion(request: Request, usuario: dict[str, Any]) -> Optional[str]:
+    """store_id del JWT (fuente firmada) con respaldo en el usuario."""
+    claims = _claims_sesion(request)
+    del_token = str(
+        claims.get("store_id") or claims.get("tienda_id") or ""
+    ).strip()
+    if ObjectId.is_valid(del_token):
+        return del_token
+    del_usuario = str(
+        usuario.get("tienda_id") or usuario.get("store_id") or ""
+    ).strip()
+    if ObjectId.is_valid(del_usuario):
+        return del_usuario
+    return None
+
+
+def _modo_previsto(request: Request) -> Optional[str]:
+    """Giro de vista previa firmado implícitamente por el rol verificado.
+
+    Sólo un superadmin autenticado puede previsualizar otro giro. El cliente
+    manda la cabecera ``X-MaLife-Preview-Mode``; para cualquier otro rol se
+    ignora por completo. Así la vista previa de Ferretería puede crear
+    anaqueles reales etiquetados con su ``business_mode`` sin mezclar datos
+    del giro real de la tienda.
+    """
+    usuario = getattr(request.state, "usuario_actual", None)
+    if not isinstance(usuario, dict):
+        return None
+    if rol_efectivo(usuario) != "superadmin":
+        return None
+    modo = str(
+        request.headers.get("x-malife-preview-mode") or ""
+    ).strip().lower()
+    return modo if modo in MODOS_NEGOCIO else None
+
+
+async def _modo_sesion(
+    request: Request, tienda_id: Optional[str]
+) -> str:
+    """Giro actual: vista previa (sólo superadmin), BD y claim JWT."""
+    previsto = _modo_previsto(request)
+    if previsto:
+        return previsto
+    if tienda_id and ObjectId.is_valid(tienda_id):
+        tienda = await get_db().negocios.find_one(
+            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+        )
+        if tienda is not None:
+            modo = str(tienda.get("business_mode") or "retail").strip().lower()
+            if modo in MODOS_NEGOCIO:
+                return modo
+    claims = _claims_sesion(request)
+    del_token = str(claims.get("business_mode") or "").strip().lower()
+    if del_token in MODOS_NEGOCIO:
+        return del_token
+    return "retail"
 
 
 def _credentials_error(detail: str = "Credenciales inválidas o token expirado") -> HTTPException:
@@ -37,6 +104,7 @@ async def get_current_user(
     payload = decode_access_token(credentials.credentials)
     if payload is None:
         raise _credentials_error()
+    request.state.jwt_claims = payload
 
     user_id = payload.get("sub", "")
     if not ObjectId.is_valid(user_id):
@@ -49,6 +117,7 @@ async def get_current_user(
         raise _credentials_error(
             "Tu cuenta está desactivada. Pide al dueño que la active."
         )
+    request.state.usuario_actual = usuario
 
     # Estado de la tienda (suspender ≠ borrar): se aplica en cada petición.
     if rol_efectivo(usuario) != "superadmin":
@@ -174,19 +243,11 @@ def require_modo(*modos: str):
     """Restringe la ruta a los modos indicados (403 si no coincide)."""
 
     async def _dep(
+        request: Request,
         usuario: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
-        tienda_id = str(
-            usuario.get("tienda_id")
-            or usuario.get("store_id")
-            or DEFAULT_TENANT_ID
-        ).strip() or DEFAULT_TENANT_ID
-        modo = "retail"
-        if ObjectId.is_valid(tienda_id):
-            tienda = await get_db().negocios.find_one(
-                {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
-            )
-            modo = str((tienda or {}).get("business_mode") or "retail")
+        tienda_id = _store_id_sesion(request, usuario)
+        modo = await _modo_sesion(request, tienda_id)
         if modo not in modos:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -200,54 +261,39 @@ def require_modo(*modos: str):
 
 
 async def require_modo_retail(
+    request: Request,
     usuario: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """El fiado / deudores solo existe en Modo Tienda (retail)."""
-    tienda_id = str(
-        usuario.get("tienda_id")
-        or usuario.get("store_id")
-        or DEFAULT_TENANT_ID
-    ).strip() or DEFAULT_TENANT_ID
-    if ObjectId.is_valid(tienda_id):
-        tienda = await get_db().negocios.find_one(
-            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
+    tienda_id = _store_id_sesion(request, usuario)
+    modo = await _modo_sesion(request, tienda_id)
+    if modo != "retail":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "El fiado / deudores solo está disponible en Modo Tienda."
+            ),
         )
-        modo = str((tienda or {}).get("business_mode") or "retail")
-        if modo != "retail":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "El fiado / deudores solo está disponible en Modo Tienda."
-                ),
-            )
     return usuario
 
 
 async def get_current_tienda(
+    request: Request,
     usuario: dict[str, Any] = Depends(get_current_user),
 ) -> str:
-    """Devuelve el identificador del negocio del usuario autenticado.
+    """Devuelve el negocio de la sesión (store_id firmado en el JWT).
 
     Aísla inventario, facturas, cortes y movimientos entre perfiles de negocio.
     """
-    tienda_id = str(
-        usuario.get("tienda_id") or usuario.get("store_id") or ""
-    ).strip()
-    return tienda_id or DEFAULT_TENANT_ID
+    return _store_id_sesion(request, usuario) or DEFAULT_TENANT_ID
 
 
 async def get_current_modo(
+    request: Request,
     tienda_id: str = Depends(get_current_tienda),
 ) -> str:
-    """Giro vigente de la tienda autenticada (nunca viene del cliente)."""
-    if ObjectId.is_valid(tienda_id):
-        tienda = await get_db().negocios.find_one(
-            {"_id": ObjectId(tienda_id)}, {"business_mode": 1}
-        )
-        modo = str((tienda or {}).get("business_mode") or "retail").strip()
-        if modo in {"retail", "food", "livestock", "hardware"}:
-            return modo
-    return "retail"
+    """Giro vigente de la tienda autenticada (nunca viene del body cliente)."""
+    return await _modo_sesion(request, tienda_id)
 
 
 def filtro_modo(tienda_id: str, modo: str) -> dict[str, Any]:

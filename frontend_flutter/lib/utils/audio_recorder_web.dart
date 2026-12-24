@@ -5,7 +5,8 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
-/// Grabación ligera con MediaRecorder (WebM/Opus) para enviarla a transcribir.
+/// Grabación ligera con MediaRecorder (WebM/Opus o MP4/AAC en móviles) para
+/// enviarla a transcribir.
 class AudioRecorder {
   /// Se llama al detectar ~2 s de silencio tras haber hablado.
   void Function()? onSilence;
@@ -19,8 +20,22 @@ class AudioRecorder {
   DateTime? _silencioDesde;
   final List<web.Blob> _chunks = <web.Blob>[];
   Completer<Uint8List?>? _listo;
+  String _mimeGrabado = audioMime;
 
   bool get grabando => _recorder != null;
+
+  /// Tipo MIME real del último audio grabado (p. ej. audio/mp4 en iOS).
+  String get mimeGrabado => _mimeGrabado;
+
+  /// Extensión coherente con [mimeGrabado] para el archivo que va al backend.
+  String get extensionGrabado {
+    final mime = _mimeGrabado.toLowerCase();
+    if (mime.contains('mp4') || mime.contains('m4a')) return 'm4a';
+    if (mime.contains('ogg')) return 'ogg';
+    if (mime.contains('wav')) return 'wav';
+    if (mime.contains('mpeg') || mime.contains('mp3')) return 'mp3';
+    return 'webm';
+  }
 
   /// Umbral RMS bajo: ruido de fondo normal no cuenta como voz.
   static const double _umbral = 0.02;
@@ -37,6 +52,7 @@ class AudioRecorder {
           .toDart;
       _stream = stream;
       _chunks.clear();
+      _mimeGrabado = audioMime;
 
       web.MediaRecorder recorder;
       try {
@@ -45,6 +61,7 @@ class AudioRecorder {
           web.MediaRecorderOptions(mimeType: 'audio/webm;codecs=opus'),
         );
       } catch (_) {
+        // Safari/iOS no soporta WebM: el navegador elige MP4/AAC.
         recorder = web.MediaRecorder(stream);
       }
 
@@ -56,24 +73,30 @@ class AudioRecorder {
 
       recorder.onstop = (() {
         final tipo = recorder.mimeType.isEmpty
-            ? 'audio/webm'
+            ? _mimeGrabado
             : recorder.mimeType;
+        _mimeGrabado = tipo;
         final partes = <JSAny>[..._chunks].toJS;
         final blob = web.Blob(partes, web.BlobPropertyBag(type: tipo));
         final lector = web.FileReader();
         lector.onloadend = (() {
           final resultado = lector.result;
+          Uint8List? bytes;
           if (resultado != null && resultado.isA<JSArrayBuffer>()) {
-            final bytes = (resultado as JSArrayBuffer).toDart.asUint8List();
-            _listo?.complete(bytes);
-          } else {
-            _listo?.complete(null);
+            bytes = (resultado as JSArrayBuffer).toDart.asUint8List();
+          }
+          // Las pistas se liberan hasta tener el último bloque del audio.
+          _detenerPistas();
+          if (_listo != null && !_listo!.isCompleted) {
+            _listo!.complete(bytes);
           }
         }).toJS;
         lector.readAsArrayBuffer(blob);
       }).toJS;
 
-      recorder.start();
+      // timeslice corto: los móviles entregan bloques aunque el stop sea
+      // inmediato; el onstop siempre agrega el bloque final.
+      recorder.start(250);
       _recorder = recorder;
       _iniciarSilencio(stream);
       return true;
@@ -89,30 +112,36 @@ class AudioRecorder {
     if (recorder == null) {
       return null;
     }
-    _listo = Completer<Uint8List?>();
+    final listo = Completer<Uint8List?>();
+    _listo = listo;
+    _detenerAnalisis();
+    _recorder = null;
     try {
       recorder.stop();
     } catch (_) {
-      _listo?.complete(null);
+      if (!listo.isCompleted) listo.complete(null);
     }
-    _detenerAnalisis();
-    _detenerPistas();
-    _recorder = null;
-    return _listo!.future.timeout(
+    final bytes = await listo.future.timeout(
       const Duration(seconds: 8),
-      onTimeout: () => null,
+      onTimeout: () {
+        _detenerPistas();
+        return null;
+      },
     );
+    _detenerPistas();
+    return bytes;
   }
 
   void dispose() {
     _detenerAnalisis();
+    final recorder = _recorder;
+    _recorder = null;
     try {
-      _recorder?.stop();
+      recorder?.stop();
     } catch (_) {
       // Ya estaba detenido.
     }
     _detenerPistas();
-    _recorder = null;
   }
 
   /// Mide el volumen del micrófono y corta tras 2 s de silencio.

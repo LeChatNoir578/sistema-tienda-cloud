@@ -1060,9 +1060,67 @@ class InvoiceApplyOut(BaseModel):
     message: str = ""
 
 
-class SupplierNoteVoiceRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=8000)
+class _VozBase(BaseModel):
+    """Campos opcionales tolerantes que envían los distintos clientes.
+
+    ``history`` y ``context`` pueden llegar ausentes, ``null`` o vacíos según
+    la versión de la app; nunca deben provocar un 400/422 de validación.
+    """
+
+    history: list[Any] = Field(default_factory=list)
+    context: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def _history_seguro(cls, value: Any) -> list[Any]:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, tuple):
+            return list(value)
+        return []
+
+    @field_validator("context", mode="before")
+    @classmethod
+    def _context_seguro(cls, value: Any) -> dict[str, Any]:
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            return dict(value)
+        return {}
+
+
+class _VozTextoBase(_VozBase):
+    """Texto dictado recortado y obligatorio (nunca espacios vacíos)."""
+
+    text: str = Field(max_length=2000)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _limpiar_texto(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return str(value).strip()
+
+    @field_validator("text")
+    @classmethod
+    def _texto_obligatorio(cls, value: str) -> str:
+        limpio = value.strip()
+        if not limpio:
+            raise ValueError("El texto dictado no puede estar vacío.")
+        return limpio
+
+
+class SupplierNoteVoiceRequest(_VozTextoBase):
+    text: str = Field(max_length=8000)
     lang: str = "es"
+
+    @field_validator("lang", mode="before")
+    @classmethod
+    def _lang_seguro(cls, value: Any) -> str:
+        limpio = str(value or "").strip().lower()
+        return limpio if limpio in ("es", "en", "ur") else "es"
 
 
 class SupplierNoteItemOut(BaseModel):
@@ -1135,11 +1193,30 @@ class FoodSummaryOut(BaseModel):
     top_items: list[FoodTopItemOut] = Field(default_factory=list)
 
 
-class VoiceParseProduct(BaseModel):
+class VoiceParseProduct(_VozTextoBase):
     """Transcripción a convertir en datos de producto."""
 
-    text: str = Field(min_length=1, max_length=2000)
     categories: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("categories", mode="before")
+    @classmethod
+    def _categorias_seguras(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, (list, tuple)):
+            return []
+        salida: list[str] = []
+        for item in value:
+            if item is None:
+                continue
+            limpio = str(item).strip()
+            if limpio:
+                salida.append(limpio)
+            if len(salida) >= 100:
+                break
+        return salida
 
 
 class VoiceParsedProduct(BaseModel):
@@ -1161,11 +1238,68 @@ class AssistantContext(BaseModel):
     mode: str = "tienda"
     current_cart: list[dict] = Field(default_factory=list)
 
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _mode_seguro(cls, value: Any) -> str:
+        limpio = str(value or "").strip()
+        return limpio or "tienda"
+
+    @field_validator("current_cart", mode="before")
+    @classmethod
+    def _carrito_seguro(cls, value: Any) -> list[dict]:
+        if value is None:
+            return []
+        if not isinstance(value, (list, tuple)):
+            return []
+        return [dict(item) for item in value if isinstance(item, dict)]
+
 
 class AssistantCommand(BaseModel):
-    text: str = Field(min_length=1, max_length=1000)
+    text: str = Field(max_length=1000)
     context: AssistantContext = Field(default_factory=AssistantContext)
     lang: str = "es"
+    history: list[Any] = Field(default_factory=list)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _limpiar_texto(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return str(value).strip()
+
+    @field_validator("text")
+    @classmethod
+    def _texto_obligatorio(cls, value: str) -> str:
+        limpio = value.strip()
+        if not limpio:
+            raise ValueError("El texto del comando no puede estar vacío.")
+        return limpio
+
+    @field_validator("context", mode="before")
+    @classmethod
+    def _contexto_seguro(cls, value: Any) -> Any:
+        if value is None:
+            return {}
+        if isinstance(value, (AssistantContext, dict)):
+            return value
+        return {}
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def _history_seguro(cls, value: Any) -> list[Any]:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, tuple):
+            return list(value)
+        return []
+
+    @field_validator("lang", mode="before")
+    @classmethod
+    def _lang_seguro(cls, value: Any) -> str:
+        limpio = str(value or "").strip().lower()
+        return limpio if limpio in ("es", "en", "ur") else "es"
 
 
 class AssistantAction(BaseModel):
@@ -1198,11 +1332,16 @@ class AssistantResponse(BaseModel):
     actions: list[AssistantAction] = Field(default_factory=list)
 
 
-class VoiceAgentRequest(BaseModel):
+class VoiceAgentRequest(_VozTextoBase):
     """Frase libre que puede contener varios registros."""
 
-    text: str = Field(min_length=1, max_length=2000)
     lang: str = "es"
+
+    @field_validator("lang", mode="before")
+    @classmethod
+    def _lang_seguro(cls, value: Any) -> str:
+        limpio = str(value or "").strip().lower()
+        return limpio if limpio in ("es", "en", "ur") else "es"
 
 
 class VoiceAgentAction(BaseModel):
@@ -1212,14 +1351,60 @@ class VoiceAgentAction(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     missing_fields: list[str] = Field(default_factory=list, max_length=12)
 
+    @field_validator("type", mode="before")
+    @classmethod
+    def _type_seguro(cls, value: Any) -> str:
+        limpio = str(value or "").strip()
+        return limpio or "create_product"
+
+    @field_validator("payload", mode="before")
+    @classmethod
+    def _payload_seguro(cls, value: Any) -> dict[str, Any]:
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            return dict(value)
+        return {}
+
+    @field_validator("missing_fields", mode="before")
+    @classmethod
+    def _faltantes_seguros(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, (list, tuple)):
+            return []
+        salida: list[str] = []
+        for item in value:
+            if item is None:
+                continue
+            limpio = str(item).strip()
+            if limpio and limpio not in salida:
+                salida.append(limpio)
+            if len(salida) >= 12:
+                break
+        return salida
+
 
 class VoiceAgentResponse(BaseModel):
     reply: str = ""
     actions: list[VoiceAgentAction] = Field(default_factory=list)
 
 
-class VoiceAgentConfirmRequest(BaseModel):
+class VoiceAgentConfirmRequest(_VozBase):
     actions: list[VoiceAgentAction] = Field(min_length=1, max_length=50)
+
+    @field_validator("actions", mode="before")
+    @classmethod
+    def _actions_seguras(cls, value: Any) -> list[Any]:
+        if value is None:
+            return []
+        if isinstance(value, dict):
+            return [value]
+        if isinstance(value, tuple):
+            return list(value)
+        return value if isinstance(value, list) else []
 
 
 class VoiceAgentConfirmOut(BaseModel):
@@ -1355,8 +1540,8 @@ class InsumoOut(BaseModel):
 # ---------------------------------------------------------------------------
 # Asistente de Comida (voz / texto libre)
 # ---------------------------------------------------------------------------
-class VoiceParseFood(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+class VoiceParseFood(_VozTextoBase):
+    """Frase libre para el asistente de comida."""
 
 
 class FoodOrderItemAI(BaseModel):
@@ -1402,8 +1587,8 @@ class FoodAssistantOut(BaseModel):
 # ---------------------------------------------------------------------------
 # Asistente de Ganado (voz / texto libre)
 # ---------------------------------------------------------------------------
-class VoiceParseLivestock(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+class VoiceParseLivestock(_VozTextoBase):
+    """Frase libre para el asistente de ganado."""
 
 
 class LivestockAnimalAI(BaseModel):
@@ -1535,20 +1720,27 @@ class ShelfCreate(BaseModel):
         validation_alias=AliasChoices("orden", "sort_order"),
     )
 
-    @field_validator("nombre")
+    @field_validator("nombre", mode="before")
     @classmethod
-    def _nombre_limpio(cls, value: str) -> str:
-        limpio = " ".join(str(value).split())
+    def _nombre_limpio(cls, value: Any) -> str:
+        limpio = " ".join(str(value or "").split())
         if not limpio:
             raise ValueError("El nombre del anaquel no puede estar vacío")
         return limpio
 
-    @field_validator("codigo", "descripcion")
+    @field_validator("codigo", "descripcion", mode="before")
     @classmethod
-    def _texto_limpio(cls, value: Optional[str]) -> Optional[str]:
+    def _texto_limpio(cls, value: Any) -> Optional[str]:
         if value is None:
             return None
         return " ".join(str(value).split()) or None
+
+    @field_validator("orden", mode="before")
+    @classmethod
+    def _orden_limpio(cls, value: Any) -> Optional[int]:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
 
 
 class ShelfUpdate(BaseModel):
@@ -1579,9 +1771,9 @@ class ShelfUpdate(BaseModel):
         validation_alias=AliasChoices("orden", "sort_order"),
     )
 
-    @field_validator("nombre")
+    @field_validator("nombre", mode="before")
     @classmethod
-    def _nombre_limpio(cls, value: Optional[str]) -> Optional[str]:
+    def _nombre_limpio(cls, value: Any) -> Optional[str]:
         if value is None:
             return None
         limpio = " ".join(str(value).split())
@@ -1589,12 +1781,19 @@ class ShelfUpdate(BaseModel):
             raise ValueError("El nombre del anaquel no puede estar vacío")
         return limpio
 
-    @field_validator("codigo", "descripcion")
+    @field_validator("codigo", "descripcion", mode="before")
     @classmethod
-    def _texto_limpio(cls, value: Optional[str]) -> Optional[str]:
+    def _texto_limpio(cls, value: Any) -> Optional[str]:
         if value is None:
             return None
         return " ".join(str(value).split()) or None
+
+    @field_validator("orden", mode="before")
+    @classmethod
+    def _orden_limpio(cls, value: Any) -> Optional[int]:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
 
 
 class ShelfOut(BaseModel):
@@ -1649,8 +1848,8 @@ class CotizacionOut(BaseModel):
     expires_at: Optional[datetime] = None
 
 
-class VoiceParseHardware(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+class VoiceParseHardware(_VozTextoBase):
+    """Frase libre para el asistente de ferretería."""
 
 
 class HardwareItemAI(BaseModel):
