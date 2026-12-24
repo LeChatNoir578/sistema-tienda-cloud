@@ -7,25 +7,35 @@ exactos de productos.
 
 from __future__ import annotations
 
+import ast
 import logging
+import math
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import httpx
+from bson import ObjectId
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from pymongo import ReturnDocument
 
 from .. import config
 from ..auditoria import registrar_auditoria
 from ..database import get_db
 from ..dependencies import (
+    filtro_modo,
     get_current_modo,
     get_current_tienda,
     get_current_user,
+    identidad_usuario,
     require_modo,
 )
-from ..ferreteria_service import filtro_anaqueles, nombre_anaquel
+from ..ferreteria_service import (
+    clave_nombre,
+    filtro_anaqueles,
+    nombre_anaquel,
+)
 from ..models import (
     FoodAssistantOut,
     LivestockAnimalAI,
@@ -48,8 +58,11 @@ from ..models import (
     VoiceAgentConfirmRequest,
     VoiceAgentRequest,
     VoiceAgentResponse,
+    FacturaItem,
     CATEGORIA_GENERAL,
 )
+from ..tz import ahora_local
+from ..ventas_service import registrar_cobro
 
 logger = logging.getLogger("sistema_tienda.voz")
 
@@ -333,7 +346,12 @@ async def _llamar_groq_chat(texto: str, categorias: list[str]) -> dict:
     )
 
 
-async def _chat_json(texto: str, sistema: str, generico: str) -> dict:
+async def _chat_json(
+    texto: str,
+    sistema: str,
+    generico: str,
+    history: Optional[list[dict[str, str]]] = None,
+) -> dict:
     """Pide un objeto JSON al modelo de chat (con respaldo de modelo)."""
     limpio = str(texto or "").strip()
     if not limpio:
@@ -346,12 +364,22 @@ async def _chat_json(texto: str, sistema: str, generico: str) -> dict:
         )
     texto = limpio
     headers = {"Authorization": f"Bearer {config.GROQ_API_KEY}"}
+    mensajes: list[dict[str, str]] = [
+        {"role": "system", "content": sistema}
+    ]
+    for turno in history or []:
+        if not isinstance(turno, dict):
+            continue
+        rol = str(turno.get("role") or "user").strip().lower()
+        if rol not in ("user", "assistant"):
+            rol = "user"
+        contenido = str(turno.get("content") or "").strip()
+        if contenido:
+            mensajes.append({"role": rol, "content": contenido[:1200]})
+    mensajes.append({"role": "user", "content": texto})
     cuerpo = {
         "model": config.GROQ_CHAT_MODEL,
-        "messages": [
-            {"role": "system", "content": sistema},
-            {"role": "user", "content": texto},
-        ],
+        "messages": mensajes,
         "response_format": {"type": "json_object"},
         "temperature": 0,
     }
@@ -1061,13 +1089,42 @@ async def parse_hardware(
 
 
 # ---------------------------------------------------------------------------
-# Agente de registros en ráfaga (burbuja de IA)
+# Agente conversacional (burbuja de IA): lenguaje natural, acciones
+# encadenadas, calculadora segura y resumen real de MongoDB.
 # ---------------------------------------------------------------------------
 TIPOS_AGENTE = {
     "retail": "create_product",
     "hardware": "create_product",
-    "food": "create_menu_item",
-    "livestock": "create_animal",
+    "food": "create_product",
+    "livestock": "create_livestock",
+}
+
+TIPOS_PERMITIDOS = {
+    "create_shelf",
+    "create_product",
+    "update_stock",
+    "register_sale",
+    "add_debt",
+    "create_livestock",
+    "query_summary",
+    "calculate",
+}
+
+TIPOS_ESCRITURA = TIPOS_PERMITIDOS - {"query_summary", "calculate"}
+
+_ALIAS_TIPOS = {
+    "create_menu_item": "create_product",
+    "create_animal": "create_livestock",
+    "add_debtor": "add_debt",
+    "create_debt": "add_debt",
+    "adjust_stock": "update_stock",
+    "create_sale": "register_sale",
+    "sale": "register_sale",
+    "create_shelves": "create_shelf",
+    "calc": "calculate",
+    "calculator": "calculate",
+    "summary": "query_summary",
+    "query": "query_summary",
 }
 
 _GIRO_AGENTE = {
@@ -1077,89 +1134,1692 @@ _GIRO_AGENTE = {
     "livestock": "rancho / ganado",
 }
 
-_PLANTILLA_AGENTE = """Eres el asistente de registros de un punto de venta.
-El negocio está en modo __MODO__ (__GIRO__).
+_UNIDADES_AGENTE = {"pza", "metro", "kg", "litro", "caja", "bulto"}
 
-Convierte la frase del usuario en una LISTA de registros nuevos.
-Devuelve SOLO un objeto JSON con esta forma:
-{"reply": "texto corto", "actions": [
-  {"type": "__TIPO__",
-   "payload": {"name": "texto", "quantity": 1, "price": 0,
-               "unit": "pza", "category": null, "notes": null,
-               "species": null, "breed": null, "sex": null,
-               "weight_kg": null},
-   "missing_fields": []}
-]}
+_PLANTILLA_AGENTE = """Eres MaLife, el asistente conversacional de un punto de venta.
+El negocio está en modo __MODO__ (__GIRO__). Responde en el idioma __LANG__
+(es=español, en=inglés, ur=urdu).
+
+Devuelve SIEMPRE un objeto JSON válido con esta forma exacta:
+{"reply": "respuesta natural, breve y amigable",
+ "needs_clarification": false,
+ "actions": [
+   {"type": "create_shelf | create_product | update_stock | register_sale | add_debt | create_livestock | query_summary | calculate",
+    "summary": "descripción corta y legible para la tarjeta de confirmación",
+    "expression": "solo si type == calculate, ej. 120 + 45 + 30",
+    "payload": {}}
+ ]}
+
+Tipos de acción y su payload:
+- create_shelf (solo ferretería): {"name": "...", "code": null, "description": null}
+- create_product: {"name": "...", "quantity": 1, "price": 0, "unit": "pza",
+  "category": null, "shelf": null, "notes": null}. En modo food crea un
+  platillo del menú. En ferretería usa "shelf" con el nombre o ID real del
+  anaquel.
+- update_stock: {"product_id": "...", "product_name": "...", "delta": 5}
+  (delta positivo suma, negativo resta) o bien {"quantity": 20} para fijar
+  existencias. Usa el nombre/ID real del contexto.
+- register_sale: {"items": [{"product_id": "...", "name": "...",
+  "quantity": 1, "price": 0}], "paid": null}
+- add_debt (solo tienda/retail): {"name": "cliente", "amount": 0,
+  "reason": null}
+- create_livestock (solo ganado): {"name": "arete", "species": "Borrego",
+  "breed": null, "sex": "unknown", "weight_kg": 0, "notes": null}
+- query_summary: {"period": "hoy | semana | mes | stock | deuda"}
+- calculate: "expression" con números y operadores + - * / ( ) y payload {}.
 
 Reglas obligatorias:
-- En este modo el type SIEMPRE es "__TIPO__".
-- Crea UN action por CADA artículo, platillo o animal enumerado.
-  Nunca descartes los demás por uno incompleto.
-- No inventes nombres, precios ni cantidades. Si falta un dato ponlo
-  null y agrégalo a missing_fields ("name", "price" o "quantity").
-- quantity son las existencias o unidades; price es el precio unitario.
-- Para animales: name es el arete/nombre, usa species, breed, sex y
-  weight_kg si se mencionan. Para platillos: name y price.
-- Si la frase no enumera registros nuevos, devuelve "actions": [].
-- Máximo 30 actions.
-- El reply debe estar en el idioma __LANG__ (es, en, ur).
+- Entiende lenguaje suelto, modismos, frases incompletas y varias peticiones
+  en una sola oración.
+- Devuelve una action por cada petición, EN ORDEN de ejecución. Ejemplo:
+  "crea el anaquel Plomería y pon 10 codos de 1/2 a 15 pesos" ->
+  [create_shelf Plomería, create_product Codos ... shelf Plomería].
+- Usa SOLO nombres e IDs que existan en el CONTEXTO; no inventes IDs ni
+  nombres de productos, anaqueles o clientes. Si no estás seguro de una
+  referencia, pregunta con needs_clarification=true y actions=[].
+- Para preguntas de seguimiento usa el HISTORIAL (ej. "ahora súmale 25" se
+  refiere al producto o cálculo anterior). "¿A qué precio lo vendes?" usa el
+  precio real del contexto.
+- Para cálculos matemáticos usa type="calculate" con "expression" y NO
+  inventes el resultado; el servidor lo calcula.
+- Para preguntas de ventas, stock, deudas o resumen usa type="query_summary";
+  nunca inventes cifras.
+- No inventes precios, cantidades ni nombres faltantes. Si falta un dato
+  esencial, pregunta antes de proponer la acción.
+- Si la frase no requiere ninguna acción, devuelve "actions": [] y una
+  respuesta útil y natural.
+- Máximo 12 actions. El summary de cada action debe describir claramente lo
+  que se hará, en el idioma __LANG__.
 
-Ejemplo: "Tengo 15 cocas de 600 a 18, 8 galletas Marías a 20"
-{"reply": "Detecté 2 registros", "actions": [
- {"type": "create_product",
-  "payload": {"name": "Coca-Cola 600", "quantity": 15, "price": 18,
-              "unit": "pza"},
-  "missing_fields": []},
- {"type": "create_product",
-  "payload": {"name": "Galletas Marías", "quantity": 8, "price": 20,
-              "unit": "pza"},
-  "missing_fields": []}
-]}
+CONTEXTO REAL DE LA TIENDA (ligero, para empatar referencias):
+__CONTEXTO__
 """
 
 
-def _sistema_agente(modo: str, lang: str) -> str:
-    tipo = TIPOS_AGENTE.get(modo, "create_product")
+def _sistema_agente(modo: str, lang: str, contexto: str = "") -> str:
     return (
         _PLANTILLA_AGENTE.replace("__MODO__", modo)
         .replace("__GIRO__", _GIRO_AGENTE.get(modo, modo))
-        .replace("__TIPO__", tipo)
         .replace("__LANG__", lang)
+        .replace("__CONTEXTO__", contexto or "(sin registros en este giro)")
     )
 
 
 def _texto_agente(valor: Any) -> Optional[str]:
     if valor is None:
         return None
-    limpio = str(valor).strip()
+    if isinstance(valor, (dict, list)):
+        return None
+    limpio = " ".join(str(valor).split())
     return limpio or None
-
-
-def _numero_agente(valor: Any, defecto: float = 0) -> float:
-    if valor is None:
-        return defecto
-    try:
-        return round(float(str(valor).replace(",", ".")), 3)
-    except (TypeError, ValueError):
-        return defecto
 
 
 def _numero_opcional(valor: Any) -> Optional[float]:
     """Número del dictado o None si falta / no se entiende."""
-    if valor is None:
+    if valor is None or isinstance(valor, bool):
         return None
+    if isinstance(valor, (int, float)):
+        try:
+            numero = float(valor)
+        except (TypeError, ValueError, OverflowError):
+            return None
+    else:
+        texto = str(valor).strip()
+        if not texto:
+            return None
+        if "," in texto and "." in texto:
+            texto = texto.replace(",", "")
+        else:
+            texto = texto.replace(",", ".")
+        texto = re.sub(r"[^0-9eE+\-.]", "", texto)
+        try:
+            numero = float(texto)
+        except (TypeError, ValueError):
+            return None
+    if not math.isfinite(numero):
+        return None
+    return round(numero, 3)
+
+
+def _numero_agente(valor: Any, defecto: float = 0) -> float:
+    numero = _numero_opcional(valor)
+    return defecto if numero is None else numero
+
+
+def _primer_valor(payload: dict[str, Any], claves: tuple[str, ...]) -> Any:
+    for clave in claves:
+        if clave in payload and payload[clave] is not None:
+            valor = payload[clave]
+            if isinstance(valor, str) and not valor.strip():
+                continue
+            return valor
+    return None
+
+
+def _primer_texto(payload: dict[str, Any], claves: tuple[str, ...]) -> Optional[str]:
+    return _texto_agente(_primer_valor(payload, claves))
+
+
+def _normalizar_nombre(valor: Any) -> str:
+    texto = unicodedata.normalize("NFKD", str(valor or ""))
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    return " ".join(texto.casefold().split())
+
+
+def _etiqueta(lang: str, es: str, en: str, ur: str) -> str:
+    if lang == "en":
+        return en
+    if lang == "ur":
+        return ur
+    return es
+
+
+def _formatear_numero(valor: float) -> str:
+    if abs(valor - round(valor)) < 1e-9:
+        return str(int(round(valor)))
+    return f"{valor:.4f}".rstrip("0").rstrip(".")
+
+
+# ------------------------------ Calculadora --------------------------------
+def _evaluar_expresion(expresion: Any) -> float | int:
+    """Evalúa una expresión aritmética sin ``eval`` (AST restringido)."""
+    texto = str(expresion or "").strip()
+    if not texto:
+        raise ValueError("Falta la expresión matemática.")
+    if len(texto) > 300:
+        raise ValueError("La expresión es demasiado larga.")
+    texto = (
+        texto.replace("×", "*")
+        .replace("÷", "/")
+        .replace("−", "-")
+        .replace("–", "-")
+        .replace("^", "**")
+    )
+    texto = re.sub(r"(?<=\d)\s*[xX]\s*(?=\d)", "*", texto)
+    texto = re.sub(r"(?<=\d),(?=\d)", ".", texto)
+    texto = texto.replace(" ", "")
+    if not texto or not re.fullmatch(r"[0-9+\-*/().%]+", texto):
+        raise ValueError("La expresión contiene caracteres no permitidos.")
+
     try:
-        return round(float(str(valor).replace(",", ".")), 3)
-    except (TypeError, ValueError):
+        arbol = ast.parse(texto, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError("La expresión no es válida.") from exc
+
+    def _eval(nodo: ast.AST) -> float:
+        if isinstance(nodo, ast.Expression):
+            return _eval(nodo.body)
+        if isinstance(nodo, ast.Constant):
+            if isinstance(nodo.value, bool) or not isinstance(
+                nodo.value, (int, float)
+            ):
+                raise ValueError("Solo se permiten números.")
+            return float(nodo.value)
+        if isinstance(nodo, ast.UnaryOp):
+            valor = _eval(nodo.operand)
+            if isinstance(nodo.op, ast.UAdd):
+                return +valor
+            if isinstance(nodo.op, ast.USub):
+                return -valor
+            raise ValueError("Operador no permitido.")
+        if isinstance(nodo, ast.BinOp):
+            izq = _eval(nodo.left)
+            der = _eval(nodo.right)
+            if isinstance(nodo.op, ast.Add):
+                resultado = izq + der
+            elif isinstance(nodo.op, ast.Sub):
+                resultado = izq - der
+            elif isinstance(nodo.op, ast.Mult):
+                resultado = izq * der
+            elif isinstance(nodo.op, ast.Div):
+                if der == 0:
+                    raise ValueError("No se puede dividir entre cero.")
+                resultado = izq / der
+            elif isinstance(nodo.op, ast.FloorDiv):
+                if der == 0:
+                    raise ValueError("No se puede dividir entre cero.")
+                resultado = izq // der
+            elif isinstance(nodo.op, ast.Mod):
+                if der == 0:
+                    raise ValueError("No se puede dividir entre cero.")
+                resultado = izq % der
+            elif isinstance(nodo.op, ast.Pow):
+                if abs(der) > 12:
+                    raise ValueError("El exponente es demasiado grande.")
+                resultado = izq**der
+            else:
+                raise ValueError("Operador no permitido.")
+            if not math.isfinite(resultado) or abs(resultado) > 1e15:
+                raise ValueError("El resultado es demasiado grande.")
+            return float(resultado)
+        raise ValueError("La expresión no es válida.")
+
+    try:
+        resultado = _eval(arbol)
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise ValueError("No se pudo calcular la expresión.") from exc
+    if not math.isfinite(resultado):
+        raise ValueError("El resultado no es válido.")
+    return int(round(resultado)) if abs(resultado - round(resultado)) < 1e-9 else round(resultado, 6)
+
+
+# --------------------------- Contexto de MongoDB ---------------------------
+async def _docs_agente(
+    coleccion: Any,
+    filtro: dict[str, Any],
+    proyeccion: Optional[dict[str, Any]] = None,
+    limite: int = 200,
+) -> list[dict[str, Any]]:
+    """Lectura tolerante para colecciones reales y dobles de prueba."""
+    try:
+        cursor = (
+            coleccion.find(filtro, proyeccion)
+            if proyeccion is not None
+            else coleccion.find(filtro)
+        )
+    except TypeError:
+        cursor = coleccion.find(filtro)
+    if hasattr(cursor, "limit"):
+        try:
+            cursor = cursor.limit(limite)
+        except Exception:  # noqa: BLE001
+            pass
+    documentos = await cursor.to_list(None)
+    return [doc for doc in (documentos or []) if isinstance(doc, dict)]
+
+
+def _filtro_inventario(tienda_id: str, modo: str) -> dict[str, Any]:
+    if modo == "retail":
+        modo_filtro = {
+            "$or": [
+                {"modulo": "retail"},
+                {"modulo": {"$exists": False}},
+                {"modulo": None},
+                {"business_mode": "retail"},
+                {"business_mode": {"$exists": False}},
+            ]
+        }
+    else:
+        modo_filtro = {
+            "$or": [{"modulo": modo}, {"business_mode": modo}]
+        }
+    return {"$and": [{"tienda_id": tienda_id}, modo_filtro]}
+
+
+def _nombre_doc(doc: dict[str, Any], modo: str = "") -> str:
+    if modo == "livestock":
+        return str(doc.get("tag_id") or doc.get("name") or doc.get("nombre") or "").strip()
+    return str(doc.get("nombre") or doc.get("name") or "").strip()
+
+
+async def _cargar_contexto_agente(
+    tienda_id: Any, modo: str
+) -> tuple[str, dict[str, Any]]:
+    """Contexto ligero (nombres e IDs reales) para que Groq no adivine."""
+    if not isinstance(tienda_id, str) or not ObjectId.is_valid(tienda_id):
+        return "(sin contexto disponible)", {}
+    db = get_db()
+    lineas: list[str] = []
+    meta: dict[str, Any] = {}
+    try:
+        if modo == "food":
+            docs = await _docs_agente(
+                db.menu_items, {"tienda_id": tienda_id}, limite=40
+            )
+            meta["menu_items"] = len(docs)
+            lineas.append("Platillos del menú (id | nombre | precio | categoría):")
+            for doc in docs[:40]:
+                lineas.append(
+                    f"- {doc.get('_id')} | {_nombre_doc(doc, modo)} | "
+                    f"{doc.get('price', 0)} | {doc.get('category') or ''}"
+                )
+        elif modo == "livestock":
+            docs = await _docs_agente(
+                db.livestock, {"tienda_id": tienda_id}, limite=50
+            )
+            activos = [
+                d for d in docs if str(d.get("status") or "active") == "active"
+            ]
+            meta["animales"] = len(activos)
+            lineas.append("Animales (id | arete | especie | sexo | peso | estado):")
+            for doc in docs[:50]:
+                lineas.append(
+                    f"- {doc.get('_id')} | {_nombre_doc(doc, modo)} | "
+                    f"{doc.get('species') or ''} | {doc.get('sex') or ''} | "
+                    f"{doc.get('weight_kg', 0)} kg | {doc.get('status') or 'active'}"
+                )
+        else:
+            docs = await _docs_agente(
+                db.productos, _filtro_inventario(tienda_id, modo), limite=50
+            )
+            meta["productos"] = len(docs)
+            lineas.append(
+                "Productos (id | nombre | precio | stock | unidad | categoría | anaquel):"
+            )
+            for doc in docs[:50]:
+                lineas.append(
+                    f"- {doc.get('_id')} | {_nombre_doc(doc)} | "
+                    f"{doc.get('precio_venta', 0)} | {doc.get('cantidad', 0)} | "
+                    f"{doc.get('unit_type') or 'pza'} | {doc.get('categoria') or ''} | "
+                    f"{doc.get('shelf_id') or ''}"
+                )
+            if modo == "hardware":
+                try:
+                    estantes = await _docs_agente(
+                        db.hardware_shelves,
+                        filtro_anaqueles(tienda_id),
+                        limite=40,
+                    )
+                    meta["anaqueles"] = len(estantes)
+                    lineas.append("Anaqueles (id | nombre):")
+                    for doc in estantes[:40]:
+                        lineas.append(
+                            f"- {doc.get('_id')} | {nombre_anaquel(doc)}"
+                        )
+                except Exception:  # noqa: BLE001
+                    logger.debug("Sin anaqueles para contexto", exc_info=True)
+            if modo == "retail":
+                try:
+                    deudores = await _docs_agente(
+                        db.debtors, {"tienda_id": tienda_id}, limite=30
+                    )
+                    lineas.append("Clientes con fiado (nombre | deuda):")
+                    for doc in deudores[:30]:
+                        lineas.append(
+                            f"- {doc.get('name') or ''} | {doc.get('total_debt', 0)}"
+                        )
+                except Exception:  # noqa: BLE001
+                    logger.debug("Sin deudores para contexto", exc_info=True)
+    except Exception:  # noqa: BLE001
+        logger.exception("No se pudo cargar el contexto del agente")
+    return "\n".join(lineas)[:6000], meta
+
+
+def _historial_limpio(valor: Any) -> list[dict[str, str]]:
+    if not isinstance(valor, (list, tuple)):
+        return []
+    salida: list[dict[str, str]] = []
+    for turno in list(valor)[-14:]:
+        if isinstance(turno, dict):
+            rol = str(
+                turno.get("role") or turno.get("rol") or "user"
+            ).strip().lower()
+            if rol in ("assistant", "asistente", "bot", "ia"):
+                rol = "assistant"
+            elif rol in ("user", "usuario", "human"):
+                rol = "user"
+            else:
+                continue
+            contenido = _texto_agente(
+                turno.get("content")
+                or turno.get("text")
+                or turno.get("message")
+                or turno.get("mensaje")
+            )
+            if contenido:
+                salida.append({"role": rol, "content": contenido[:1200]})
+        elif isinstance(turno, str) and turno.strip():
+            salida.append({"role": "user", "content": turno.strip()[:1200]})
+    return salida[-10:]
+
+
+# ------------------------- Normalización de acciones ------------------------
+def _normalizar_payload_accion(
+    tipo: str, payload_bruto: Any, modo: str
+) -> dict[str, Any]:
+    p = dict(payload_bruto) if isinstance(payload_bruto, dict) else {}
+
+    if tipo == "create_product":
+        nombre = _primer_texto(
+            p, ("name", "nombre", "product_name", "producto", "item")
+        )
+        cantidad = _numero_opcional(
+            _primer_valor(
+                p, ("quantity", "cantidad", "qty", "stock", "existencias")
+            )
+        )
+        precio = _numero_opcional(
+            _primer_valor(
+                p,
+                (
+                    "price",
+                    "precio",
+                    "precio_venta",
+                    "unit_price",
+                    "sale_price",
+                ),
+            )
+        )
+        unidad = (
+            _primer_texto(p, ("unit", "unidad", "unit_type")) or "pza"
+        ).lower()
+        if unidad not in _UNIDADES_AGENTE:
+            unidad = "pza"
+        q = {
+            "name": nombre or "",
+            "quantity": 1 if cantidad is None else max(0, cantidad),
+            "price": precio,
+            "unit": unidad,
+            "category": _primer_texto(p, ("category", "categoria")),
+            "notes": _primer_texto(
+                p, ("notes", "notas", "specifications", "especificaciones")
+            ),
+            "shelf": _primer_texto(
+                p, ("shelf", "shelf_name", "anaquel", "shelf_id")
+            ),
+        }
+        for clave in ("species", "breed", "sex", "weight_kg"):
+            if clave in p:
+                q[clave] = p[clave]
+        for clave in ("brand", "size_spec", "supplier", "sku", "location"):
+            if clave in p:
+                q[clave] = p[clave]
+        return q
+
+    if tipo == "create_livestock":
+        return {
+            "name": _primer_texto(
+                p, ("name", "tag_id", "arete", "nombre", "animal")
+            )
+            or "",
+            "species": _primer_texto(p, ("species", "especie")),
+            "breed": _primer_texto(p, ("breed", "raza")),
+            "sex": _primer_texto(p, ("sex", "sexo")),
+            "weight_kg": _numero_opcional(
+                _primer_valor(p, ("weight_kg", "peso", "weight", "kg"))
+            ),
+            "notes": _primer_texto(p, ("notes", "notas")),
+        }
+
+    if tipo == "create_shelf":
+        return {
+            "name": _primer_texto(
+                p, ("name", "nombre", "shelf", "shelf_name", "anaquel", "seccion")
+            )
+            or "",
+            "code": _primer_texto(p, ("code", "codigo", "etiqueta")),
+            "description": _primer_texto(
+                p, ("description", "descripcion")
+            ),
+            "orden": _numero_opcional(
+                _primer_valor(p, ("orden", "sort_order"))
+            ),
+        }
+
+    if tipo == "update_stock":
+        producto_id = _primer_texto(
+            p, ("product_id", "productId", "id")
+        )
+        producto_nombre = _primer_texto(
+            p, ("product_name", "name", "producto", "nombre", "item")
+        )
+        delta = _numero_opcional(
+            _primer_valor(
+                p, ("delta", "change", "cambio", "adjustment", "ajuste")
+            )
+        )
+        cantidad = _numero_opcional(
+            _primer_valor(
+                p,
+                (
+                    "quantity",
+                    "cantidad",
+                    "stock",
+                    "new_quantity",
+                    "nuevo_stock",
+                    "nueva_cantidad",
+                ),
+            )
+        )
+        q: dict[str, Any] = {
+            "name": producto_nombre or "",
+            "product_name": producto_nombre,
+            "quantity": cantidad,
+        }
+        if producto_id:
+            q["product_id"] = producto_id
+        if delta is not None:
+            q["delta"] = delta
+        return q
+
+    if tipo == "register_sale":
+        crudos = p.get("items")
+        if isinstance(crudos, dict):
+            crudos = [crudos]
+        if not isinstance(crudos, list) or not crudos:
+            if any(
+                k in p
+                for k in (
+                    "name",
+                    "product_name",
+                    "product_id",
+                    "producto",
+                    "nombre",
+                )
+            ):
+                crudos = [p]
+            else:
+                crudos = []
+        items: list[dict[str, Any]] = []
+        for bruto in crudos[:50]:
+            if not isinstance(bruto, dict):
+                continue
+            nombre = _primer_texto(
+                bruto, ("name", "product_name", "nombre", "producto", "item")
+            )
+            pid = _primer_texto(bruto, ("product_id", "productId", "id"))
+            cantidad = _numero_opcional(
+                _primer_valor(bruto, ("quantity", "cantidad", "qty"))
+            )
+            precio = _numero_opcional(
+                _primer_valor(
+                    bruto,
+                    (
+                        "price",
+                        "precio",
+                        "precio_unitario",
+                        "unit_price",
+                        "new_price",
+                    ),
+                )
+            )
+            items.append(
+                {
+                    "product_id": pid,
+                    "name": nombre or "",
+                    "quantity": 1 if cantidad is None else max(1, cantidad),
+                    "price": precio,
+                }
+            )
+        return {
+            "items": items,
+            "paid": _numero_opcional(
+                _primer_valor(
+                    p,
+                    (
+                        "paid",
+                        "monto_recibido",
+                        "amount_received",
+                        "recibido",
+                        "cash",
+                        "efectivo",
+                    ),
+                )
+            ),
+        }
+
+    if tipo == "add_debt":
+        return {
+            "name": _primer_texto(
+                p,
+                (
+                    "name",
+                    "person",
+                    "customer_name",
+                    "persona",
+                    "debtor",
+                    "cliente",
+                    "nombre",
+                ),
+            )
+            or "",
+            "amount": _numero_opcional(
+                _primer_valor(
+                    p,
+                    (
+                        "amount",
+                        "monto",
+                        "total",
+                        "total_debt",
+                        "debt",
+                        "deuda",
+                        "price",
+                    ),
+                )
+            ),
+            "reason": _primer_texto(p, ("reason", "motivo", "notes", "notas")),
+            "phone": _primer_texto(p, ("phone", "telefono")),
+        }
+
+    if tipo == "query_summary":
+        periodo = _primer_texto(
+            p, ("period", "periodo", "range", "rango", "query", "consulta")
+        )
+        return {"period": (periodo or "hoy").lower()}
+
+    if tipo == "calculate":
+        expression = _primer_texto(
+            p, ("expression", "expresion", "text", "query", "operacion")
+        )
+        return {"expression": expression}
+
+    return p
+
+
+def _faltantes_accion(tipo: str, p: dict[str, Any], bruto: dict[str, Any]) -> list[str]:
+    faltantes: list[str] = []
+    if tipo == "create_product":
+        if not _primer_texto(p, ("name",)):
+            faltantes.append("name")
+        if p.get("price") is None:
+            faltantes.append("price")
+    elif tipo == "create_livestock":
+        if not _primer_texto(p, ("name", "tag_id")):
+            faltantes.append("name")
+    elif tipo == "create_shelf":
+        if not _primer_texto(p, ("name",)):
+            faltantes.append("name")
+    elif tipo == "update_stock":
+        if not (
+            _primer_texto(p, ("product_id",))
+            or _primer_texto(p, ("product_name", "name"))
+        ):
+            faltantes.append("product")
+        if p.get("delta") is None and p.get("quantity") is None:
+            faltantes.append("delta")
+    elif tipo == "register_sale":
+        items = p.get("items") if isinstance(p.get("items"), list) else []
+        if not items:
+            faltantes.append("items")
+    elif tipo == "add_debt":
+        if not _primer_texto(p, ("name",)):
+            faltantes.append("name")
+        if _numero_opcional(p.get("amount")) is None or _numero_agente(p.get("amount"), 0) <= 0:
+            faltantes.append("amount")
+    elif tipo == "calculate":
+        if not _primer_texto(p, ("expression",)):
+            faltantes.append("expression")
+    for campo in bruto.get("missing_fields") or []:
+        limpio = _texto_agente(campo)
+        if limpio and limpio not in faltantes:
+            faltantes.append(limpio)
+    return faltantes[:12]
+
+
+def _resumen_accion(tipo: str, p: dict[str, Any], lang: str) -> str:
+    if tipo == "create_product":
+        nombre = p.get("name") or _etiqueta(lang, "producto", "product", "پروڈکٹ")
+        precio = p.get("price")
+        detalle = _etiqueta(lang, "Crear producto", "Create product", "پروڈکٹ بنائیں")
+        extra = ""
+        if precio is not None:
+            extra = f" · {_formatear_numero(float(precio))}"
+        if p.get("quantity"):
+            extra = f" ×{_formatear_numero(float(p.get('quantity') or 1))}" + extra
+        return f"{detalle}: {nombre}{extra}"
+    if tipo == "create_livestock":
+        return f"{_etiqueta(lang, 'Registrar animal', 'Add livestock', 'جانور شامل کریں')}: {p.get('name') or ''}".strip()
+    if tipo == "create_shelf":
+        return f"{_etiqueta(lang, 'Crear anaquel', 'Create shelf', 'شیلف بنائیں')}: {p.get('name') or ''}".strip()
+    if tipo == "update_stock":
+        nombre = p.get("product_name") or p.get("name") or p.get("product_id") or ""
+        if p.get("delta") is not None:
+            return f"{_etiqueta(lang, 'Ajustar stock', 'Adjust stock', 'اسٹاک بدلیں')}: {nombre} ({p.get('delta'):+g})".replace(":+", ": +")
+        return f"{_etiqueta(lang, 'Fijar stock', 'Set stock', 'اسٹاک مقرر کریں')}: {nombre} → {_formatear_numero(float(p.get('quantity') or 0))}"
+    if tipo == "register_sale":
+        items = p.get("items") or []
+        nombres = ", ".join(
+            str(i.get("name") or i.get("product_id") or "") for i in items[:4]
+        )
+        return f"{_etiqueta(lang, 'Registrar venta', 'Register sale', 'فروخت درج کریں')}: {nombres}"
+    if tipo == "add_debt":
+        return f"{_etiqueta(lang, 'Anotar fiado', 'Add debt', 'ادھار درج کریں')}: {p.get('name') or ''} · {_formatear_numero(_numero_agente(p.get('amount'), 0))}"
+    if tipo == "query_summary":
+        return _etiqueta(lang, "Consultar resumen", "Query summary", "خلاصہ دیکھیں")
+    if tipo == "calculate":
+        return str(p.get("expression") or _etiqueta(lang, "Calcular", "Calculate", "حساب کریں"))
+    return tipo
+
+
+# ----------------------- Resolución de datos reales -------------------------
+async def _resolver_anaquel_agente(
+    valor: str, tienda_id: str, nuevos: dict[str, str]
+) -> Optional[str]:
+    limpio = str(valor or "").strip()
+    if not limpio:
         return None
+    if limpio in nuevos:
+        return nuevos[limpio]
+    clave = _normalizar_nombre(limpio)
+    if clave in nuevos:
+        return nuevos[clave]
+    if ObjectId.is_valid(limpio):
+        return limpio
+    try:
+        docs = await _docs_agente(
+            get_db().hardware_shelves,
+            filtro_anaqueles(tienda_id),
+            limite=500,
+        )
+    except Exception:  # noqa: BLE001
+        docs = []
+    for doc in docs:
+        if _normalizar_nombre(nombre_anaquel(doc)) == clave:
+            return str(doc.get("_id") or "")
+    return None
+
+
+async def _buscar_en_inventario(
+    tienda_id: str, modo: str, ref_id: Optional[str], ref_nombre: Optional[str]
+) -> Optional[dict[str, Any]]:
+    db = get_db()
+    if modo == "food":
+        coleccion = db.menu_items
+        filtro = {"tienda_id": tienda_id}
+    else:
+        coleccion = db.productos
+        filtro = _filtro_inventario(tienda_id, modo)
+    try:
+        docs = await _docs_agente(coleccion, filtro, limite=500)
+    except Exception:  # noqa: BLE001
+        return None
+    if ref_id:
+        for doc in docs:
+            if str(doc.get("_id") or "") == str(ref_id):
+                return doc
+    if ref_nombre:
+        clave = _normalizar_nombre(ref_nombre)
+        if clave:
+            for doc in docs:
+                if _normalizar_nombre(_nombre_doc(doc, modo)) == clave:
+                    return doc
+            candidatos = [
+                doc
+                for doc in docs
+                if clave in _normalizar_nombre(_nombre_doc(doc, modo))
+                or _normalizar_nombre(_nombre_doc(doc, modo)) in clave
+            ]
+            if candidatos:
+                candidatos.sort(key=lambda d: len(_nombre_doc(d, modo)))
+                return candidatos[0]
+    return None
+
+
+async def _resolver_animal_agente(
+    tienda_id: str, ref_id: Optional[str], ref_nombre: Optional[str]
+) -> Optional[dict[str, Any]]:
+    try:
+        docs = await _docs_agente(
+            get_db().livestock, {"tienda_id": tienda_id}, limite=500
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    if ref_id:
+        for doc in docs:
+            if str(doc.get("_id") or "") == str(ref_id):
+                return doc
+    if ref_nombre:
+        clave = _normalizar_nombre(ref_nombre)
+        for doc in docs:
+            if _normalizar_nombre(_nombre_doc(doc, "livestock")) == clave:
+                return doc
+        for doc in docs:
+            if clave and clave in _normalizar_nombre(_nombre_doc(doc, "livestock")):
+                return doc
+    return None
+
+
+# ------------------------- Ejecución en MongoDB -----------------------------
+def _entero_agente(valor: Any, defecto: int = 0) -> int:
+    numero = _numero_opcional(valor)
+    return defecto if numero is None else int(round(numero))
+
+
+async def _crear_anaquel_agente(
+    p: dict[str, Any],
+    tienda_id: str,
+    modo: str,
+    ahora: datetime,
+    nuevos: dict[str, str],
+) -> dict[str, Any]:
+    db = get_db()
+    nombre = " ".join(str(p.get("name") or "").split())
+    clave = clave_nombre(nombre)
+    try:
+        existentes = await _docs_agente(
+            db.hardware_shelves, filtro_anaqueles(tienda_id), limite=500
+        )
+    except Exception:  # noqa: BLE001
+        existentes = []
+    if any(clave_nombre(nombre_anaquel(d)) == clave for d in existentes):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe un anaquel con ese nombre.",
+        )
+    orden_pedido = _numero_opcional(
+        _primer_valor(p, ("orden", "sort_order"))
+    )
+    orden = (
+        int(orden_pedido)
+        if orden_pedido is not None
+        else max(
+            (
+                _entero_agente(d.get("sort_order", d.get("orden")), 0)
+                for d in existentes
+            ),
+            default=-1,
+        )
+        + 1
+    )
+    documento = {
+        "tienda_id": tienda_id,
+        "store_id": tienda_id,
+        "business_mode": "hardware",
+        "name": nombre,
+        "nombre": nombre,
+        "nombre_key": clave,
+        "code": p.get("code"),
+        "codigo": p.get("code"),
+        "description": p.get("description"),
+        "descripcion": p.get("description"),
+        "sort_order": orden,
+        "created_at": ahora,
+        "creado_en": ahora,
+        "updated_at": ahora,
+        "actualizado_en": ahora,
+    }
+    resultado = await db.hardware_shelves.insert_one(documento)
+    doc_id = str(getattr(resultado, "inserted_id", "") or "")
+    nuevos[clave] = doc_id
+    nuevos[_normalizar_nombre(nombre)] = doc_id
+    return {"id": doc_id, "name": nombre, "message": f"Anaquel \"{nombre}\" creado."}
+
+
+async def _crear_producto_agente(
+    p: dict[str, Any],
+    tienda_id: str,
+    modo: str,
+    ahora: datetime,
+    nuevos_anaqueles: dict[str, str],
+) -> dict[str, Any]:
+    db = get_db()
+    nombre = " ".join(str(p.get("name") or "").split())
+    precio = max(0.0, round(_numero_agente(p.get("price"), 0), 2))
+    cantidad = max(0, int(round(_numero_agente(p.get("quantity"), 1))))
+    notas = p.get("notes")
+    categoria = p.get("category") or (
+        "Ferretería" if modo == "hardware" else CATEGORIA_GENERAL
+    )
+
+    if modo == "food":
+        documento = {
+            "tienda_id": tienda_id,
+            "store_id": tienda_id,
+            "business_mode": "food",
+            "name": nombre,
+            "category": categoria if isinstance(categoria, str) else "General",
+            "price": precio,
+            "cost": 0.0,
+            "available": True,
+            "modifier_groups": [],
+            "notes": str(notas) if notas is not None else None,
+            "created_at": ahora,
+            "updated_at": ahora,
+        }
+        resultado = await db.menu_items.insert_one(documento)
+        return {
+            "id": str(getattr(resultado, "inserted_id", "") or ""),
+            "name": nombre,
+            "message": f"Platillo \"{nombre}\" creado.",
+        }
+
+    shelf_id: Optional[str] = None
+    shelf_ref = _texto_agente(
+        p.get("shelf")
+        or p.get("shelf_name")
+        or p.get("shelf_id")
+        or p.get("anaquel")
+    )
+    if shelf_ref:
+        shelf_id = await _resolver_anaquel_agente(
+            shelf_ref, tienda_id, nuevos_anaqueles
+        )
+        if not shelf_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No encontré el anaquel '{shelf_ref}'.",
+            )
+
+    unidad = str(p.get("unit") or "pza").strip().lower()
+    if unidad not in _UNIDADES_AGENTE:
+        unidad = "pza"
+    categoria_texto = (
+        categoria.strip() if isinstance(categoria, str) and categoria.strip()
+        else ("Ferretería" if modo == "hardware" else CATEGORIA_GENERAL)
+    )
+    notas_texto = str(notas) if notas is not None else None
+    documento = {
+        "tienda_id": tienda_id,
+        "store_id": tienda_id,
+        "business_mode": modo,
+        "modulo": modo,
+        "nombre": nombre,
+        "codigo_barras": p.get("barcode") or p.get("codigo_barras"),
+        "cantidad": cantidad,
+        "precio_venta": precio,
+        "categoria": categoria_texto,
+        "especificaciones": notas_texto,
+        "needs_completion": precio <= 0,
+        "is_free_item": False,
+        "client_tx_id": None,
+        "sku": p.get("sku"),
+        "brand": p.get("brand"),
+        "size_spec": p.get("size_spec"),
+        "location": p.get("location"),
+        "shelf_id": shelf_id,
+        "unit_type": unidad,
+        "bulk_pack_size": _numero_opcional(p.get("bulk_pack_size")),
+        "supplier": p.get("supplier"),
+        "min_stock": _numero_opcional(p.get("min_stock")),
+        "busqueda": f"{nombre} {categoria_texto} {notas_texto or ''}".casefold(),
+        "actualizado_en": ahora,
+    }
+    resultado = await db.productos.insert_one(documento)
+    doc_id = str(getattr(resultado, "inserted_id", "") or "")
+    if cantidad > 0:
+        try:
+            await db.movimientos_inventario.insert_one(
+                {
+                    "tienda_id": tienda_id,
+                    "producto_id": doc_id,
+                    "nombre_producto": nombre,
+                    "tipo": "entrada",
+                    "cantidad": cantidad,
+                    "fecha": ahora,
+                }
+            )
+        except Exception:  # noqa: BLE001 - el historial no tumba la creación
+            logger.debug("No se registró movimiento de alta", exc_info=True)
+    return {
+        "id": doc_id,
+        "name": nombre,
+        "quantity": cantidad,
+        "price": precio,
+        "message": f"Producto \"{nombre}\" creado.",
+    }
+
+
+async def _actualizar_stock_agente(
+    p: dict[str, Any], tienda_id: str, modo: str, ahora: datetime
+) -> dict[str, Any]:
+    ref_id = _primer_texto(p, ("product_id", "productId", "id"))
+    ref_nombre = _primer_texto(
+        p, ("product_name", "name", "producto", "nombre", "item")
+    )
+    doc = await _buscar_en_inventario(tienda_id, modo, ref_id, ref_nombre)
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No encontré el producto '{ref_nombre or ref_id or ''}'.",
+        )
+    nombre = _nombre_doc(doc, modo)
+    delta = _numero_opcional(p.get("delta"))
+    cantidad_fija = _numero_opcional(
+        _primer_valor(
+            p,
+            (
+                "quantity",
+                "cantidad",
+                "stock",
+                "new_quantity",
+                "nuevo_stock",
+                "nueva_cantidad",
+            ),
+        )
+    )
+    db = get_db()
+    if modo == "food":
+        actual = 1 if bool(doc.get("available", True)) else 0
+        if delta is not None:
+            nuevo = max(0, int(round(actual + delta)))
+        else:
+            nuevo = max(0, int(round(cantidad_fija or 0)))
+        await db.menu_items.update_one(
+            {"_id": doc.get("_id"), "tienda_id": tienda_id},
+            {"$set": {"available": nuevo > 0, "updated_at": ahora}},
+        )
+        return {
+            "id": str(doc.get("_id") or ""),
+            "name": nombre,
+            "stock": nuevo,
+            "message": f"Disponibilidad de {nombre}: {'sí' if nuevo > 0 else 'no'}.",
+        }
+
+    actual = int(round(_numero_agente(doc.get("cantidad"), 0)))
+    if delta is not None:
+        nuevo = max(0, int(round(actual + delta)))
+    elif cantidad_fija is not None:
+        nuevo = max(0, int(round(cantidad_fija)))
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Indica cuánto sumar o restar al stock.",
+        )
+    await db.productos.update_one(
+        {"_id": doc.get("_id"), "tienda_id": tienda_id},
+        {"$set": {"cantidad": nuevo, "actualizado_en": ahora}},
+    )
+    try:
+        await db.movimientos_inventario.insert_one(
+            {
+                "tienda_id": tienda_id,
+                "producto_id": str(doc.get("_id") or ""),
+                "nombre_producto": nombre,
+                "tipo": "entrada" if nuevo >= actual else "salida",
+                "cantidad": abs(nuevo - actual),
+                "fecha": ahora,
+            }
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("No se registró movimiento de stock", exc_info=True)
+    return {
+        "id": str(doc.get("_id") or ""),
+        "name": nombre,
+        "stock": nuevo,
+        "message": f"Stock de {nombre}: {actual} → {nuevo}.",
+    }
+
+
+def _items_venta(p: dict[str, Any]) -> list[dict[str, Any]]:
+    crudos = p.get("items")
+    if isinstance(crudos, dict):
+        crudos = [crudos]
+    if not isinstance(crudos, list) or not crudos:
+        if any(
+            k in p
+            for k in ("name", "product_name", "product_id", "producto", "nombre")
+        ):
+            crudos = [p]
+        else:
+            crudos = []
+    salida: list[dict[str, Any]] = []
+    for bruto in crudos[:50]:
+        if not isinstance(bruto, dict):
+            continue
+        qty = _numero_opcional(
+            _primer_valor(bruto, ("quantity", "cantidad", "qty"))
+        )
+        salida.append(
+            {
+                "product_id": _primer_texto(
+                    bruto, ("product_id", "productId", "id")
+                ),
+                "name": _primer_texto(
+                    bruto,
+                    ("name", "product_name", "nombre", "producto", "item"),
+                ),
+                "quantity": max(1, int(round(qty or 1))),
+                "price": _numero_opcional(
+                    _primer_valor(
+                        bruto,
+                        (
+                            "price",
+                            "precio",
+                            "precio_unitario",
+                            "unit_price",
+                            "new_price",
+                        ),
+                    )
+                ),
+            }
+        )
+    return salida
+
+
+async def _registrar_venta_agente(
+    p: dict[str, Any],
+    tienda_id: str,
+    modo: str,
+    usuario: dict[str, Any],
+    ahora: datetime,
+) -> dict[str, Any]:
+    items = _items_venta(p)
+    db = get_db()
+
+    if modo == "livestock":
+        vendidos: list[str] = []
+        for item in items:
+            animal = await _resolver_animal_agente(
+                tienda_id, item.get("product_id"), item.get("name")
+            )
+            if animal is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"No encontré el animal '{item.get('name') or item.get('product_id') or ''}'.",
+                )
+            precio = item.get("price")
+            if precio is None:
+                precio = _numero_agente(p.get("paid"), 0)
+            await db.livestock.update_one(
+                {"_id": animal.get("_id"), "tienda_id": tienda_id},
+                {
+                    "$set": {
+                        "status": "sold",
+                        "sale_price": round(float(precio or 0), 2),
+                        "sold_at": ahora,
+                        "updated_at": ahora,
+                    }
+                },
+            )
+            vendidos.append(_nombre_doc(animal, "livestock"))
+        return {
+            "items": vendidos,
+            "message": f"Animal(es) vendido(s): {', '.join(vendidos)}.",
+        }
+
+    factura_items: list[FacturaItem] = []
+    for item in items:
+        doc = await _buscar_en_inventario(
+            tienda_id, modo, item.get("product_id"), item.get("name")
+        )
+        if doc is not None:
+            nombre = _nombre_doc(doc, modo) or item.get("name") or "Producto"
+            if modo == "food":
+                product_id = None
+                libre = True
+                precio = item.get("price")
+                if precio is None:
+                    precio = _numero_agente(doc.get("price"), 0)
+            else:
+                product_id = str(doc.get("_id") or "")
+                libre = bool(doc.get("is_free_item", False))
+                precio = item.get("price")
+                if precio is None:
+                    precio = _numero_agente(doc.get("precio_venta"), 0)
+        else:
+            if item.get("price") is None or not item.get("name"):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=(
+                        "No encontré el producto "
+                        f"'{item.get('name') or item.get('product_id') or ''}'."
+                    ),
+                )
+            product_id = None
+            libre = True
+            nombre = str(item.get("name"))
+            precio = item.get("price")
+        factura_items.append(
+            FacturaItem(
+                producto_id=product_id,
+                nombre=str(nombre)[:160],
+                cantidad=max(1, int(item.get("quantity") or 1)),
+                precio_unitario=max(0.0, round(float(precio or 0), 2)),
+                is_free_item=libre,
+            )
+        )
+
+    monto = _numero_opcional(
+        _primer_valor(
+            p,
+            (
+                "paid",
+                "monto_recibido",
+                "amount_received",
+                "recibido",
+                "cash",
+                "efectivo",
+            ),
+        )
+    )
+    creado_por, rol = identidad_usuario(usuario)
+    venta = await registrar_cobro(
+        factura_items,
+        usuario_id=str(usuario.get("_id") or ""),
+        tienda_id=tienda_id,
+        monto_recibido=monto,
+        entry_method="manual",
+        created_by=creado_por,
+        created_by_role=rol,
+    )
+    total = round(_numero_agente(venta.get("total"), 0), 2)
+    folio = str(venta.get("folio") or "")
+    return {
+        "id": str(venta.get("_id") or ""),
+        "folio": folio,
+        "total": total,
+        "message": f"Venta {folio} registrada por ${total:.2f}.",
+    }
+
+
+async def _agregar_deuda_agente(
+    p: dict[str, Any],
+    tienda_id: str,
+    usuario: dict[str, Any],
+    ahora: datetime,
+) -> dict[str, Any]:
+    db = get_db()
+    nombre = " ".join(str(p.get("name") or "").split())
+    monto = round(_numero_agente(p.get("amount"), 0), 2)
+    if monto <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Indica cuánto debe (monto mayor a 0).",
+        )
+    nombre_lower = nombre.casefold()
+    creado_por, rol = identidad_usuario(usuario)
+    existente = await db.debtors.find_one(
+        {"tienda_id": tienda_id, "name_lower": nombre_lower}
+    )
+    if existente is not None:
+        await db.debtors.update_one(
+            {"_id": existente.get("_id"), "tienda_id": tienda_id},
+            {
+                "$inc": {"total_debt": monto},
+                "$set": {
+                    "updated_at": ahora,
+                    "ultimo_movimiento_por": creado_por,
+                    "ultimo_movimiento_rol": rol,
+                },
+            },
+        )
+        doc_id = str(existente.get("_id") or "")
+    else:
+        documento = {
+            "tienda_id": tienda_id,
+            "name": nombre,
+            "name_lower": nombre_lower,
+            "reason": p.get("reason"),
+            "telefono": p.get("phone"),
+            "items": [],
+            "total_debt": monto,
+            "payments": [],
+            "created_at": ahora,
+            "updated_at": ahora,
+            "created_by": creado_por,
+            "created_by_role": rol,
+        }
+        resultado = await db.debtors.insert_one(documento)
+        doc_id = str(getattr(resultado, "inserted_id", "") or "")
+    return {
+        "id": doc_id,
+        "name": nombre,
+        "amount": monto,
+        "message": f"Fiado de {nombre} anotado por ${monto:.2f}.",
+    }
+
+
+async def _crear_animal_agente(
+    p: dict[str, Any], tienda_id: str, ahora: datetime
+) -> dict[str, Any]:
+    nombre = " ".join(str(p.get("name") or "").split())
+    sexo = str(p.get("sex") or "unknown").strip().lower()
+    sexo = {
+        "female": "female",
+        "hembra": "female",
+        "f": "female",
+        "male": "male",
+        "macho": "male",
+        "m": "male",
+        "unknown": "unknown",
+        "desconocido": "unknown",
+        "": "unknown",
+    }.get(sexo, "unknown")
+    documento = {
+        "tienda_id": tienda_id,
+        "store_id": tienda_id,
+        "business_mode": "livestock",
+        "tag_id": nombre,
+        "species": (_primer_texto(p, ("species", "especie")) or "Borrego"),
+        "breed": _primer_texto(p, ("breed", "raza")) or "",
+        "weight_kg": max(
+            0.0, round(_numero_agente(p.get("weight_kg"), 0), 2)
+        ),
+        "birth_date": None,
+        "photo_base64": None,
+        "notes": p.get("notes"),
+        "status": "active",
+        "sale_price": None,
+        "sold_at": None,
+        "sex": sexo,
+        "mother_id": None,
+        "father_id": None,
+        "created_at": ahora,
+        "updated_at": ahora,
+    }
+    resultado = await get_db().livestock.insert_one(documento)
+    return {
+        "id": str(getattr(resultado, "inserted_id", "") or ""),
+        "name": nombre,
+        "message": f"Animal \"{nombre}\" registrado.",
+    }
+
+
+async def _sumar_ventas_agente(filtro: dict[str, Any]) -> tuple[float, int]:
+    db = get_db()
+    try:
+        pipeline = [
+            {"$match": filtro},
+            {
+                "$group": {
+                    "_id": None,
+                    "total": {"$sum": "$total"},
+                    "numero_ventas": {"$sum": 1},
+                }
+            },
+        ]
+        if hasattr(db.ventas_cuentas, "aggregate"):
+            docs = await db.ventas_cuentas.aggregate(pipeline).to_list(1)
+            if docs:
+                return (
+                    round(float(docs[0].get("total") or 0), 2),
+                    int(docs[0].get("numero_ventas") or 0),
+                )
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        docs = await _docs_agente(
+            db.ventas_cuentas, filtro, limite=5000
+        )
+        return (
+            round(sum(float(d.get("total") or 0) for d in docs), 2),
+            len(docs),
+        )
+    except Exception:  # noqa: BLE001
+        return 0.0, 0
+
+
+async def _resumen_agente(
+    tienda_id: str, modo: str, lang: str, periodo: Optional[str] = None
+) -> dict[str, Any]:
+    db = get_db()
+    tz_nombre: Optional[str] = None
+    try:
+        if ObjectId.is_valid(tienda_id):
+            tienda = await db.negocios.find_one(
+                {"_id": ObjectId(tienda_id)}, {"timezone": 1}
+            )
+            tz_nombre = (tienda or {}).get("timezone")
+    except Exception:  # noqa: BLE001
+        tz_nombre = None
+    local = ahora_local(tz_nombre)
+    hoy_str = local.strftime("%Y-%m-%d")
+    inicio_semana = local.date() - timedelta(days=local.weekday())
+    fin_semana = inicio_semana + timedelta(days=6)
+    mes_str = local.strftime("%Y-%m")
+    base = filtro_modo(tienda_id, modo) if ObjectId.is_valid(tienda_id) else {"tienda_id": tienda_id}
+    hoy_total, hoy_num = await _sumar_ventas_agente({**base, "dia_str": hoy_str})
+    semana_total, semana_num = await _sumar_ventas_agente(
+        {
+            **base,
+            "dia_str": {
+                "$gte": inicio_semana.isoformat(),
+                "$lte": fin_semana.isoformat(),
+            },
+        }
+    )
+    mes_total, mes_num = await _sumar_ventas_agente({**base, "mes_str": mes_str})
+
+    productos = stock_bajo = deudores = animales = anaqueles = 0
+    deuda_total = 0.0
+    try:
+        if modo == "food":
+            docs = await _docs_agente(db.menu_items, {"tienda_id": tienda_id}, limite=5000)
+            productos = len(docs)
+        elif modo == "livestock":
+            docs = await _docs_agente(db.livestock, {"tienda_id": tienda_id}, limite=5000)
+            animales = len([d for d in docs if str(d.get("status") or "active") == "active"])
+        else:
+            docs = await _docs_agente(
+                db.productos, _filtro_inventario(tienda_id, modo), limite=5000
+            )
+            productos = len(docs)
+            stock_bajo = len(
+                [d for d in docs if _numero_agente(d.get("cantidad"), 0) <= 5]
+            )
+            if modo == "retail":
+                deudores_docs = await _docs_agente(
+                    db.debtors, {"tienda_id": tienda_id}, limite=5000
+                )
+                deudores = len(
+                    [d for d in deudores_docs if _numero_agente(d.get("total_debt"), 0) > 0]
+                )
+                deuda_total = round(
+                    sum(float(d.get("total_debt") or 0) for d in deudores_docs), 2
+                )
+            if modo == "hardware":
+                estantes = await _docs_agente(
+                    db.hardware_shelves, filtro_anaqueles(tienda_id), limite=5000
+                )
+                anaqueles = len(estantes)
+    except Exception:  # noqa: BLE001
+        logger.debug("No se pudieron contar registros para el resumen", exc_info=True)
+
+    datos = {
+        "hoy": {"total": hoy_total, "ventas": hoy_num},
+        "semana": {"total": semana_total, "ventas": semana_num},
+        "mes": {"total": mes_total, "ventas": mes_num},
+        "productos": productos,
+        "stock_bajo": stock_bajo,
+        "deudores": deudores,
+        "deuda_total": deuda_total,
+        "animales": animales,
+        "anaqueles": anaqueles,
+    }
+    pista = _normalizar_nombre(periodo or "")
+    if any(x in pista for x in ("stock", "inventario", "existencia")):
+        if lang == "en":
+            result = f"Products: {productos} · Low stock: {stock_bajo}"
+        elif lang == "ur":
+            result = f"مصنوعات: {productos} · کم اسٹاک: {stock_bajo}"
+        else:
+            result = f"Productos: {productos} · Stock bajo: {stock_bajo}"
+    elif any(x in pista for x in ("deuda", "fiado", "cobrar", "debt")):
+        if lang == "en":
+            result = f"Receivable: ${deuda_total:.2f} across {deudores} customers"
+        elif lang == "ur":
+            result = f"وصول طلب: ${deuda_total:.2f} · {deudores} گاہک"
+        else:
+            result = f"Por cobrar: ${deuda_total:.2f} en {deudores} clientes"
+    elif any(x in pista for x in ("animal", "ganado", "livestock")):
+        if lang == "en":
+            result = f"Active livestock: {animales}"
+        elif lang == "ur":
+            result = f"فعال مویشی: {animales}"
+        else:
+            result = f"Animales activos: {animales}"
+    elif any(x in pista for x in ("anaquel", "shelf")):
+        if lang == "en":
+            result = f"Hardware shelves: {anaqueles}"
+        elif lang == "ur":
+            result = f"شیلف: {anaqueles}"
+        else:
+            result = f"Anaqueles: {anaqueles}"
+    else:
+        if lang == "en":
+            result = (
+                f"Today: ${hoy_total:.2f} in {hoy_num} sales · "
+                f"Week: ${semana_total:.2f} · Month: ${mes_total:.2f}"
+            )
+        elif lang == "ur":
+            result = (
+                f"آج: ${hoy_total:.2f} ({hoy_num}) · "
+                f"ہفتہ: ${semana_total:.2f} · مہینہ: ${mes_total:.2f}"
+            )
+        else:
+            result = (
+                f"Hoy: ${hoy_total:.2f} en {hoy_num} ventas · "
+                f"Semana: ${semana_total:.2f} · Mes: ${mes_total:.2f}"
+            )
+    return {"result": result, "data": datos}
+
+
+# ------------------------- Validación de acciones ---------------------------
+def _error_accion(
+    indice: int, campo: str, detalle: str, modo: str, tienda_id: str
+) -> HTTPException:
+    logger.warning(
+        "Acción rechazada (400): campo=actions[%s].%s detalle=%s modo=%s tienda=%s",
+        indice,
+        campo,
+        detalle,
+        modo,
+        tienda_id,
+    )
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=f"Acción {indice + 1}: {detalle}",
+    )
+
+
+def _validar_accion_agente(
+    tipo: str, p: dict[str, Any], modo: str, indice: int, tienda_id: str
+) -> None:
+    if tipo == "create_shelf":
+        if modo != "hardware":
+            raise _error_accion(
+                indice,
+                "type",
+                "Los anaqueles solo están disponibles en modo Ferretería.",
+                modo,
+                tienda_id,
+            )
+        if not _primer_texto(p, ("name", "nombre", "shelf", "anaquel")):
+            raise _error_accion(
+                indice,
+                "payload.name",
+                "Escribe el nombre del anaquel.",
+                modo,
+                tienda_id,
+            )
+    elif tipo == "create_product":
+        if modo == "livestock":
+            raise _error_accion(
+                indice,
+                "type",
+                "En modo Ganado usa create_livestock.",
+                modo,
+                tienda_id,
+            )
+        if not _primer_texto(p, ("name", "nombre", "product_name")):
+            raise _error_accion(
+                indice,
+                "payload.name",
+                "Falta el nombre del producto.",
+                modo,
+                tienda_id,
+            )
+    elif tipo == "update_stock":
+        if modo == "livestock":
+            raise _error_accion(
+                indice,
+                "type",
+                "El ajuste de stock no está disponible en modo Ganado.",
+                modo,
+                tienda_id,
+            )
+        if not (
+            _primer_texto(p, ("product_id", "productId", "id"))
+            or _primer_texto(p, ("product_name", "name", "producto", "nombre"))
+        ):
+            raise _error_accion(
+                indice,
+                "payload.product_name",
+                "Falta el producto al que ajustarás el stock.",
+                modo,
+                tienda_id,
+            )
+        if p.get("delta") is None and p.get("quantity") is None:
+            raise _error_accion(
+                indice,
+                "payload.delta",
+                "Indica cuánto sumar o restar al stock.",
+                modo,
+                tienda_id,
+            )
+    elif tipo == "register_sale":
+        items = _items_venta(p)
+        if not items:
+            raise _error_accion(
+                indice,
+                "payload.items",
+                "La venta necesita al menos un producto.",
+                modo,
+                tienda_id,
+            )
+        for j, item in enumerate(items):
+            if not (item.get("product_id") or item.get("name")):
+                raise _error_accion(
+                    indice,
+                    f"payload.items[{j}].name",
+                    "Falta el nombre del producto vendido.",
+                    modo,
+                    tienda_id,
+                )
+    elif tipo == "add_debt":
+        if modo != "retail":
+            raise _error_accion(
+                indice,
+                "type",
+                "El fiado solo está disponible en Modo Tienda.",
+                modo,
+                tienda_id,
+            )
+        if not _primer_texto(p, ("name", "person", "persona", "cliente", "nombre")):
+            raise _error_accion(
+                indice,
+                "payload.name",
+                "Falta el nombre de la persona para el fiado.",
+                modo,
+                tienda_id,
+            )
+        if _numero_agente(p.get("amount"), 0) <= 0:
+            raise _error_accion(
+                indice,
+                "payload.amount",
+                "Indica cuánto debe (monto mayor a 0).",
+                modo,
+                tienda_id,
+            )
+    elif tipo == "create_livestock":
+        if modo != "livestock":
+            raise _error_accion(
+                indice,
+                "type",
+                "El ganado solo está disponible en modo Ganado.",
+                modo,
+                tienda_id,
+            )
+        if not _primer_texto(p, ("name", "tag_id", "arete", "nombre")):
+            raise _error_accion(
+                indice,
+                "payload.name",
+                "Falta el arete o nombre del animal.",
+                modo,
+                tienda_id,
+            )
+    elif tipo == "calculate":
+        expresion = _primer_texto(
+            p, ("expression", "expresion", "text", "query", "operacion")
+        )
+        if not expresion:
+            raise _error_accion(
+                indice,
+                "expression",
+                "Falta la expresión matemática.",
+                modo,
+                tienda_id,
+            )
+        try:
+            _evaluar_expresion(expresion)
+        except ValueError as exc:
+            raise _error_accion(
+                indice, "expression", str(exc), modo, tienda_id
+            ) from exc
+
+
+# -------------------------- Respuesta y /agent ------------------------------
+def _normalizar_accion_agente(
+    bruto: Any, modo: str, lang: str
+) -> Optional[VoiceAgentAction]:
+    if not isinstance(bruto, dict):
+        return None
+    tipo = str(
+        bruto.get("type") or TIPOS_AGENTE.get(modo, "create_product")
+    ).strip().lower()
+    tipo = _ALIAS_TIPOS.get(tipo, tipo)
+    if tipo not in TIPOS_PERMITIDOS:
+        logger.warning("Acción ignorada: type=%s", tipo)
+        return None
+    p = _normalizar_payload_accion(tipo, bruto.get("payload"), modo)
+    expression = None
+    result: Any = None
+    if tipo == "calculate":
+        expression = (
+            _texto_agente(bruto.get("expression"))
+            or _texto_agente(p.get("expression"))
+            or _texto_agente(bruto.get("payload"))
+        )
+        p["expression"] = expression
+        if expression:
+            try:
+                result = _evaluar_expresion(expression)
+                p["result"] = result
+            except ValueError:
+                result = None
+    faltantes = _faltantes_accion(tipo, p, bruto)
+    summary = _texto_agente(bruto.get("summary")) or _resumen_accion(
+        tipo, p, lang
+    )
+    if tipo == "calculate" and result is not None:
+        summary = f"{expression} = {_formatear_numero(float(result))}"
+    return VoiceAgentAction(
+        type=tipo,
+        summary=summary,
+        expression=expression,
+        result=result,
+        payload=p,
+        missing_fields=faltantes,
+    )
 
 
 @router.post("/agent", response_model=VoiceAgentResponse)
 async def agente_voz(
     payload: VoiceAgentRequest,
     modo: str = Depends(get_current_modo),
+    tienda_id: str = Depends(get_current_tienda),
 ) -> VoiceAgentResponse:
-    """Detecta varios registros en una sola frase (sin guardarlos aún)."""
+    """Asistente conversacional: entiende, propone acciones y calcula."""
     if not config.GROQ_API_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -1167,11 +2827,14 @@ async def agente_voz(
         )
     lang = payload.lang if payload.lang in ("es", "en", "ur") else "es"
     texto_dictado = payload.text.strip()
+    contexto_txt, _ = await _cargar_contexto_agente(tienda_id, modo)
+    historial = _historial_limpio(payload.history)
     try:
         datos = await _chat_json(
             texto_dictado,
-            _sistema_agente(modo, lang),
-            "No se pudo entender la lista. Intenta de nuevo.",
+            _sistema_agente(modo, lang, contexto_txt),
+            "No se pudo entender el mensaje. Intenta de nuevo.",
+            history=historial,
         )
     except HTTPException:
         raise
@@ -1181,61 +2844,86 @@ async def agente_voz(
             detail="El asistente tardó demasiado. Intenta de nuevo.",
         ) from exc
     except Exception as exc:  # noqa: BLE001
-        logger.exception("No se pudo interpretar la ráfaga")
+        logger.exception("No se pudo interpretar el mensaje del agente")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No se pudo entender la lista. Intenta de nuevo.",
+            detail="No se pudo entender el mensaje. Intenta de nuevo.",
         ) from exc
 
-    tipo = TIPOS_AGENTE.get(modo, "create_product")
+    if not isinstance(datos, dict):
+        datos = {}
+    brutas = datos.get("actions")
+    if not isinstance(brutas, list):
+        brutas = []
     acciones: list[VoiceAgentAction] = []
-    for bruta in (datos.get("actions") or [])[:30]:
-        if not isinstance(bruta, dict):
-            continue
-        crudo = bruta.get("payload")
-        p = crudo if isinstance(crudo, dict) else {}
-        nombre = _texto_agente(p.get("name") or p.get("tag_id")) or ""
-        cantidad = _numero_opcional(p.get("quantity"))
-        precio = _numero_opcional(p.get("price"))
-        faltantes: list[str] = []
-        for campo in bruta.get("missing_fields") or []:
-            limpio = _texto_agente(campo)
-            if limpio and limpio not in faltantes:
-                faltantes.append(limpio)
-        if not nombre and "name" not in faltantes:
-            faltantes.append("name")
-        if precio is None and "price" not in faltantes:
-            faltantes.append("price")
-        if cantidad is None and "quantity" not in faltantes:
-            faltantes.append("quantity")
+    for bruta in brutas[:20]:
+        accion = _normalizar_accion_agente(bruta, modo, lang)
+        if accion is not None:
+            acciones.append(accion)
 
-        acciones.append(
-            VoiceAgentAction(
-                type=tipo,
-                payload={
-                    "name": nombre,
-                    "quantity": cantidad if cantidad is not None else 1,
-                    "price": precio,
-                    "unit": _texto_agente(p.get("unit")),
-                    "category": _texto_agente(p.get("category")),
-                    "notes": _texto_agente(p.get("notes")),
-                    "species": _texto_agente(p.get("species")),
-                    "breed": _texto_agente(p.get("breed")),
-                    "sex": _texto_agente(p.get("sex")),
-                    "weight_kg": (
-                        _numero_agente(p.get("weight_kg"), 0)
-                        if p.get("weight_kg") is not None
-                        else None
-                    ),
-                },
-                missing_fields=faltantes,
+    for accion in acciones:
+        if accion.type == "query_summary":
+            if isinstance(tienda_id, str) and ObjectId.is_valid(tienda_id):
+                resumen = await _resumen_agente(
+                    tienda_id,
+                    modo,
+                    lang,
+                    str((accion.payload or {}).get("period") or ""),
+                )
+                accion.result = resumen["result"]
+                accion.payload["summary"] = resumen["data"]
+                accion.payload["period"] = (
+                    (accion.payload or {}).get("period") or "hoy"
+                )
+                accion.summary = resumen["result"]
+            else:
+                accion.result = _etiqueta(
+                    lang,
+                    "No hay datos disponibles.",
+                    "No data available.",
+                    "کوئی ڈیٹا دستیاب نہیں۔",
+                )
+                accion.summary = accion.result
+
+    reply = _texto_agente(datos.get("reply")) or ""
+    if not reply:
+        if len(acciones) == 1 and acciones[0].type == "calculate":
+            if acciones[0].result is not None:
+                reply = (
+                    f"{acciones[0].expression} = "
+                    f"{_formatear_numero(float(acciones[0].result))}"
+                )
+            else:
+                reply = _etiqueta(
+                    lang,
+                    "No pude calcular esa expresión.",
+                    "I couldn't calculate that expression.",
+                    "میں یہ حساب نہیں کر سکا۔",
+                )
+        elif len(acciones) == 1 and acciones[0].type == "query_summary":
+            reply = str(acciones[0].result or "")
+        elif acciones:
+            reply = _etiqueta(
+                lang,
+                f"Preparé {len(acciones)} acción(es). Revisa y confirma.",
+                f"I prepared {len(acciones)} action(s). Review and confirm.",
+                f"میں نے {len(acciones)} اقدام تیار کیے ہیں۔ دیکھ کر تصدیق کریں۔",
             )
-        )
-
-    respuesta = _texto_agente(datos.get("reply")) or (
-        f"Detecté {len(acciones)} registros" if acciones else "No detecté registros nuevos."
+        else:
+            reply = _etiqueta(
+                lang,
+                "No detecté ninguna acción. ¿Puedes darme más detalle?",
+                "I didn't detect any action. Can you give me more detail?",
+                "مجھے کوئی اقدام نہیں ملا۔ کیا آپ مزید تفصیل بتا سکتے ہیں؟",
+            )
+    needs_clarification = bool(datos.get("needs_clarification"))
+    if not brutas and reply.rstrip().endswith(("?", "؟")):
+        needs_clarification = True
+    return VoiceAgentResponse(
+        reply=reply,
+        needs_clarification=needs_clarification,
+        actions=acciones,
     )
-    return VoiceAgentResponse(reply=respuesta, actions=acciones)
 
 
 @router.post("/agent/confirm", response_model=VoiceAgentConfirmOut)
@@ -1245,152 +2933,140 @@ async def confirmar_agente_voz(
     modo: str = Depends(get_current_modo),
     usuario: dict = Depends(get_current_user),
 ) -> VoiceAgentConfirmOut:
-    """Guarda el lote editado con insert_many, siempre en la tienda actual."""
-    esperado = TIPOS_AGENTE.get(modo, "create_product")
+    """Ejecuta en orden las acciones confirmadas por el usuario."""
+    acciones: list[tuple[str, dict[str, Any]]] = []
     for indice, accion in enumerate(payload.actions):
-        if accion.type != esperado:
+        tipo = _ALIAS_TIPOS.get(accion.type.strip().lower(), accion.type.strip().lower())
+        if tipo not in TIPOS_PERMITIDOS:
             logger.warning(
-                "Confirmación rechazada (400): campo=actions[%s].type "
-                "valor=%s esperado=%s modo=%s tienda=%s",
+                "Confirmación rechazada (400): campo=actions[%s].type valor=%s modo=%s tienda=%s",
                 indice,
                 accion.type,
-                esperado,
                 modo,
                 tienda_id,
             )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Los registros no corresponden al giro actual.",
+                detail=f"Acción {indice + 1}: tipo de acción no permitido ({accion.type}).",
             )
+        p = dict(accion.payload or {})
+        if accion.type.strip().lower() == "calculate" or tipo == "calculate":
+            if accion.expression and not p.get("expression"):
+                p["expression"] = accion.expression
+        _validar_accion_agente(tipo, p, modo, indice, tienda_id)
+        acciones.append((tipo, p))
 
     ahora = datetime.now(timezone.utc)
-    documentos: list[dict[str, Any]] = []
-    for indice, accion in enumerate(payload.actions):
-        p = accion.payload or {}
-        nombre = str(p.get("name") or "").strip()
-        if not nombre:
-            logger.warning(
-                "Confirmación rechazada (400): campo=actions[%s].payload.name "
-                "modo=%s tienda=%s",
-                indice,
-                modo,
-                tienda_id,
+    resultados: list[dict[str, Any]] = []
+    nuevos_anaqueles: dict[str, str] = {}
+    saved = 0
+    tipos_ejecutados: list[str] = []
+
+    for indice, (tipo, p) in enumerate(acciones):
+        try:
+            if tipo == "create_shelf":
+                datos = await _crear_anaquel_agente(
+                    p, tienda_id, modo, ahora, nuevos_anaqueles
+                )
+                saved += 1
+            elif tipo == "create_product":
+                datos = await _crear_producto_agente(
+                    p, tienda_id, modo, ahora, nuevos_anaqueles
+                )
+                saved += 1
+            elif tipo == "update_stock":
+                datos = await _actualizar_stock_agente(
+                    p, tienda_id, modo, ahora
+                )
+                saved += 1
+            elif tipo == "register_sale":
+                datos = await _registrar_venta_agente(
+                    p, tienda_id, modo, usuario, ahora
+                )
+                saved += 1
+            elif tipo == "add_debt":
+                datos = await _agregar_deuda_agente(
+                    p, tienda_id, usuario, ahora
+                )
+                saved += 1
+            elif tipo == "create_livestock":
+                datos = await _crear_animal_agente(p, tienda_id, ahora)
+                saved += 1
+            elif tipo == "calculate":
+                expression = _primer_texto(p, ("expression", "expresion", "text"))
+                valor = _evaluar_expresion(expression)
+                message = (
+                    f"{expression} = {_formatear_numero(float(valor))}"
+                )
+                datos = {
+                    "expression": expression,
+                    "result": valor,
+                    "message": message,
+                }
+            else:  # query_summary
+                resumen = await _resumen_agente(
+                    tienda_id,
+                    modo,
+                    "es",
+                    str(p.get("period") or ""),
+                )
+                datos = {
+                    "result": resumen["result"],
+                    "data": resumen["data"],
+                    "message": resumen["result"],
+                }
+            tipos_ejecutados.append(tipo)
+            resultados.append(
+                {
+                    "index": indice,
+                    "type": tipo,
+                    "message": str(datos.get("message") or ""),
+                    **{
+                        k: v
+                        for k, v in datos.items()
+                        if k not in {"message"} and v is not None
+                    },
+                }
             )
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("No se pudo ejecutar la acción %s (%s)", indice, tipo)
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Completa el nombre del registro {indice + 1} antes "
-                    "de guardar."
-                ),
-            )
-        cantidad = max(0, int(round(_numero_agente(p.get("quantity"), 1))))
-        precio = max(0.0, round(_numero_agente(p.get("price"), 0), 2))
-        unidad = _texto_agente(p.get("unit")) or "pza"
-        if unidad not in ("pza", "metro", "kg", "litro", "caja", "bulto"):
-            unidad = "pza"
-        notas = _texto_agente(p.get("notes"))
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"No se pudo ejecutar la acción {indice + 1}. Intenta de nuevo.",
+            ) from exc
 
-        if modo in ("retail", "hardware"):
-            categoria = _texto_agente(p.get("category")) or (
-                "Ferretería" if modo == "hardware" else CATEGORIA_GENERAL
-            )
-            documentos.append(
-                {
-                    "tienda_id": tienda_id,
-                    "store_id": tienda_id,
-                    "business_mode": modo,
-                    "nombre": nombre,
-                    "codigo_barras": None,
-                    "cantidad": cantidad,
-                    "precio_venta": precio,
-                    "categoria": categoria,
-                    "especificaciones": None,
-                    "needs_completion": precio <= 0,
-                    "is_free_item": False,
-                    "client_tx_id": None,
-                    "modulo": modo,
-                    "sku": None,
-                    "brand": None,
-                    "size_spec": None,
-                    "location": None,
-                    "shelf_id": None,
-                    "unit_type": unidad,
-                    "bulk_pack_size": None,
-                    "supplier": None,
-                    "min_stock": None,
-                    "busqueda": f"{nombre} {categoria}".casefold(),
-                    "actualizado_en": ahora,
-                }
-            )
-        elif modo == "food":
-            categoria = _texto_agente(p.get("category")) or "General"
-            documentos.append(
-                {
-                    "tienda_id": tienda_id,
-                    "store_id": tienda_id,
-                    "business_mode": "food",
-                    "name": nombre,
-                    "category": categoria,
-                    "price": precio,
-                    "cost": 0.0,
-                    "available": True,
-                    "modifier_groups": [],
-                    "notes": notas,
-                    "created_at": ahora,
-                    "updated_at": ahora,
-                }
-            )
-        else:
-            sexo = _texto_agente(p.get("sex")) or "unknown"
-            if sexo not in ("female", "male", "unknown"):
-                sexo = "unknown"
-            documentos.append(
-                {
-                    "tienda_id": tienda_id,
-                    "store_id": tienda_id,
-                    "business_mode": "livestock",
-                    "tag_id": nombre,
-                    "species": _texto_agente(p.get("species")) or "Borrego",
-                    "breed": _texto_agente(p.get("breed")) or "",
-                    "weight_kg": max(
-                        0.0, _numero_agente(p.get("weight_kg"), 0)
-                    ),
-                    "birth_date": None,
-                    "photo_base64": None,
-                    "notes": notas,
-                    "status": "active",
-                    "sale_price": None,
-                    "sold_at": None,
-                    "sex": sexo,
-                    "mother_id": None,
-                    "father_id": None,
-                    "created_at": ahora,
-                    "updated_at": ahora,
-                }
-            )
-
-    try:
-        if modo in ("retail", "hardware"):
-            resultado = await get_db().productos.insert_many(documentos)
-        elif modo == "food":
-            resultado = await get_db().menu_items.insert_many(documentos)
-        else:
-            resultado = await get_db().livestock.insert_many(documentos)
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("No se pudo guardar la ráfaga")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="No se pudieron guardar los registros. Intenta de nuevo.",
-        ) from exc
-
-    total = len(resultado.inserted_ids)
-    await registrar_auditoria(
-        "voice_burst_create",
-        actor=usuario,
-        store_id=tienda_id,
-        details={"count": total, "business_mode": modo},
+    solo_registros = bool(tipos_ejecutados) and all(
+        t in {"create_product", "create_livestock", "create_shelf"}
+        for t in tipos_ejecutados
     )
+    if saved == 0:
+        message = "Listo."
+        if resultados:
+            message = str(resultados[-1].get("message") or "Listo.")
+    elif solo_registros:
+        message = f"Listo: {saved} registros guardados."
+    else:
+        message = f"Listo: {saved} acciones ejecutadas."
+
+    if saved > 0:
+        try:
+            await registrar_auditoria(
+                "voice_agent_confirm",
+                actor=usuario,
+                store_id=tienda_id,
+                details={
+                    "count": saved,
+                    "types": tipos_ejecutados,
+                    "business_mode": modo,
+                },
+            )
+        except Exception:  # noqa: BLE001 - la auditoría no tumba la operación
+            logger.exception("No se pudo auditar la confirmación del agente")
+
     return VoiceAgentConfirmOut(
-        saved_count=total,
-        message=f"Listo: {total} registros guardados.",
+        saved_count=saved,
+        message=message,
+        results=resultados,
     )

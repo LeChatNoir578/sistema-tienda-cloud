@@ -3122,8 +3122,8 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.auto_awesome));
+    expect(find.byKey(const ValueKey('assistant-bubble-face')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Asistente'), findsOneWidget);
@@ -3275,7 +3275,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byIcon(Icons.auto_awesome));
+    await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -3297,8 +3297,9 @@ void main() {
       find.byKey(const ValueKey('assistant-face-done')),
       findsOneWidget,
     );
+    expect(agenteBody!['message'], contains('10 cocas'));
     expect(find.text('Detecté 4 registros'), findsOneWidget);
-    expect(find.text('Guardar todos (4)'), findsOneWidget);
+    expect(find.text('Acciones a ejecutar (4)'), findsOneWidget);
 
     // El precio faltante se resalta en ámbar.
     final precioFaltante = tester.widget<TextField>(
@@ -3310,17 +3311,24 @@ void main() {
     );
 
     // Edita nombre/precio y quita el cuarto registro.
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('lote-nombre-0')),
+    );
+    await tester.pump();
     await tester.enterText(
       find.byKey(const ValueKey('lote-nombre-0')),
       'Coca editada',
     );
     await tester.enterText(find.byKey(const ValueKey('lote-precio-1')), '21');
     await tester.pump();
+    await tester.ensureVisible(find.byKey(const ValueKey('lote-quitar-3')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('lote-quitar-3')));
     await tester.pump();
-    expect(find.text('Detecté 3 registros'), findsOneWidget);
-    expect(find.text('Guardar todos (3)'), findsOneWidget);
+    expect(find.text('Acciones a ejecutar (3)'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('lote-guardar')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('lote-guardar')));
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -3351,7 +3359,7 @@ void main() {
 
     final navigatorKey = GlobalKey<NavigatorState>();
     final client = MockClient((request) async {
-      if (request.url.path.endsWith('/assistant/command')) {
+      if (request.url.path.endsWith('/voice/agent')) {
         return http.Response(
           jsonEncode({
             'detail': "El campo 'text' está vacío. Intenta de nuevo.",
@@ -3394,7 +3402,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.byIcon(Icons.auto_awesome));
+    await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byType(TextField).last, 'algo');
@@ -3413,6 +3421,244 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('La burbuja calcula sin confirmación y conserva historial', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await ApiConfig.saveSession(
+      token: 'test-token',
+      tienda: 'Test',
+      role: 'owner',
+      businessMode: 'retail',
+      storeId: 's1',
+      subscriptionStatus: 'lifetime',
+    );
+    addTearDown(ApiConfig.clearSession);
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final cuerpos = <Map<String, dynamic>>[];
+    final client = MockClient((request) async {
+      if (request.method == 'POST' &&
+          request.url.path.endsWith('/voice/agent')) {
+        cuerpos.add(jsonDecode(request.body) as Map<String, dynamic>);
+        if (cuerpos.length == 1) {
+          return http.Response(
+            jsonEncode({
+              'reply': '120 + 45 + 30 = 195',
+              'needs_clarification': false,
+              'actions': [
+                {
+                  'type': 'calculate',
+                  'summary': '120 + 45 + 30 = 195',
+                  'expression': '120 + 45 + 30',
+                  'result': 195,
+                  'payload': {},
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'reply': '195 + 25 = 220',
+            'needs_clarification': false,
+            'actions': [
+              {
+                'type': 'calculate',
+                'summary': '195 + 25 = 220',
+                'expression': '195 + 25',
+                'result': 220,
+                'payload': {},
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final api = ApiService(client: client);
+    AssistantBridge.instance.registrar(
+      'calc',
+      AssistantContexto(
+        cuenta: Cuenta(),
+        catalogo: () => const [],
+        api: api,
+        refrescar: () {},
+      ),
+    );
+    addTearDown(() => AssistantBridge.instance.desregistrar('calc'));
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.dark(),
+        builder: (context, child) => Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            AssistantFloatingBubble(navigatorKey: navigatorKey),
+          ],
+        ),
+        home: const Scaffold(body: Text('inicio')),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.enterText(
+      find.byType(TextField).last,
+      'cuánto es 120 + 45 + 30',
+    );
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byKey(const ValueKey('assistant-calc-result')), findsOneWidget);
+    expect(find.text('120 + 45 + 30'), findsOneWidget);
+    expect(find.text('195'), findsOneWidget);
+    expect(find.byKey(const ValueKey('action-preview-card')), findsNothing);
+
+    await tester.enterText(find.byType(TextField).last, 'ahora súmale 25');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(cuerpos, hasLength(2));
+    expect(cuerpos[0]['message'], 'cuánto es 120 + 45 + 30');
+    expect(cuerpos[0]['history'], isEmpty);
+    final historial = (cuerpos[1]['history'] as List)
+        .cast<Map<String, dynamic>>();
+    expect(historial, isNotEmpty);
+    expect(historial.first['role'], 'user');
+    expect(historial.first['content'], 'cuánto es 120 + 45 + 30');
+    expect(historial.any((m) => m['role'] == 'assistant'), isTrue);
+    expect(find.text('195 + 25'), findsOneWidget);
+    expect(find.text('220'), findsOneWidget);
+  });
+
+  testWidgets(
+    'La burbuja abre en vista previa y muestra SubscriptionModal ante 402',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await ApiConfig.saveSession(
+        token: 'test-token',
+        tienda: 'Test',
+        role: 'owner',
+        businessMode: 'retail',
+        storeId: 's1',
+        subscriptionStatus: 'preview',
+      );
+      addTearDown(ApiConfig.clearSession);
+
+      final navigatorKey = GlobalKey<NavigatorState>();
+      var confirmado = false;
+      final client = MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'POST' && path.endsWith('/voice/agent')) {
+          return http.Response(
+            jsonEncode({
+              'reply': 'Preparé 1 acción.',
+              'actions': [
+                {
+                  'type': 'create_product',
+                  'summary': 'Crear producto: Agua 1 L',
+                  'payload': {
+                    'name': 'Agua 1 L',
+                    'quantity': 6,
+                    'price': 12,
+                    'unit': 'pza',
+                  },
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (request.method == 'POST' &&
+            path.endsWith('/voice/agent/confirm')) {
+          confirmado = true;
+          return http.Response(
+            jsonEncode({
+              'detail': 'subscription_required',
+              'status': 'preview',
+            }),
+            402,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 404);
+      });
+      final api = ApiService(client: client);
+      AssistantBridge.instance.registrar(
+        'preview',
+        AssistantContexto(
+          cuenta: Cuenta(),
+          catalogo: () => const [],
+          api: api,
+          refrescar: () {},
+        ),
+      );
+      addTearDown(() => AssistantBridge.instance.desregistrar('preview'));
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigatorKey,
+          theme: AppTheme.dark(),
+          builder: (context, child) => Stack(
+            children: [
+              child ?? const SizedBox.shrink(),
+              AssistantFloatingBubble(navigatorKey: navigatorKey),
+            ],
+          ),
+          home: const Scaffold(body: Text('inicio')),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('assistant-panel')), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).last, '6 aguas a 12');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byKey(const ValueKey('action-preview-card')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('lote-guardar')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('lote-guardar')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(confirmado, isTrue);
+      expect(find.byType(SubscriptionModal), findsOneWidget);
+    },
+  );
 
   testWidgets('AssistantFace expone todos sus estados visuales', (
     tester,
@@ -4248,7 +4494,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    await tester.tap(find.byIcon(Icons.auto_awesome));
+    await tester.tap(find.byKey(const ValueKey('assistant-bubble-face')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(

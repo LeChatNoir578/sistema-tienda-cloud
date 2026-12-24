@@ -349,6 +349,28 @@ class FerreteriaAnaquelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.hardware_shelves.inserted, [])
 
 
+class FakeAgentCollection:
+    def __init__(self, docs=None):
+        self.docs = list(docs or [])
+        self.inserted: list[dict] = []
+
+    def find(self, query, projection=None):
+        return FakeCursor(self.docs)
+
+    async def insert_one(self, doc):
+        nuevo = dict(doc)
+        nuevo["_id"] = ObjectId()
+        self.inserted.append(nuevo)
+        self.docs.append(nuevo)
+        return SimpleNamespace(inserted_id=nuevo["_id"])
+
+
+class FakeAgentDB:
+    def __init__(self):
+        self.hardware_shelves = FakeAgentCollection()
+        self.productos = FakeAgentCollection()
+
+
 class VozRutasTest(unittest.IsolatedAsyncioTestCase):
     async def test_agente_recorta_texto_y_no_falla_por_opcionales(self):
         payload = VoiceAgentRequest(
@@ -368,6 +390,123 @@ class VozRutasTest(unittest.IsolatedAsyncioTestCase):
             respuesta = await voz.agente_voz(payload, modo="retail")
         self.assertEqual(respuesta.reply, "ok")
         self.assertEqual(chat.await_args.args[0], "2 cocas y 1 pan")
+
+    async def test_agente_acepta_message_historial_y_calculadora(self):
+        payload = VoiceAgentRequest(
+            message="  suma 120 + 45 + 30 ",
+            history=[
+                {"role": "user", "content": "hola"},
+                "turno suelto",
+            ],
+            context=None,
+            lang="es",
+        )
+        self.assertEqual(payload.text, "suma 120 + 45 + 30")
+        with (
+            patch.object(voz.config, "GROQ_API_KEY", "test-key"),
+            patch.object(
+                voz,
+                "_chat_json",
+                new=AsyncMock(
+                    return_value={
+                        "reply": "",
+                        "actions": [
+                            {
+                                "type": "calculate",
+                                "expression": "120 + 45 + 30",
+                                "summary": "Calcular",
+                                "payload": {},
+                            }
+                        ],
+                    }
+                ),
+            ) as chat,
+        ):
+            respuesta = await voz.agente_voz(payload, modo="retail")
+        self.assertEqual(len(respuesta.actions), 1)
+        accion = respuesta.actions[0]
+        self.assertEqual(accion.type, "calculate")
+        self.assertEqual(accion.expression, "120 + 45 + 30")
+        self.assertEqual(accion.result, 195)
+        self.assertEqual(respuesta.reply, "120 + 45 + 30 = 195")
+        self.assertEqual(chat.await_args.args[0], "suma 120 + 45 + 30")
+        self.assertEqual(
+            chat.await_args.kwargs["history"],
+            [
+                {"role": "user", "content": "hola"},
+                {"role": "user", "content": "turno suelto"},
+            ],
+        )
+
+    def test_evaluar_expresion_aritmetica_es_segura(self):
+        self.assertEqual(voz._evaluar_expresion("120 + 45 + 30"), 195)
+        self.assertEqual(voz._evaluar_expresion("2 * (3 + 4)"), 14)
+        self.assertEqual(voz._evaluar_expresion("10 / 4"), 2.5)
+        self.assertEqual(voz._evaluar_expresion("2^3"), 8)
+        for mala in (
+            "",
+            "__import__('os').system('ls')",
+            "2 ** 13",
+            "10 / 0",
+            "abc + 1",
+            "1; 2",
+        ):
+            with self.subTest(expresion=mala):
+                with self.assertRaises(ValueError):
+                    voz._evaluar_expresion(mala)
+
+    async def test_confirmar_ejecuta_acciones_encadenadas_en_orden(self):
+        store_id = str(ObjectId())
+        db = FakeAgentDB()
+        payload = VoiceAgentConfirmRequest(
+            actions=[
+                {
+                    "type": "create_shelf",
+                    "summary": "Crear anaquel: Plomería",
+                    "payload": {"name": "Plomería"},
+                },
+                {
+                    "type": "create_product",
+                    "summary": "Crear producto: Codo 1/2",
+                    "payload": {
+                        "name": "Codo 1/2",
+                        "quantity": 10,
+                        "price": 15,
+                        "unit": "pza",
+                        "shelf": "Plomería",
+                    },
+                },
+            ]
+        )
+        with (
+            patch.object(voz, "get_db", return_value=db),
+            patch.object(
+                voz, "registrar_auditoria", new=AsyncMock()
+            ) as auditoria,
+        ):
+            salida = await voz.confirmar_agente_voz(
+                payload=payload,
+                tienda_id=store_id,
+                modo="hardware",
+                usuario={"_id": ObjectId(), "role": "owner"},
+            )
+        self.assertEqual(salida.saved_count, 2)
+        self.assertEqual(
+            [r["type"] for r in salida.results],
+            ["create_shelf", "create_product"],
+        )
+        self.assertEqual(len(db.hardware_shelves.inserted), 1)
+        self.assertEqual(len(db.productos.inserted), 1)
+        anaquel = db.hardware_shelves.inserted[0]
+        producto = db.productos.inserted[0]
+        self.assertEqual(anaquel["tienda_id"], store_id)
+        self.assertEqual(anaquel["business_mode"], "hardware")
+        self.assertEqual(producto["tienda_id"], store_id)
+        self.assertEqual(producto["business_mode"], "hardware")
+        self.assertEqual(producto["shelf_id"], str(anaquel["_id"]))
+        self.assertEqual(producto["cantidad"], 10)
+        self.assertEqual(producto["precio_venta"], 15)
+        auditoria.assert_awaited_once()
 
     def test_mime_audio_usa_extension_o_tipo_valido(self):
         self.assertEqual(

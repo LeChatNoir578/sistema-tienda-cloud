@@ -165,8 +165,12 @@ async def check_store_write_access(
     # armar una nota de proveedor. El rate limit de IA sigue protegiendo Groq.
     if ruta in {
         "/api/v1/voice/transcribe",
+        "/api/v1/voice/agent",
         "/api/v1/supplier-notes/parse-voice",
     }:
+        # Lectura/interpretación con IA: no escribe en la tienda. Las
+        # acciones de escritura se confirman en /voice/agent/confirm (POST),
+        # que sí queda bloqueado con 402 para preview/expired.
         return
     # El panel /admin valida el rol por su cuenta: un no-superadmin debe
     # recibir 403, no el 402 de suscripción.

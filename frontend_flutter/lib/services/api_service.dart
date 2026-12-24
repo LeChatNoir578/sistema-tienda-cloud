@@ -1992,20 +1992,41 @@ class ApiService {
     return AssistantResponse.fromJson(Map<String, dynamic>.from(data));
   }
 
-  /// Agente de registros en ráfaga: devuelve todos los ítems detectados.
-  Future<List<AgentAction>> agenteVoz(String texto, {String? lang}) async {
+  /// Agente conversacional: entiende lenguaje natural, acciones encadenadas
+  /// y cálculos. Envía el mensaje recortado y el historial corto para
+  /// preguntas de seguimiento.
+  Future<AgentReply> agenteConversacional(
+    String mensaje, {
+    List<Map<String, String>> history = const [],
+    String? lang,
+  }) async {
     final data = await _request(
       'POST',
       '/voice/agent',
-      body: {'text': texto, 'lang': lang ?? AppSettings.language},
+      body: {
+        'message': mensaje.trim(),
+        'history': history,
+        'lang': lang ?? AppSettings.language,
+      },
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida del agente.');
     }
-    return ((data['actions'] as List?) ?? const [])
-        .whereType<Map>()
-        .map((item) => AgentAction.fromJson(Map<String, dynamic>.from(item)))
-        .toList();
+    return AgentReply.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Compatibilidad: devuelve solo las acciones detectadas.
+  Future<List<AgentAction>> agenteVoz(
+    String texto, {
+    String? lang,
+    List<Map<String, String>> history = const [],
+  }) async {
+    final respuesta = await agenteConversacional(
+      texto,
+      lang: lang,
+      history: history,
+    );
+    return respuesta.actions;
   }
 
   /// Guarda el lote editado con un solo viaje al backend.

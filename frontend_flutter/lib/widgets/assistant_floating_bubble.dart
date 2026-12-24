@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -13,11 +12,11 @@ import '../services/api_service.dart';
 import '../services/assistant_bridge.dart';
 import '../services/assistant_dispatcher.dart';
 import '../theme/app_theme.dart';
-import 'action_preview_card.dart';
-import 'assistant_face.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/voice_record_button.dart';
+import 'action_preview_card.dart';
+import 'assistant_face.dart';
 
 /// Burbuja flotante global del asistente (arrastrable, con snap a los bordes).
 ///
@@ -34,7 +33,7 @@ class AssistantFloatingBubble extends StatefulWidget {
 }
 
 class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
-  static const double _tamano = 54;
+  static const double _tamano = 56;
   static const String _prefsKey = 'assistant_bubble_pos';
 
   Offset _pos = const Offset(1, 0.72); // normalizado (0..1)
@@ -88,11 +87,9 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
     if (navigator == null || AssistantBridge.instance.actual == null) {
       return;
     }
-    if (ApiConfig.esSoloLectura) {
-      // En solo lectura la IA invita a activar el plan en vez de abrirse.
-      await SubscriptionModal.show(navigator);
-      return;
-    }
+    // En vista previa o plan vencido el panel sí se abre: la interpretación,
+    // consultas y cálculos son de solo lectura. El backend responde 402 al
+    // confirmar escrituras y entonces se muestra SubscriptionModal.
     setState(() => _activo = true);
     final tema =
         GlassThemeScope.maybeOf(navigator) ?? ScreenTheme.dashboardFallback;
@@ -102,22 +99,21 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
       barrierColor: Colors.black.withValues(alpha: 0.55),
       backgroundColor: Colors.transparent,
       useSafeArea: true,
-      builder: (_) => GlassThemeScope(
-        theme: tema,
-        child: const _AsistenteSheet(),
-      ),
+      builder: (_) =>
+          GlassThemeScope(theme: tema, child: const _AsistenteSheet()),
     );
     if (mounted) setState(() => _activo = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (AssistantBridge.instance.actual == null) {
+    // Mientras el panel está abierto la burbuja se oculta para no tapar su
+    // contenido; reaparece al cerrarlo.
+    if (AssistantBridge.instance.actual == null || _activo) {
       return const SizedBox.shrink();
     }
     final size = MediaQuery.sizeOf(context);
     final acento = AppTheme.accentActual;
-    final onAcento = AppTheme.onAccentActual;
     final actual =
         _arrastre ??
         Offset(
@@ -167,24 +163,32 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
                 height: _tamano,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [acento, acento],
-                  ),
-                  border: Border.all(
-                    color: _activo ? AppTheme.sand : AppTheme.glassBorder,
-                    width: _activo ? 2.5 : 1,
-                  ),
-                  boxShadow: const [
+                  color: AppTheme.velvetBlack.withValues(alpha: 0.94),
+                  border: Border.all(color: acento, width: _activo ? 2.6 : 2),
+                  boxShadow: [
                     BoxShadow(
+                      color: acento.withValues(alpha: 0.24),
+                      blurRadius: 12,
+                      offset: const Offset(0, 3),
+                    ),
+                    const BoxShadow(
                       color: Color(0x40000000),
-                      blurRadius: 10,
-                      offset: Offset(0, 3),
+                      blurRadius: 8,
+                      offset: Offset(0, 2),
                     ),
                   ],
                 ),
-                child: Icon(Icons.auto_awesome, size: 26, color: onAcento),
+                child: Center(
+                  child: AssistantFace(
+                    key: const ValueKey('assistant-bubble-face'),
+                    state: _activo
+                        ? AssistantFaceState.listening
+                        : AssistantFaceState.idle,
+                    size: 38,
+                    accent: acento,
+                    compact: true,
+                  ),
+                ),
               ),
             ),
           ),
@@ -194,8 +198,21 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
   }
 }
 
-/// Panel expandido del asistente: rostro minimalista, botón Hablar grande,
-/// campo de texto compacto y confirmación editable de registros en ráfaga.
+class _Turno {
+  const _Turno({
+    required this.esUsuario,
+    this.texto = '',
+    this.calculos = const <AgentAction>[],
+  });
+
+  final bool esUsuario;
+  final String texto;
+  final List<AgentAction> calculos;
+}
+
+/// Panel conversacional del asistente: rostro expresivo, botón Hablar
+/// protagonista, campo compacto, historial corto para seguimientos, resultados
+/// de calculadora grandes y confirmación visual de acciones encadenadas.
 class _AsistenteSheet extends StatefulWidget {
   const _AsistenteSheet();
 
@@ -205,22 +222,28 @@ class _AsistenteSheet extends StatefulWidget {
 
 class _AsistenteSheetState extends State<_AsistenteSheet> {
   final TextEditingController _texto = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+
+  final List<_Turno> _turnos = [];
+  final List<Map<String, String>> _historial = [];
+
   bool _enviando = false;
   String _estadoVoz = 'inactivo';
   String? _error;
-  List<AgentAction>? _lote;
-  bool _guardandoLote = false;
-  String? _errorLote;
+  List<AgentAction>? _accionesPendientes;
+  bool _guardando = false;
+  String? _errorAcciones;
+  bool _estadoExito = false;
+  bool _necesitaAclaracion = false;
 
   @override
   void dispose() {
     _texto.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  String _tr(String es, String en, String ur) => switch (
-    AppSettings.language
-  ) {
+  String _tr(String es, String en, String ur) => switch (AppSettings.language) {
     'en' => en,
     'ur' => ur,
     _ => es,
@@ -237,14 +260,17 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
   String get _hablarLabel => _tr('Hablar', 'Speak', 'بولیں');
 
   AssistantFaceState get _faceState {
-    if (_error != null || _errorLote != null) {
+    if (_error != null || _errorAcciones != null) {
       return AssistantFaceState.error;
     }
     if (_estadoVoz == 'escuchando') return AssistantFaceState.listening;
-    if (_enviando || _guardandoLote || _estadoVoz == 'procesando') {
+    if (_enviando || _guardando || _estadoVoz == 'procesando') {
       return AssistantFaceState.thinking;
     }
-    if (_lote != null) return AssistantFaceState.done;
+    if (_accionesPendientes != null && _accionesPendientes!.isNotEmpty) {
+      return AssistantFaceState.done;
+    }
+    if (_estadoExito && !_necesitaAclaracion) return AssistantFaceState.done;
     return AssistantFaceState.idle;
   }
 
@@ -257,15 +283,18 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
           'سن رہا ہوں... ختم کرنے کے لیے دوبارہ دبائیں',
         );
       case AssistantFaceState.thinking:
-        return _guardandoLote
+        return _guardando
             ? _tr('Guardando...', 'Saving...', 'محفوظ ہو رہا ہے...')
             : _tr('Pensando...', 'Thinking...', 'سوچ رہا ہوں...');
       case AssistantFaceState.done:
-        return _tr(
-          'Listo. Revisa y confirma los registros.',
-          'Done. Review and confirm the records.',
-          'تیار ہے۔ ریکارڈز دیکھ کر تصدیق کریں۔',
-        );
+        if (_accionesPendientes != null && _accionesPendientes!.isNotEmpty) {
+          return _tr(
+            'Listo. Revisa y confirma las acciones.',
+            'Done. Review and confirm the actions.',
+            'تیار ہے۔ اقدامات دیکھ کر تصدیق کریں۔',
+          );
+        }
+        return _tr('Listo.', 'Done.', 'ہو گیا۔');
       case AssistantFaceState.error:
         return _tr(
           'Algo salió mal. Intenta de nuevo.',
@@ -273,6 +302,13 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
           'کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔',
         );
       case AssistantFaceState.idle:
+        if (_necesitaAclaracion) {
+          return _tr(
+            'Necesito un poco más de detalle.',
+            'I need a little more detail.',
+            'مجھے تھوڑی مزید تفصیل چاہیے۔',
+          );
+        }
         return _tr(
           'Toca Hablar o escribe tu comando',
           'Tap Speak or type your command',
@@ -281,23 +317,40 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
     }
   }
 
-  /// Heurística ligera: varios números o separadores sugieren una lista.
-  bool _pareceRafaga(String texto) {
-    final numeros = RegExp(r'\d+').allMatches(texto).length;
-    final palabras = RegExp(
-      r'\b(?:un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte)\b',
-      caseSensitive: false,
-    ).allMatches(texto).length;
-    final separadores = RegExp(r'[,;]').allMatches(texto).length;
-    return numeros + palabras >= 2 || separadores >= 1;
+  void _scrollAlFinal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
-  Future<void> _guardarLote(List<AgentAction> acciones) async {
+  String _formatearResultado(dynamic valor) {
+    if (valor == null) return '—';
+    if (valor is num) {
+      final numero = valor.toDouble();
+      if (!numero.isFinite) return valor.toString();
+      if ((numero - numero.roundToDouble()).abs() < 1e-9) {
+        return numero.toInt().toString();
+      }
+      return numero
+          .toStringAsFixed(4)
+          .replaceFirst(RegExp(r'0+$'), '')
+          .replaceFirst(RegExp(r'\.$'), '');
+    }
+    return valor.toString();
+  }
+
+  Future<void> _confirmar(List<AgentAction> acciones) async {
     final contexto = AssistantBridge.instance.actual;
     if (contexto == null || acciones.isEmpty) return;
     setState(() {
-      _guardandoLote = true;
-      _errorLote = null;
+      _guardando = true;
+      _errorAcciones = null;
+      _error = null;
     });
     try {
       final resultado = await contexto.api.confirmarAgenteVoz(acciones);
@@ -307,82 +360,51 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
       messenger.showSnackBar(SnackBar(content: Text(resultado.message)));
       contexto.refrescar();
     } on ApiException catch (error) {
-      if (mounted) setState(() => _errorLote = error.message);
+      if (!mounted) return;
+      if (error.statusCode == 402) {
+        setState(() => _guardando = false);
+        await SubscriptionModal.show(context, api: contexto.api);
+        return;
+      }
+      setState(() {
+        _guardando = false;
+        _errorAcciones = error.message;
+      });
     } catch (_) {
       if (mounted) {
-        setState(() => _errorLote = 'No se pudo guardar el lote.');
+        setState(() {
+          _guardando = false;
+          _errorAcciones = _tr(
+            'No se pudieron ejecutar las acciones.',
+            'The actions could not be run.',
+            'اقدامات نہیں چل سکے۔',
+          );
+        });
       }
-    } finally {
-      if (mounted) setState(() => _guardandoLote = false);
     }
   }
 
-  Future<void> _enviar(String texto) async {
-    final comando = texto.trim();
-    final contexto = AssistantBridge.instance.actual;
-    if (comando.isEmpty || _enviando || contexto == null) {
-      return;
-    }
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _enviando = true;
-      _error = null;
-      _errorLote = null;
-    });
-
-    // Lista con varios ítems: primero se intenta el agente de ráfaga.
-    if (_pareceRafaga(comando)) {
-      try {
-        final lote = await contexto.api.agenteVoz(comando);
-        if (!mounted) return;
-        if (lote.isNotEmpty) {
-          _texto.clear();
-          setState(() {
-            _lote = lote;
-            _errorLote = null;
-            _enviando = false;
-          });
-          return;
-        }
-      } on ApiException catch (error) {
-        if (error.statusCode == 402) {
-          if (mounted) {
-            setState(() {
-              _error = error.message;
-              _enviando = false;
-            });
-          }
-          return;
-        }
-        // Otros fallos del agente: sigue el flujo normal del asistente.
-      } catch (_) {
-        // Continúa con el flujo tradicional.
-      }
-    }
-
-    // En Comida o Ganado el comando lo ejecuta la pantalla correspondiente.
-    final ejecutar = contexto.ejecutarComida ?? contexto.ejecutarGanado;
-    if (ejecutar != null) {
-      try {
+  /// Flujo anterior (pantallas de Comida/Ganado/Ferretería o
+  /// `/assistant/command`) como respaldo si `/voice/agent` no está disponible.
+  Future<bool> _intentarFlujoLegado(
+    String comando,
+    AssistantContexto contexto,
+  ) async {
+    try {
+      final ejecutar =
+          contexto.ejecutarComida ??
+          contexto.ejecutarGanado ??
+          contexto.ejecutarHardware;
+      if (ejecutar != null) {
         final respuesta = await ejecutar(comando);
-        if (!mounted) return;
+        if (!mounted) return true;
         _texto.clear();
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         messenger.showSnackBar(SnackBar(content: Text(respuesta)));
-      } on ApiException catch (error) {
-        if (mounted) setState(() => _error = error.message);
-      } catch (_) {
-        if (mounted) {
-          setState(() => _error = 'No se pudo ejecutar el comando.');
-        }
-      } finally {
-        if (mounted) setState(() => _enviando = false);
+        return true;
       }
-      return;
-    }
 
-    try {
       final carrito = contexto.cuenta.items
           .map(
             (item) => {
@@ -397,7 +419,7 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
         modo: contexto.modo,
         carrito: carrito,
       );
-      if (!mounted) return;
+      if (!mounted) return true;
       _texto.clear();
       final messenger = ScaffoldMessenger.of(context);
       final requiereConfirmacion = respuesta.actions.any(
@@ -405,18 +427,181 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
       );
 
       await ejecutarAcciones(context, respuesta.actions);
-      if (!mounted) return;
-
+      if (!mounted) return true;
       if (!requiereConfirmacion) {
         Navigator.of(context).pop();
       }
       messenger.showSnackBar(SnackBar(content: Text(respuesta.reply)));
+      return true;
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
+      return true;
     } catch (_) {
-      if (mounted) setState(() => _error = 'No se pudo ejecutar el comando.');
-    } finally {
-      if (mounted) setState(() => _enviando = false);
+      if (mounted) {
+        setState(
+          () => _error = _tr(
+            'No se pudo ejecutar el comando.',
+            'The command could not be run.',
+            'حکم نہیں چل سکا۔',
+          ),
+        );
+      }
+      return true;
+    }
+  }
+
+  Future<void> _enviar(String texto) async {
+    final comando = texto.trim();
+    final contexto = AssistantBridge.instance.actual;
+    if (comando.isEmpty || _enviando || contexto == null) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final historialEnvio = List<Map<String, String>>.from(_historial);
+
+    setState(() {
+      _enviando = true;
+      _error = null;
+      _errorAcciones = null;
+      _estadoExito = false;
+      _necesitaAclaracion = false;
+      _accionesPendientes = null;
+      _turnos.add(_Turno(esUsuario: true, texto: comando));
+    });
+    _scrollAlFinal();
+
+    try {
+      final respuesta = await contexto.api.agenteConversacional(
+        comando,
+        history: historialEnvio,
+      );
+      if (!mounted) return;
+      _texto.clear();
+
+      final calculos = respuesta.actions
+          .where(
+            (a) =>
+                a.type == 'calculate' &&
+                (a.result != null || (a.expression ?? '').isNotEmpty),
+          )
+          .toList();
+      final consultas = respuesta.actions
+          .where((a) => a.type == 'query_summary')
+          .toList();
+      final escrituras = respuesta.actions
+          .where((a) => a.type != 'calculate' && a.type != 'query_summary')
+          .toList();
+
+      final reply = respuesta.reply.trim();
+      final extras = <String>[];
+      for (final consulta in consultas) {
+        final resultado = (consulta.result ?? '').toString().trim();
+        if (resultado.isNotEmpty && !reply.contains(resultado)) {
+          extras.add(resultado);
+        }
+      }
+      final textoAsistente = [
+        if (reply.isNotEmpty) reply,
+        ...extras,
+      ].join('\n').trim();
+
+      final resumenCalculo =
+          calculos.length == 1 && calculos.first.result != null
+          ? '${calculos.first.expression} = '
+                '${_formatearResultado(calculos.first.result)}'
+          : null;
+      final ocultarPorCalculo =
+          calculos.isNotEmpty &&
+          escrituras.isEmpty &&
+          consultas.isEmpty &&
+          resumenCalculo != null &&
+          textoAsistente == resumenCalculo;
+
+      final mostrarTexto =
+          !ocultarPorCalculo && (textoAsistente.isNotEmpty || calculos.isEmpty);
+
+      setState(() {
+        if (mostrarTexto) {
+          _turnos.add(
+            _Turno(
+              esUsuario: false,
+              texto: textoAsistente.isNotEmpty
+                  ? textoAsistente
+                  : _tr(
+                      'No detecté ninguna acción. ¿Puedes darme más detalle?',
+                      "I didn't detect any action. Can you give me more detail?",
+                      'مجھے کوئی اقدام نہیں ملا۔ کیا آپ مزید تفصیل بتا سکتے ہیں؟',
+                    ),
+            ),
+          );
+        }
+        if (calculos.isNotEmpty) {
+          _turnos.add(_Turno(esUsuario: false, calculos: calculos));
+        }
+        if (escrituras.isNotEmpty) {
+          _accionesPendientes = escrituras;
+        }
+        _enviando = false;
+        _estadoExito = true;
+        _necesitaAclaracion = respuesta.needsClarification;
+      });
+
+      _historial.add({'role': 'user', 'content': comando});
+      _historial.add({
+        'role': 'assistant',
+        'content': textoAsistente.isNotEmpty
+            ? textoAsistente
+            : (resumenCalculo ?? 'OK'),
+      });
+      if (_historial.length > 12) {
+        _historial.removeRange(0, _historial.length - 12);
+      }
+      _scrollAlFinal();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.statusCode == 402) {
+        setState(() {
+          _enviando = false;
+          _error = error.message;
+        });
+        await SubscriptionModal.show(context, api: contexto.api);
+        return;
+      }
+      final puedeRespaldar =
+          error.statusCode == 404 ||
+          error.statusCode == 405 ||
+          error.statusCode == 408 ||
+          error.statusCode >= 500;
+      if (puedeRespaldar) {
+        final manejado = await _intentarFlujoLegado(comando, contexto);
+        if (manejado) {
+          if (mounted) setState(() => _enviando = false);
+          return;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _enviando = false;
+          _error = error.message;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      final manejado = await _intentarFlujoLegado(comando, contexto);
+      if (manejado) {
+        if (mounted) setState(() => _enviando = false);
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _enviando = false;
+          _error = _tr(
+            'No se pudo entender el mensaje. Intenta de nuevo.',
+            'The message could not be understood. Try again.',
+            'پیغام سمجھ نہیں آیا۔ دوبارہ کوشش کریں۔',
+          );
+        });
+      }
     }
   }
 
@@ -435,7 +620,7 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
         key: const ValueKey('assistant-panel'),
         height: alto,
         child: GlassContainer(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
           borderRadius: 24,
           blur: 0,
           showShadow: false,
@@ -456,103 +641,213 @@ class _AsistenteSheetState extends State<_AsistenteSheet> {
                   ),
                   GlassIconButton(
                     icon: Icons.close_rounded,
-                    size: 48,
+                    size: 44,
                     iconSize: 20,
                     tooltip: 'Cerrar',
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
               Expanded(
                 child: SingleChildScrollView(
+                  controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.only(bottom: 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Center(
-                        child: AssistantFace(state: _faceState, size: 92),
-                      ),
-                      const SizedBox(height: 4),
+                      Center(child: AssistantFace(state: _faceState, size: 74)),
+                      const SizedBox(height: 2),
                       Text(
                         _estadoTexto,
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.mint,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      if (contexto != null)
-                        VoiceRecordButton(
-                          key: const ValueKey('assistant-hablar'),
-                          api: contexto.api,
-                          label: _hablarLabel,
-                          destacado: true,
-                          onEstado: (estado) {
-                            if (!mounted) return;
-                            setState(() {
-                              _estadoVoz = estado;
-                              if (estado == 'escuchando' ||
-                                  estado == 'procesando') {
-                                _error = null;
-                              }
-                            });
-                          },
-                          onText: _enviar,
-                        ),
                       const SizedBox(height: 8),
-                      GlassTextField(
-                        key: const ValueKey('assistant-texto'),
-                        controller: _texto,
-                        hint: _placeholder,
-                        icon: Icons.chat_bubble_outline_rounded,
-                        textInputAction: TextInputAction.send,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
+                      if (_turnos.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            _tr(
+                              'Pregúntame precios, ventas, stock o pídeme '
+                                  'varias cosas en una sola frase.',
+                              'Ask me prices, sales, stock or give me several '
+                                  'requests in one sentence.',
+                              'مجھ سے قیمتیں، فروخت، اسٹاک پوچھیں یا ایک ہی '
+                                  'جملے میں کئی کام دیں۔',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.3,
+                              color: AppTheme.mint.withValues(alpha: 0.85),
+                            ),
+                          ),
                         ),
-                        onSubmitted: _enviar,
-                        suffix: GlassIconButton(
-                          icon: _enviando
-                              ? Icons.hourglass_top_rounded
-                              : Icons.send_rounded,
-                          size: 40,
-                          iconSize: 18,
-                          tooltip: 'Enviar',
-                          onPressed: _enviando
-                              ? null
-                              : () => _enviar(_texto.text),
+                      for (final turno in _turnos) _construirTurno(turno),
+                      if (_accionesPendientes != null) ...[
+                        const SizedBox(height: 6),
+                        ActionPreviewCard(
+                          key: ObjectKey(_accionesPendientes),
+                          actions: _accionesPendientes!,
+                          guardando: _guardando,
+                          error: _errorAcciones,
+                          onGuardar: _confirmar,
+                          onCancelar: () => setState(() {
+                            _accionesPendientes = null;
+                            _errorAcciones = null;
+                            _estadoExito = false;
+                          }),
                         ),
-                      ),
+                      ],
                       if (_error != null) ...[
                         const SizedBox(height: 8),
                         GlassErrorBox(message: _error!),
-                      ],
-                      if (_lote != null) ...[
-                        const SizedBox(height: 8),
-                        ActionPreviewCard(
-                          key: ObjectKey(_lote),
-                          actions: _lote!,
-                          guardando: _guardandoLote,
-                          error: _errorLote,
-                          onGuardar: _guardarLote,
-                          onCancelar: () => setState(() {
-                            _lote = null;
-                            _errorLote = null;
-                          }),
-                        ),
                       ],
                     ],
                   ),
                 ),
               ),
+              const SizedBox(height: 6),
+              if (contexto != null)
+                VoiceRecordButton(
+                  key: const ValueKey('assistant-hablar'),
+                  api: contexto.api,
+                  label: _hablarLabel,
+                  destacado: true,
+                  onEstado: (estado) {
+                    if (!mounted) return;
+                    setState(() {
+                      _estadoVoz = estado;
+                      if (estado == 'escuchando' || estado == 'procesando') {
+                        _error = null;
+                      }
+                    });
+                  },
+                  onText: _enviar,
+                ),
+              const SizedBox(height: 6),
+              GlassTextField(
+                key: const ValueKey('assistant-texto'),
+                controller: _texto,
+                hint: _placeholder,
+                icon: Icons.chat_bubble_outline_rounded,
+                textInputAction: TextInputAction.send,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                onSubmitted: _enviar,
+                suffix: GlassIconButton(
+                  icon: _enviando
+                      ? Icons.hourglass_top_rounded
+                      : Icons.send_rounded,
+                  size: 38,
+                  iconSize: 18,
+                  tooltip: 'Enviar',
+                  onPressed: _enviando ? null : () => _enviar(_texto.text),
+                ),
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _construirTurno(_Turno turno) {
+    if (turno.calculos.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final calculo in turno.calculos)
+            Container(
+              key: const ValueKey('assistant-calc-result'),
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.accentActual.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppTheme.accentActual.withValues(alpha: 0.55),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if ((calculo.expression ?? '').trim().isNotEmpty)
+                    Text(
+                      calculo.expression!.trim(),
+                      key: const ValueKey('assistant-calc-expression'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.mint,
+                      ),
+                    ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _formatearResultado(calculo.result),
+                      key: const ValueKey('assistant-calc-value'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 36,
+                        height: 1.05,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.5,
+                        color: AppTheme.accentActual,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
+
+    final esUsuario = turno.esUsuario;
+    final anchoMax = MediaQuery.sizeOf(context).width * 0.78;
+    return Align(
+      alignment: esUsuario
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: Container(
+        key: ValueKey(esUsuario ? 'assistant-turn-user' : 'assistant-turn-bot'),
+        constraints: BoxConstraints(maxWidth: anchoMax),
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: esUsuario
+              ? AppTheme.accentActual.withValues(alpha: 0.16)
+              : const Color(0xB3132E32),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: esUsuario
+                ? AppTheme.accentActual.withValues(alpha: 0.48)
+                : AppTheme.glassBorder,
+          ),
+        ),
+        child: Text(
+          turno.texto,
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.28,
+            fontWeight: esUsuario ? FontWeight.w600 : FontWeight.normal,
+            color: AppTheme.ivory,
           ),
         ),
       ),

@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_settings.dart';
 import '../models/asistente.dart';
 import '../theme/app_theme.dart';
 import 'glass_button.dart';
 import 'glass_container.dart';
 
-/// Tarjeta editable para confirmar un lote de registros detectados por IA.
+/// Tarjeta visual de confirmación para una o varias acciones propuestas por
+/// la IA. Nada se guarda en MongoDB hasta pulsar **Confirmar**.
+///
+/// Los registros de productos se pueden editar en línea (nombre, cantidad y
+/// precio) antes de confirmar; el resto de acciones encadenadas se muestran
+/// como una lista legible con su resumen.
 class ActionPreviewCard extends StatefulWidget {
   const ActionPreviewCard({
     super.key,
@@ -27,12 +33,23 @@ class ActionPreviewCard extends StatefulWidget {
 }
 
 class _ActionPreviewCardState extends State<ActionPreviewCard> {
-  late List<_FilaEditable> _filas;
+  late List<_FilaAccion> _filas;
 
   @override
   void initState() {
     super.initState();
-    _filas = widget.actions.map(_FilaEditable.new).toList();
+    _filas = widget.actions.map(_FilaAccion.new).toList();
+  }
+
+  @override
+  void didUpdateWidget(covariant ActionPreviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.actions, widget.actions)) {
+      for (final fila in _filas) {
+        fila.dispose();
+      }
+      _filas = widget.actions.map(_FilaAccion.new).toList();
+    }
   }
 
   @override
@@ -55,11 +72,80 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
     widget.onGuardar(_filas.map((f) => f.aAccion()).toList());
   }
 
+  String _tr(String es, String en, String ur) => switch (AppSettings.language) {
+    'en' => en,
+    'ur' => ur,
+    _ => es,
+  };
+
+  String get _titulo {
+    final total = _filas.length;
+    return _tr(
+      'Acciones a ejecutar ($total)',
+      'Actions to run ($total)',
+      'کیے جانے والے اقدامات ($total)',
+    );
+  }
+
+  IconData _icono(String tipo) => switch (tipo) {
+    'create_shelf' => Icons.shelves,
+    'update_stock' => Icons.inventory_2_outlined,
+    'register_sale' => Icons.point_of_sale_rounded,
+    'add_debt' => Icons.person_add_alt_1_rounded,
+    'create_livestock' => Icons.pets_rounded,
+    'query_summary' => Icons.query_stats_rounded,
+    'calculate' => Icons.calculate_rounded,
+    _ => Icons.edit_note_rounded,
+  };
+
+  String _resumen(AgentAction accion) {
+    final resumen = accion.summary.trim();
+    if (resumen.isNotEmpty) return resumen;
+    final nombre = accion.name.trim();
+    switch (accion.type) {
+      case 'create_shelf':
+        return _tr(
+          'Crear anaquel: $nombre',
+          'Create shelf: $nombre',
+          'شیلف بنائیں: $nombre',
+        );
+      case 'update_stock':
+        return _tr(
+          'Ajustar stock: $nombre',
+          'Adjust stock: $nombre',
+          'اسٹاک بدلیں: $nombre',
+        );
+      case 'register_sale':
+        return _tr('Registrar venta', 'Register sale', 'فروخت درج کریں');
+      case 'add_debt':
+        return _tr(
+          'Anotar fiado: $nombre',
+          'Add debt: $nombre',
+          'ادھار درج کریں: $nombre',
+        );
+      case 'create_livestock':
+        return _tr(
+          'Registrar animal: $nombre',
+          'Add livestock: $nombre',
+          'جانور شامل کریں: $nombre',
+        );
+      case 'create_product':
+        return _tr(
+          'Crear producto: $nombre',
+          'Create product: $nombre',
+          'پروڈکٹ بنائیں: $nombre',
+        );
+      default:
+        return accion.type;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final acento = AppTheme.accentActual;
     final total = _filas.length;
     return GlassContainer(
+      key: const ValueKey('action-preview-card'),
       padding: const EdgeInsets.all(10),
       borderRadius: 14,
       blur: 0,
@@ -75,8 +161,8 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Detecté $total registros',
-                  maxLines: 1,
+                  _titulo,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 13,
@@ -85,28 +171,19 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
                   ),
                 ),
               ),
-              GlassButton(
-                key: const ValueKey('lote-guardar'),
-                label: total == 1 ? 'Guardar (1)' : 'Guardar todos ($total)',
-                icon: Icons.save_outlined,
-                filled: true,
-                tint: acento,
-                foreground: AppTheme.onAccentActual,
-                expanded: false,
-                fontSize: 11,
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-                loading: widget.guardando,
-                onPressed: total == 0 || widget.guardando ? null : _guardar,
-              ),
             ],
           ),
           if (total == 0)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
               child: Text(
-                'No quedan registros en el lote.',
+                _tr(
+                  'No quedan acciones por confirmar.',
+                  'No actions left to confirm.',
+                  'تصدیق کے لیے کوئی اقدام باقی نہیں۔',
+                ),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: AppTheme.mint),
+                style: const TextStyle(fontSize: 12, color: AppTheme.mint),
               ),
             )
           else ...[
@@ -123,31 +200,108 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
               style: const TextStyle(fontSize: 11, color: AppTheme.danger),
             ),
           ],
-          const SizedBox(height: 2),
-          TextButton(
-            onPressed: widget.guardando ? null : widget.onCancelar,
-            child: const Text(
-              'Cancelar lote',
-              style: TextStyle(fontSize: 11.5),
-            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: KeyedSubtree(
+                  key: const ValueKey('acciones-cancelar'),
+                  child: GlassButton(
+                    key: const ValueKey('lote-cancelar'),
+                    label: _tr('Cancelar', 'Cancel', 'منسوخ کریں'),
+                    icon: Icons.close_rounded,
+                    expanded: true,
+                    fontSize: 12,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
+                    ),
+                    onPressed: widget.guardando ? null : widget.onCancelar,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: KeyedSubtree(
+                  key: const ValueKey('acciones-confirmar'),
+                  child: GlassButton(
+                    key: const ValueKey('lote-guardar'),
+                    label: _tr('Confirmar', 'Confirm', 'تصدیق کریں'),
+                    icon: Icons.check_rounded,
+                    filled: true,
+                    tint: acento,
+                    foreground: AppTheme.onAccentActual,
+                    expanded: true,
+                    fontSize: 12,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
+                    ),
+                    loading: widget.guardando,
+                    onPressed: total == 0 || widget.guardando ? null : _guardar,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _fila(_FilaEditable fila, int index) {
+  Widget _fila(_FilaAccion fila, int index) {
+    final tipo = fila.base.type;
+    if (tipo == 'create_product' || tipo == 'create_menu_item') {
+      return _filaProducto(fila, index);
+    }
+    final acento = AppTheme.accentActual;
+    return Row(
+      key: ValueKey('accion-fila-$index'),
+      children: [
+        Icon(_icono(tipo), size: 17, color: acento),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            _resumen(fila.base),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.ivory,
+            ),
+          ),
+        ),
+        IconButton(
+          key: ValueKey('acciones-quitar-$index'),
+          tooltip: _tr('Quitar', 'Remove', 'ہٹائیں'),
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+          padding: EdgeInsets.zero,
+          icon: const Icon(
+            Icons.close_rounded,
+            size: 16,
+            color: AppTheme.roseMuted,
+          ),
+          onPressed: () => _quitar(index),
+        ),
+      ],
+    );
+  }
+
+  Widget _filaProducto(_FilaAccion fila, int index) {
     final sinNombre = fila.nombre.text.trim().isEmpty;
     final sinCantidad = fila.cantidad.text.trim().isEmpty;
     final sinPrecio = fila.precio.text.trim().isEmpty;
     return Row(
+      key: ValueKey('accion-fila-$index'),
       children: [
         Expanded(
           flex: 4,
           child: _CampoRapido(
             fieldKey: ValueKey('lote-nombre-$index'),
             controller: fila.nombre,
-            hint: 'Nombre',
+            hint: _tr('Nombre', 'Name', 'نام'),
             amber: sinNombre,
             onChanged: (_) => setState(() {}),
           ),
@@ -158,7 +312,7 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
           child: _CampoRapido(
             fieldKey: ValueKey('lote-cantidad-$index'),
             controller: fila.cantidad,
-            hint: 'Cant.',
+            hint: _tr('Cant.', 'Qty', 'تعداد'),
             amber: sinCantidad,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
@@ -170,7 +324,7 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
           child: _CampoRapido(
             fieldKey: ValueKey('lote-precio-$index'),
             controller: fila.precio,
-            hint: 'Precio',
+            hint: _tr('Precio', 'Price', 'قیمت'),
             amber: sinPrecio,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
@@ -178,7 +332,7 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
         ),
         IconButton(
           key: ValueKey('lote-quitar-$index'),
-          tooltip: 'Quitar',
+          tooltip: _tr('Quitar', 'Remove', 'ہٹائیں'),
           visualDensity: VisualDensity.compact,
           constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
           padding: EdgeInsets.zero,
@@ -194,8 +348,8 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
   }
 }
 
-class _FilaEditable {
-  _FilaEditable(AgentAction accion)
+class _FilaAccion {
+  _FilaAccion(AgentAction accion)
     : base = accion,
       nombre = TextEditingController(text: accion.name),
       cantidad = TextEditingController(
@@ -209,12 +363,16 @@ class _FilaEditable {
             : (accion.price == accion.price!.roundToDouble()
                   ? accion.price!.toInt().toString()
                   : accion.price!.toString()),
+      ),
+      peso = TextEditingController(
+        text: accion.weightKg == null ? '' : accion.weightKg!.toString(),
       );
 
   final AgentAction base;
   final TextEditingController nombre;
   final TextEditingController cantidad;
   final TextEditingController precio;
+  final TextEditingController peso;
 
   AgentAction aAccion() {
     final nombreLimpio = nombre.text.trim();
@@ -226,7 +384,7 @@ class _FilaEditable {
         double.tryParse(cantidad.text.trim().replaceAll(',', '.')) ?? 1;
     final faltantes = <String>[
       if (nombreLimpio.isEmpty) 'name',
-      if (precioValor == null) 'price',
+      if (precioValor == null && base.type == 'create_product') 'price',
     ];
     return base.copyWith(
       name: nombreLimpio,
@@ -241,6 +399,7 @@ class _FilaEditable {
     nombre.dispose();
     cantidad.dispose();
     precio.dispose();
+    peso.dispose();
   }
 }
 

@@ -179,6 +179,39 @@ class CheckStoreWriteAccessTest(unittest.IsolatedAsyncioTestCase):
             {"detail": "subscription_required", "status": "preview"},
         )
 
+    async def test_preview_y_expired_pueden_consultar_agente_pero_no_confirmar(
+        self,
+    ):
+        for estado in ("preview", "expired"):
+            with self.subTest(estado=estado):
+                oid = ObjectId()
+                db = FakeDB(
+                    {"_id": oid, "subscription_status": estado}
+                )
+                usuario = {"tienda_id": str(oid)}
+                with patch("backend.suscripciones.get_db", return_value=db):
+                    await check_store_write_access(
+                        usuario,
+                        FakeRequest("POST", "/api/v1/voice/agent"),
+                        "owner",
+                    )
+                    with self.assertRaises(SuscripcionError) as ctx:
+                        await check_store_write_access(
+                            usuario,
+                            FakeRequest(
+                                "POST", "/api/v1/voice/agent/confirm"
+                            ),
+                            "owner",
+                        )
+                self.assertEqual(ctx.exception.status_code, 402)
+                self.assertEqual(
+                    ctx.exception.payload,
+                    {
+                        "detail": "subscription_required",
+                        "status": estado,
+                    },
+                )
+
     async def test_active_vencido_se_marca_expired_y_da_402(self):
         oid = ObjectId()
         doc = {

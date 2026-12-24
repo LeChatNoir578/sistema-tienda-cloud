@@ -5,7 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, Literal, Optional, Union
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 Especificaciones = Union[str, Dict[str, str]]
 
@@ -1333,9 +1340,29 @@ class AssistantResponse(BaseModel):
 
 
 class VoiceAgentRequest(_VozTextoBase):
-    """Frase libre que puede contener varios registros."""
+    """Mensaje conversacional del asistente (acepta ``message`` o ``text``).
+
+    Los clientes nuevos envían ``message``; las versiones anteriores de la app
+    mandaban ``text``. Ambos se aceptan y se recortan. ``history`` y
+    ``context`` son opcionales y tolerantes a ``null``/basura para no romper el
+    dictado con un 400 de validación.
+    """
 
     lang: str = "es"
+    message: Optional[str] = Field(default=None, max_length=2000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _aceptar_message(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            datos = dict(data)
+            mensaje = datos.get("message")
+            if isinstance(mensaje, str) and mensaje.strip():
+                datos["text"] = mensaje
+            elif "text" not in datos and mensaje is not None:
+                datos["text"] = mensaje
+            return datos
+        return data
 
     @field_validator("lang", mode="before")
     @classmethod
@@ -1345,17 +1372,44 @@ class VoiceAgentRequest(_VozTextoBase):
 
 
 class VoiceAgentAction(BaseModel):
-    """Un registro detectado, con sus datos y campos faltantes."""
+    """Una acción propuesta por el asistente (registro, cálculo o consulta)."""
 
     type: str = "create_product"
+    summary: str = ""
+    expression: Optional[str] = None
+    result: Any = None
     payload: dict[str, Any] = Field(default_factory=dict)
     missing_fields: list[str] = Field(default_factory=list, max_length=12)
 
     @field_validator("type", mode="before")
     @classmethod
     def _type_seguro(cls, value: Any) -> str:
-        limpio = str(value or "").strip()
+        limpio = str(value or "").strip().lower()
         return limpio or "create_product"
+
+    @field_validator("summary", mode="before")
+    @classmethod
+    def _summary_seguro(cls, value: Any) -> str:
+        return " ".join(str(value or "").split())[:500]
+
+    @field_validator("expression", mode="before")
+    @classmethod
+    def _expression_segura(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        limpio = str(value).strip()
+        return limpio[:300] or None
+
+    @field_validator("result", mode="before")
+    @classmethod
+    def _resultado_seguro(cls, value: Any) -> Any:
+        if isinstance(value, (int, float, str, bool)) or value is None:
+            return value
+        if isinstance(value, dict):
+            return {str(k): v for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return list(value)
+        return str(value)
 
     @field_validator("payload", mode="before")
     @classmethod
@@ -1389,6 +1443,7 @@ class VoiceAgentAction(BaseModel):
 
 class VoiceAgentResponse(BaseModel):
     reply: str = ""
+    needs_clarification: bool = False
     actions: list[VoiceAgentAction] = Field(default_factory=list)
 
 
@@ -1410,6 +1465,7 @@ class VoiceAgentConfirmRequest(_VozBase):
 class VoiceAgentConfirmOut(BaseModel):
     saved_count: int = 0
     message: str = ""
+    results: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

@@ -1,3 +1,3 @@
 """Paquete del backend FastAPI del Sistema de Tienda Cloud."""
 
-__version__ = "2.46.0"
+__version__ = "2.47.0"
