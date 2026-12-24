@@ -14,6 +14,19 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 
+/// Mínimo de caracteres para la contraseña de un empleado.
+const int kMinPasswordEmpleado = 8;
+
+/// Valida la contraseña de un empleado/cajero antes de enviarla al backend.
+String? validarPasswordEmpleado(String? valor) {
+  final texto = valor ?? '';
+  if (texto.length < kMinPasswordEmpleado ||
+      texto.trim().length < kMinPasswordEmpleado) {
+    return 'Usa al menos $kMinPasswordEmpleado caracteres';
+  }
+  return null;
+}
+
 /// Gestión de empleados (cajeros) de la tienda. Solo el dueño entra aquí.
 class EmpleadosScreen extends StatefulWidget {
   const EmpleadosScreen({super.key, this.api});
@@ -687,14 +700,12 @@ class _EmpleadoFormDialogState extends State<_EmpleadoFormDialog> {
                   const SizedBox(height: 12),
                   GlassTextField(
                     controller: _password,
-                    hint: 'Contraseña o PIN (4+ dígitos) *',
+                    hint: 'Contraseña (mínimo 8 caracteres) *',
                     icon: Icons.lock_outline_rounded,
                     obscureText: !_ver,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _guardar(),
-                    validator: (v) => (v ?? '').length < 4
-                        ? 'Usa al menos 4 caracteres'
-                        : null,
+                    validator: validarPasswordEmpleado,
                     suffix: GlassIconButton(
                       icon: _ver
                           ? Icons.visibility_off_rounded
@@ -754,11 +765,22 @@ class _PasswordDialog extends StatefulWidget {
 
 class _PasswordDialogState extends State<_PasswordDialog> {
   final _password = TextEditingController();
+  String? _error;
 
   @override
   void dispose() {
     _password.dispose();
     super.dispose();
+  }
+
+  void _guardar() {
+    final valor = _password.text;
+    final error = validarPasswordEmpleado(valor);
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.of(context).pop(valor);
   }
 
   @override
@@ -771,23 +793,21 @@ class _PasswordDialogState extends State<_PasswordDialog> {
         autofocus: true,
         obscureText: true,
         keyboardType: TextInputType.text,
-        decoration: const InputDecoration(
-          hintText: 'Contraseña o PIN (4+ caracteres)',
+        decoration: InputDecoration(
+          hintText: 'Contraseña (mínimo 8 caracteres)',
+          errorText: _error,
         ),
-        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _guardar(),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancelar'),
         ),
-        TextButton(
-          onPressed: () {
-            final valor = _password.text.trim();
-            if (valor.length >= 4) Navigator.of(context).pop(valor);
-          },
-          child: const Text('Guardar'),
-        ),
+        TextButton(onPressed: _guardar, child: const Text('Guardar')),
       ],
     );
   }

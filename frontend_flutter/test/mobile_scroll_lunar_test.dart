@@ -1444,6 +1444,15 @@ void main() {
     expect(find.text('PRODUCTOS'), findsOneWidget);
   });
 
+  test('Contraseña de empleado exige mínimo 8 caracteres', () {
+    expect(validarPasswordEmpleado('1234'), isNotNull);
+    expect(validarPasswordEmpleado('1234567'), isNotNull);
+    expect(validarPasswordEmpleado('        '), isNotNull);
+    expect(validarPasswordEmpleado(''), isNotNull);
+    expect(validarPasswordEmpleado('12345678'), isNull);
+    expect(validarPasswordEmpleado('ClaveSegura1'), isNull);
+  });
+
   testWidgets('Empleados: lista, activa/desactiva y elimina', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'has_seen_onboarding': true,
@@ -3134,10 +3143,7 @@ void main() {
       tester.getSize(find.byKey(const ValueKey('assistant-panel'))).height,
       closeTo(1000 * 0.70, 1),
     );
-    expect(
-      find.byKey(const ValueKey('assistant-face-idle')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('assistant-face-idle')), findsOneWidget);
     expect(find.text('Hablar'), findsOneWidget);
     expect(find.text('Agregar producto'), findsNothing);
     expect(find.text('Ordenar carrito'), findsNothing);
@@ -3293,10 +3299,7 @@ void main() {
 
     expect(agenteBody, isNotNull);
     expect(comandoLlamado, isFalse);
-    expect(
-      find.byKey(const ValueKey('assistant-face-done')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('assistant-face-done')), findsOneWidget);
     expect(agenteBody!['message'], contains('10 cocas'));
     expect(find.text('Detecté 4 registros'), findsOneWidget);
     expect(find.text('Acciones a ejecutar (4)'), findsOneWidget);
@@ -3311,9 +3314,7 @@ void main() {
     );
 
     // Edita nombre/precio y quita el cuarto registro.
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('lote-nombre-0')),
-    );
+    await tester.ensureVisible(find.byKey(const ValueKey('lote-nombre-0')));
     await tester.pump();
     await tester.enterText(
       find.byKey(const ValueKey('lote-nombre-0')),
@@ -3412,10 +3413,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    expect(
-      find.byKey(const ValueKey('assistant-face-error')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('assistant-face-error')), findsOneWidget);
     expect(
       find.text("El campo 'text' está vacío. Intenta de nuevo."),
       findsOneWidget,
@@ -3590,8 +3588,7 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         }
-        if (request.method == 'POST' &&
-            path.endsWith('/voice/agent/confirm')) {
+        if (request.method == 'POST' && path.endsWith('/voice/agent/confirm')) {
           confirmado = true;
           return http.Response(
             jsonEncode({
@@ -3667,7 +3664,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.dark(),
-          home: Scaffold(body: Center(child: AssistantFace(state: estado))),
+          home: Scaffold(
+            body: Center(child: AssistantFace(state: estado)),
+          ),
         ),
       );
       await tester.pump();
@@ -3678,37 +3677,40 @@ void main() {
     }
   });
 
-  test('transcribirAudio envía Content-Type de audio y recorta el texto', () async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
-    await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
-    addTearDown(ApiConfig.clearSession);
+  test(
+    'transcribirAudio envía Content-Type de audio y recorta el texto',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await ApiConfig.saveSession(token: 'test-token', tienda: 'Test');
+      addTearDown(ApiConfig.clearSession);
 
-    http.Request? capturado;
-    final client = MockClient((request) async {
-      capturado = request;
-      return http.Response(
-        jsonEncode({'text': '  hola mundo  '}),
-        200,
-        headers: {'content-type': 'application/json'},
+      http.Request? capturado;
+      final client = MockClient((request) async {
+        capturado = request;
+        return http.Response(
+          jsonEncode({'text': '  hola mundo  '}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final api = ApiService(client: client);
+      final texto = await api.transcribirAudio(
+        [1, 2, 3, 4],
+        language: 'es',
+        nombreArchivo: 'dictado.m4a',
       );
-    });
-    final api = ApiService(client: client);
-    final texto = await api.transcribirAudio(
-      [1, 2, 3, 4],
-      language: 'es',
-      nombreArchivo: 'dictado.m4a',
-    );
-    expect(texto, 'hola mundo');
-    expect(capturado, isNotNull);
-    expect(
-      capturado!.headers['content-type'],
-      startsWith('multipart/form-data;'),
-    );
-    final cuerpo = utf8.decode(capturado!.bodyBytes, allowMalformed: true);
-    final cuerpoMin = cuerpo.toLowerCase();
-    expect(cuerpo, contains('filename="dictado.m4a"'));
-    expect(cuerpoMin, contains('content-type: audio/mp4'));
-  });
+      expect(texto, 'hola mundo');
+      expect(capturado, isNotNull);
+      expect(
+        capturado!.headers['content-type'],
+        startsWith('multipart/form-data;'),
+      );
+      final cuerpo = utf8.decode(capturado!.bodyBytes, allowMalformed: true);
+      final cuerpoMin = cuerpo.toLowerCase();
+      expect(cuerpo, contains('filename="dictado.m4a"'));
+      expect(cuerpoMin, contains('content-type: audio/mp4'));
+    },
+  );
 
   test('crearAnaquel en vista previa superadmin anuncia el giro', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});

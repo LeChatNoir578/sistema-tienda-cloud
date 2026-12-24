@@ -141,8 +141,17 @@ class EmpleadoCreate(BaseModel):
 
     name: str = Field(min_length=1, max_length=80)
     username: str = Field(min_length=3, max_length=60)
-    password: str = Field(min_length=4, max_length=200)
+    password: str = Field(max_length=200)
     role: Literal["cashier"] = "cashier"
+
+    @field_validator("password")
+    @classmethod
+    def _password_segura(cls, value: str) -> str:
+        if len(value) < 8 or len(value.strip()) < 8:
+            raise ValueError(
+                "La contraseña del empleado debe tener al menos 8 caracteres."
+            )
+        return value
 
     @field_validator("name")
     @classmethod
@@ -166,8 +175,19 @@ class EmpleadoUpdate(BaseModel):
 
     name: Optional[str] = Field(default=None, max_length=80)
     username: Optional[str] = Field(default=None, min_length=3, max_length=60)
-    password: Optional[str] = Field(default=None, min_length=4, max_length=200)
+    password: Optional[str] = Field(default=None, max_length=200)
     active: Optional[bool] = None
+
+    @field_validator("password")
+    @classmethod
+    def _password_segura(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if len(value) < 8 or len(value.strip()) < 8:
+            raise ValueError(
+                "La contraseña del empleado debe tener al menos 8 caracteres."
+            )
+        return value
 
     @field_validator("name")
     @classmethod

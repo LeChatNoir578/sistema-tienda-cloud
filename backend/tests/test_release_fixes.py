@@ -21,6 +21,8 @@ from backend.dependencies import (
 )
 from backend.models import (
     AssistantCommand,
+    EmpleadoCreate,
+    EmpleadoUpdate,
     ShelfCreate,
     SupplierNoteVoiceRequest,
     VoiceAgentConfirmRequest,
@@ -159,6 +161,25 @@ class VozModelosTest(unittest.TestCase):
         self.assertIsNone(shelf.orden)
         with self.assertRaises(ValidationError):
             ShelfCreate(nombre="   ")
+
+
+class EmpleadosPasswordTest(unittest.TestCase):
+    def test_password_empleado_minimo_ocho_caracteres(self):
+        for debil in ("1234", "1234567", "        ", ""):
+            with self.subTest(password=debil):
+                with self.assertRaises(ValidationError):
+                    EmpleadoCreate(
+                        name="Ana", username="ana_caja", password=debil
+                    )
+                with self.assertRaises(ValidationError):
+                    EmpleadoUpdate(password=debil)
+        valido = EmpleadoCreate(
+            name="Ana", username="ana_caja", password="ClaveSegura1"
+        )
+        self.assertEqual(valido.password, "ClaveSegura1")
+        cambio = EmpleadoUpdate(password="OtraClave8")
+        self.assertEqual(cambio.password, "OtraClave8")
+        self.assertIsNone(EmpleadoUpdate(password=None).password)
 
 
 class JwtModoTest(unittest.TestCase):
