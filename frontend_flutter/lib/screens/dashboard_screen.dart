@@ -15,6 +15,8 @@ import '../dialogs/checkout_dialog.dart';
 import '../dialogs/create_category_dialog.dart';
 import '../dialogs/edit_product_dialog.dart';
 import '../dialogs/assign_barcode_dialog.dart';
+import '../dialogs/confirm_delete_dialog.dart';
+import '../dialogs/delete_category_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
@@ -395,10 +397,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
     final cambiados = resultado?.productos ?? const <Producto>[];
-    if (cambiados.isEmpty) {
+    final eliminados = resultado?.eliminados ?? const <String>[];
+    if (cambiados.isEmpty && eliminados.isEmpty) {
       return;
     }
     setState(() {
+      for (final id in eliminados) {
+        _productos.removeWhere((item) => item.id == id);
+        final enCuenta = _cuenta.itemDe(id);
+        if (enCuenta != null) _cuenta.quitar(enCuenta);
+      }
       for (final producto in cambiados) {
         final index = _productos.indexWhere((item) => item.id == producto.id);
         if (index >= 0) {
@@ -574,15 +582,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// Edición completa de un producto desde el inventario.
   Future<void> _editar(Producto producto) async {
-    final actualizado = await EditProductDialog.show(
+    final resultado = await EditProductDialog.show(
       context,
       api: _api,
       producto: producto,
       theme: _theme,
     );
-    if (!mounted || actualizado == null) {
+    if (!mounted || resultado == null) {
       return;
     }
+    if (resultado.eliminado) {
+      _quitarProductoLocal(producto.id);
+      _snack('${producto.nombre} eliminado.');
+      return;
+    }
+    final actualizado = resultado.producto;
     // Sólo se reemplaza el elemento en memoria: recargar la lista (o mostrar
     // un loader) colapsa el contenido y regresa el scroll al inicio.
     setState(() {
@@ -596,7 +610,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       _cuenta.sincronizar(actualizado);
     });
-    _snack('${actualizado.nombre} actualizado.');
+    _snack(
+      resultado.soloCodigo
+          ? 'Código guardado en ${actualizado.nombre}'
+          : '${actualizado.nombre} actualizado.',
+    );
+  }
+
+  /// Quita un producto de la lista local y de la cuenta abierta.
+  void _quitarProductoLocal(String id) {
+    if (!mounted) return;
+    setState(() {
+      _productos.removeWhere((item) => item.id == id);
+    });
+    final enCuenta = _cuenta.itemDe(id);
+    if (enCuenta != null) {
+      _cuenta.quitar(enCuenta);
+    }
+  }
+
+  /// Pide confirmación y elimina el producto en backend y lista local.
+  Future<void> _eliminarProducto(Producto producto) async {
+    final confirmado = await ConfirmDeleteDialog.show(
+      context,
+      title: '¿Eliminar ${producto.nombre}?',
+      message:
+          'El producto se borrará del inventario. Esta acción no se puede deshacer.',
+    );
+    if (!mounted || !confirmado) {
+      return;
+    }
+    try {
+      final mensaje = await _api.eliminarProducto(producto.id);
+      if (!mounted) return;
+      _quitarProductoLocal(producto.id);
+      _snack(mensaje);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.esNoAutorizado) {
+        _manejarSesionExpirada();
+      } else {
+        _snack(error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        _snack('No se pudo eliminar el producto. Intenta de nuevo.');
+      }
+    }
+  }
+
+  /// Elimina una categoría personalizada desde el selector de filtros.
+  Future<void> _eliminarCategoria(CategoryOption option) async {
+    final item = CategoryService.instance.buscar(option.value);
+    if (item == null || !item.esPersonalizada) return;
+    final mensaje = await DeleteCategoryDialog.show(
+      context,
+      api: _api,
+      categoria: item,
+    );
+    if (!mounted || mensaje == null) return;
+    setState(() {
+      if ((_categoriaFiltro ?? '').toLowerCase() ==
+          item.nombre.toLowerCase()) {
+        _categoriaFiltro = null;
+      }
+    });
+    _snack(mensaje);
+    await _cargar(q: _searchController.text);
   }
 
   /// Consulta rápida de precio con el escáner del buscador.
@@ -1547,9 +1627,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 10),
           ],
-          ValueListenableBuilder<List<String>>(
-            valueListenable: CategoryService.instance.categorias,
-            builder: (context, categorias, _) => CategoryDropdown(
+          ValueListenableBuilder<List<CategoriaItem>>(
+            valueListenable: CategoryService.instance.detalles,
+            builder: (context, detalles, _) {
+              final nombres = detalles.map((item) => item.nombre).toList();
+              return CategoryDropdown(
               value: _soloPendientes
                   ? '__pendientes__'
                   : _soloSinCodigo
@@ -1559,6 +1641,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               icon: Icons.filter_list_rounded,
               onCreate: () =>
                   CreateCategoryDialog.show(context, api: _api, theme: _theme),
+              onDelete: _eliminarCategoria,
               options: [
                 CategoryOption(
                   value: '__todas__',
@@ -1573,11 +1656,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   value: '__sin_codigo__',
                   label: 'Sin código de barras',
                 ),
-                for (final categoria in categorias)
-                  CategoryOption(value: categoria, label: categoria),
+                for (final item in detalles)
+                  CategoryOption(
+                    value: item.nombre,
+                    label: item.nombre,
+                    deletable: item.esPersonalizada,
+                  ),
                 // El valor activo siempre existe en los items (evita resets).
                 if (_categoriaFiltro != null &&
-                    !categorias.contains(_categoriaFiltro))
+                    !nombres.any(
+                      (nombre) =>
+                          nombre.toLowerCase() ==
+                          _categoriaFiltro!.toLowerCase(),
+                    ))
                   CategoryOption(
                     value: _categoriaFiltro!,
                     label: _categoriaFiltro!,
@@ -1605,7 +1696,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 });
                 _cargar(q: _searchController.text);
               },
-            ),
+            );
+            },
           ),
           SizedBox(height: dense ? 6 : 10),
           SizedBox(height: dense ? 6 : 10),
@@ -1752,6 +1844,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onEditar: () => _editar(producto),
             onAgregar: () => _agregarACuenta(producto),
             onAsignarCodigo: () => _asignarCodigo(producto),
+            onEliminar: () => _eliminarProducto(producto),
             categorias: CategoryService.instance.categorias.value,
             onCambiarCategoria: (nueva) => _cambiarCategoria(producto, nueva),
             onCrearCategoria: () => _crearCategoriaPara(producto),

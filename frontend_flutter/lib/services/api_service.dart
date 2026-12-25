@@ -79,6 +79,40 @@ class LoginResult {
 }
 
 /// Cliente HTTP de la API del Sistema de Tienda Cloud.
+/// Categoría del catálogo con su identificador para poder eliminarla.
+class CategoriaItem {
+  const CategoriaItem({
+    required this.id,
+    required this.nombre,
+    this.base = false,
+  });
+
+  final String id;
+  final String nombre;
+  final bool base;
+
+  bool get esPersonalizada => id.isNotEmpty && !base;
+
+  factory CategoriaItem.fromJson(Map<String, dynamic> json) {
+    return CategoriaItem(
+      id: (json['id'] ?? '').toString(),
+      nombre: (json['nombre'] ?? '').toString().trim(),
+      base: json['base'] == true,
+    );
+  }
+}
+
+/// Resultado de eliminar una categoría (incluye productos reasignados).
+class CategoriaEliminada {
+  const CategoriaEliminada({
+    required this.mensaje,
+    this.productosReasignados = 0,
+  });
+
+  final String mensaje;
+  final int productosReasignados;
+}
+
 class ApiService {
   ApiService({http.Client? client}) : _client = client ?? http.Client();
 
@@ -683,19 +717,36 @@ class ApiService {
 
   /// Catálogo de categorías del backend (incluye las creadas en la app).
   Future<List<String>> getCategorias() async {
+    final items = await getCategoriasDetalladas();
+    return items.map((item) => item.nombre).toList();
+  }
+
+  /// Catálogo con `id` y bandera `base` (solo las personalizadas se borran).
+  Future<List<CategoriaItem>> getCategoriasDetalladas() async {
     final data = await _request('GET', '/categories');
     if (data is! List) {
       throw ApiException(500, 'La lista de categorías es inválida.');
     }
     return data
         .whereType<Map>()
-        .map((item) => (item['nombre'] ?? '').toString())
-        .where((nombre) => nombre.isNotEmpty)
+        .map((item) {
+          final categoria = CategoriaItem.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          return categoria;
+        })
+        .where((item) => item.nombre.isNotEmpty)
         .toList();
   }
 
   /// Crea una categoría nueva y devuelve su nombre normalizado.
   Future<String> crearCategoria(String nombre) async {
+    final creada = await crearCategoriaDetallada(nombre);
+    return creada.nombre;
+  }
+
+  /// Crea una categoría nueva y devuelve el registro con su `id`.
+  Future<CategoriaItem> crearCategoriaDetallada(String nombre) async {
     final data = await _request(
       'POST',
       '/categories',
@@ -704,7 +755,42 @@ class ApiService {
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al crear la categoría.');
     }
-    return (data['nombre'] ?? nombre.trim()).toString();
+    final item = CategoriaItem.fromJson(Map<String, dynamic>.from(data));
+    return CategoriaItem(
+      id: item.id,
+      nombre: item.nombre.isEmpty ? nombre.trim() : item.nombre,
+      base: item.base,
+    );
+  }
+
+  /// Cuenta productos y platillos que usan una categoría.
+  Future<int> contarProductosCategoria(String id) async {
+    final data = await _request('GET', '/categories/$id/usage');
+    if (data is! Map) {
+      return 0;
+    }
+    final total = (data['total'] as num?)?.toInt();
+    if (total != null) {
+      return total;
+    }
+    final productos = (data['productos'] as num?)?.toInt() ?? 0;
+    final platillos = (data['platillos'] as num?)?.toInt() ?? 0;
+    return productos + platillos;
+  }
+
+  /// Elimina una categoría personalizada; el backend reasigna sus productos
+  /// a `Sin categoría` con `update_many`.
+  Future<CategoriaEliminada> eliminarCategoria(String id) async {
+    final data = await _request('DELETE', '/categories/$id');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al eliminar la categoría.');
+    }
+    return CategoriaEliminada(
+      mensaje:
+          (data['mensaje'] ?? 'Categoría eliminada correctamente.').toString(),
+      productosReasignados:
+          (data['productos_reasignados'] as num?)?.toInt() ?? 0,
+    );
   }
 
   // ---------------------------------------------------------------------

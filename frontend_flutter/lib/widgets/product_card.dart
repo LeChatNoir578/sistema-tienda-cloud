@@ -17,6 +17,7 @@ class ProductCard extends StatelessWidget {
     this.onEditar,
     this.onAgregar,
     this.onAsignarCodigo,
+    this.onEliminar,
     this.categorias = const <String>[],
     this.onCambiarCategoria,
     this.onCrearCategoria,
@@ -33,6 +34,9 @@ class ProductCard extends StatelessWidget {
 
   /// Asigna/escanea un código de barras para este producto.
   final VoidCallback? onAsignarCodigo;
+
+  /// Elimina el producto (el llamador pide confirmación antes).
+  final VoidCallback? onEliminar;
 
   /// Categorías disponibles para el cambio rápido (incluye personalizadas).
   final List<String> categorias;
@@ -117,6 +121,18 @@ class ProductCard extends StatelessWidget {
                   color: AppTheme.mint,
                   tooltip: 'Editar producto',
                   onPressed: ajustando ? null : onEditar,
+                ),
+                const SizedBox(width: 6),
+              ],
+              if (onEliminar != null) ...[
+                GlassIconButton(
+                  key: const ValueKey('producto-eliminar'),
+                  icon: Icons.delete_outline_rounded,
+                  size: 36,
+                  iconSize: 17,
+                  color: AppTheme.danger,
+                  tooltip: 'Eliminar producto',
+                  onPressed: ajustando ? null : onEliminar,
                 ),
                 const SizedBox(width: 6),
               ],

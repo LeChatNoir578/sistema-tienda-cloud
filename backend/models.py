@@ -54,7 +54,18 @@ class CategoriaCreate(BaseModel):
 class CategoriaOut(BaseModel):
     id: str
     nombre: str
+    base: bool = False
     creado_en: Optional[datetime] = None
+
+
+class CategoriaUsoOut(BaseModel):
+    """Cuántos registros usan una categoría (productos y platillos)."""
+
+    id: str
+    nombre: str
+    productos: int = 0
+    platillos: int = 0
+    total: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -446,6 +457,12 @@ class MensajeOut(BaseModel):
     ok: bool = True
     mensaje: str
     id: Optional[str] = None
+
+
+class CategoriaEliminadaOut(MensajeOut):
+    """Resultado de eliminar una categoría y reasignar sus productos."""
+
+    productos_reasignados: int = 0
 
 
 # ---------------------------------------------------------------------------

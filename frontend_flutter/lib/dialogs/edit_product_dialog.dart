@@ -11,9 +11,26 @@ import '../utils/formatters.dart';
 import '../widgets/category_dropdown.dart';
 import 'create_category_dialog.dart';
 import 'assign_barcode_dialog.dart';
+import 'confirm_delete_dialog.dart';
+import 'delete_category_dialog.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+
+/// Resultado de editar un producto: actualizado o eliminado.
+class EditProductResult {
+  const EditProductResult.updated(this.producto, {this.soloCodigo = false})
+      : eliminado = false;
+  const EditProductResult.deleted(this.producto)
+      : eliminado = true,
+        soloCodigo = false;
+
+  final Producto producto;
+  final bool eliminado;
+
+  /// `true` si solo se guardó el código escaneado (aviso específico).
+  final bool soloCodigo;
+}
 
 /// Modal reutilizable de edición completa de un producto.
 ///
@@ -30,7 +47,7 @@ class EditProductDialog extends StatefulWidget {
   final ApiService api;
   final Producto producto;
 
-  static Future<Producto?> show(
+  static Future<EditProductResult?> show(
     BuildContext context, {
     required ApiService api,
     required Producto producto,
@@ -40,7 +57,7 @@ class EditProductDialog extends StatefulWidget {
         theme ??
         GlassThemeScope.maybeOf(context) ??
         ScreenTheme.dashboardFallback;
-    return showDialog<Producto>(
+    return showDialog<EditProductResult>(
       context: context,
       barrierDismissible: true,
       barrierColor: Colors.black.withValues(alpha: 0.62),
@@ -115,9 +132,61 @@ class _EditProductDialogState extends State<EditProductDialog> {
           : _nombre.text.trim(),
     );
     if (!mounted || codigo == null || codigo.trim().isEmpty) return;
+    final limpio = codigo.trim();
+    // Al detectar el código se guarda de inmediato en este producto: cierra
+    // el escáner y actualiza la lista sin tener que pulsar Guardar.
     setState(() {
-      _codigo.text = codigo.trim();
+      _guardando = true;
+      _error = null;
+      _codigo.text = limpio;
     });
+    try {
+      final actualizado = await widget.api.actualizarProducto(
+        widget.producto.id,
+        codigoBarras: limpio,
+      );
+      if (!mounted) return;
+      Navigator.of(
+        context,
+      ).pop(EditProductResult.updated(actualizado, soloCodigo: true));
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _error = 'No se pudo guardar el código. Intenta de nuevo.',
+      );
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _eliminar() async {
+    final confirmado = await ConfirmDeleteDialog.show(
+      context,
+      title: '¿Eliminar ${widget.producto.nombre}?',
+      message:
+          'El producto se borrará del inventario. Esta acción no se puede deshacer.',
+    );
+    if (!mounted || !confirmado) return;
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      await widget.api.eliminarProducto(widget.producto.id);
+      if (!mounted) return;
+      Navigator.of(context).pop(EditProductResult.deleted(widget.producto));
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo eliminar el producto. Intenta de nuevo.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
   }
 
   Future<void> _guardar() async {
@@ -150,7 +219,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop(actualizado);
+      Navigator.of(context).pop(EditProductResult.updated(actualizado));
     } on ApiException catch (error) {
       if (!mounted) {
         return;
@@ -244,10 +313,25 @@ class _EditProductDialogState extends State<EditProductDialog> {
     );
   }
 
+  Future<void> _eliminarCategoriaDeLista(String nombre) async {
+    final eliminada = await confirmarYEliminarCategoria(
+      context,
+      api: widget.api,
+      nombre: nombre,
+    );
+    if (!mounted || !eliminada) return;
+    if (_categoria.toLowerCase() == nombre.toLowerCase()) {
+      setState(() => _categoria = kCategoriaGeneral);
+    }
+  }
+
   Widget _buildCategoria() {
+    final detalles = CategoryService.instance.detalles.value;
     final opciones = <String>[
-      ...CategoryService.instance.categorias.value,
-      if (!CategoryService.instance.categorias.value.contains(_categoria))
+      ...detalles.map((item) => item.nombre),
+      if (!detalles.any(
+        (item) => item.nombre.toLowerCase() == _categoria.toLowerCase(),
+      ))
         _categoria,
     ];
     return Column(
@@ -278,9 +362,16 @@ class _EditProductDialogState extends State<EditProductDialog> {
             }
             return creada;
           },
+          onDelete: (option) => _eliminarCategoriaDeLista(option.value),
           options: [
             for (final categoria in opciones)
-              CategoryOption(value: categoria, label: categoria),
+              CategoryOption(
+                value: categoria,
+                label: categoria,
+                deletable:
+                    CategoryService.instance.buscar(categoria)?.esPersonalizada ??
+                    false,
+              ),
           ],
           onChanged: (v) => setState(() => _categoria = v),
         ),
@@ -346,6 +437,14 @@ class _EditProductDialogState extends State<EditProductDialog> {
                           ],
                         ),
                       ),
+                      GlassIconButton(
+                        key: const ValueKey('editar-producto-eliminar'),
+                        icon: Icons.delete_outline_rounded,
+                        color: AppTheme.danger,
+                        tooltip: 'Eliminar producto',
+                        onPressed: _guardando ? null : _eliminar,
+                      ),
+                      const SizedBox(width: 6),
                       GlassIconButton(
                         icon: Icons.close_rounded,
                         tooltip: 'Cerrar',

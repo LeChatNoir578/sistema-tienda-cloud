@@ -5,7 +5,9 @@ import 'package:flutter/rendering.dart';
 
 import '../config/api_config.dart';
 import '../config/screen_theme.dart';
+import '../dialogs/assign_barcode_dialog.dart';
 import '../dialogs/backup_dialog.dart';
+import '../dialogs/confirm_delete_dialog.dart';
 import '../dialogs/checkout_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
 import '../dialogs/pricing_settings_dialog.dart';
@@ -265,7 +267,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
       Navigator.of(context).push(SupplierNoteCreatorScreen.route(api: _api));
 
   Future<void> _abrirProducto({Producto? producto}) async {
-    final guardado = await _ProductoHardwareDialog.show(
+    final resultado = await _ProductoHardwareDialog.show(
       context,
       api: _api,
       anaqueles: _anaqueles,
@@ -273,7 +275,13 @@ class _HardwareScreenState extends State<HardwareScreen> {
     );
     // Puede haberse creado un anaquel rápido dentro del formulario.
     await _refrescarAnaqueles();
-    if (!mounted || guardado == null) return;
+    if (!mounted || resultado == null) return;
+    if (resultado.eliminado) {
+      _quitarProductoHardware(resultado.producto);
+      _snack('${resultado.producto.nombre} eliminado.');
+      return;
+    }
+    final guardado = resultado.producto;
     setState(() {
       final i = _productos.indexWhere((p) => p.id == guardado.id);
       if (i >= 0) {
@@ -285,8 +293,83 @@ class _HardwareScreenState extends State<HardwareScreen> {
     _snack(
       producto == null
           ? '${guardado.nombre} agregado al inventario.'
-          : '${guardado.nombre} actualizado.',
+          : (resultado.soloCodigo
+                ? 'Código guardado en ${guardado.nombre}'
+                : '${guardado.nombre} actualizado.'),
     );
+  }
+
+  /// Quita un producto de la lista local y de la cuenta abierta.
+  void _quitarProductoHardware(Producto producto) {
+    if (!mounted) return;
+    setState(() {
+      _productos.removeWhere((p) => p.id == producto.id);
+    });
+    final enCuenta = _cuenta.itemDe(producto.id);
+    if (enCuenta != null) _cuenta.quitar(enCuenta);
+  }
+
+  /// Pide confirmación y elimina el producto en backend y lista local.
+  Future<void> _eliminarProductoHardware(Producto producto) async {
+    final confirmado = await ConfirmDeleteDialog.show(
+      context,
+      title: '¿Eliminar ${producto.nombre}?',
+      message:
+          'El producto se borrará del inventario. Esta acción no se puede deshacer.',
+    );
+    if (!mounted || !confirmado) return;
+    try {
+      final mensaje = await _api.eliminarProducto(producto.id);
+      if (!mounted) return;
+      _quitarProductoHardware(producto);
+      _snack(mensaje);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      _snack(error.message);
+    } catch (_) {
+      if (mounted) _snack('No se pudo eliminar el producto. Intenta de nuevo.');
+    }
+  }
+
+  /// Escanea un código de barras y lo asigna a un producto ya registrado.
+  Future<void> _asignarCodigoHardware(Producto producto) async {
+    final codigo = await AssignBarcodeDialog.show(
+      context,
+      productoNombre: producto.nombre,
+    );
+    if (!mounted || codigo == null || codigo.trim().isEmpty) return;
+    try {
+      final actualizado = await _api.actualizarProductoCampos(producto.id, {
+        'codigo_barras': codigo.trim(),
+      });
+      if (!mounted) return;
+      setState(() {
+        final i = _productos.indexWhere((p) => p.id == actualizado.id);
+        if (i >= 0) _productos[i] = actualizado;
+      });
+      _snack('Código guardado en ${actualizado.nombre}');
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.statusCode == 409) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Código ya registrado'),
+            content: Text(error.message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Entendido'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        _snack(error.message);
+      }
+    } catch (_) {
+      if (mounted) _snack('No se pudo guardar el código. Intenta de nuevo.');
+    }
   }
 
   Future<void> _asignarAnaquel(Producto producto) async {
@@ -1028,6 +1111,8 @@ class _HardwareScreenState extends State<HardwareScreen> {
                         producto: producto,
                         anaquel: _anaquelPorId(producto.shelfId),
                         onEditar: () => _abrirProducto(producto: producto),
+                        onAsignarCodigo: () => _asignarCodigoHardware(producto),
+                        onEliminar: () => _eliminarProductoHardware(producto),
                         onAsignarAnaquel: () => _asignarAnaquel(producto),
                         onSurtir: () async {
                           try {
@@ -1291,6 +1376,8 @@ class _ProductoHardwareCard extends StatelessWidget {
     required this.onEditar,
     this.anaquel,
     this.onAsignarAnaquel,
+    this.onAsignarCodigo,
+    this.onEliminar,
   });
 
   final Producto producto;
@@ -1299,6 +1386,8 @@ class _ProductoHardwareCard extends StatelessWidget {
   final VoidCallback onEditar;
   final Anaquel? anaquel;
   final VoidCallback? onAsignarAnaquel;
+  final VoidCallback? onAsignarCodigo;
+  final VoidCallback? onEliminar;
 
   @override
   Widget build(BuildContext context) {
@@ -1409,19 +1498,68 @@ class _ProductoHardwareCard extends StatelessWidget {
               ),
             ],
           ),
-          if (anaquel != null) ...[
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: GlassChip(
-                label: _recorte(anaquel!.etiqueta),
-                icon: Icons.storage_rounded,
-                color: AppTheme.acentoHardware,
-                textColor: AppTheme.ivory,
-                fontSize: 9.5,
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (anaquel != null)
+                      GlassChip(
+                        label: _recorte(anaquel!.etiqueta),
+                        icon: Icons.storage_rounded,
+                        color: AppTheme.acentoHardware,
+                        textColor: AppTheme.ivory,
+                        fontSize: 9.5,
+                      ),
+                    if ((producto.codigoBarras ?? '').trim().isEmpty)
+                      const GlassChip(
+                        label: 'Sin código',
+                        icon: Icons.qr_code_scanner_rounded,
+                        color: AppTheme.amber,
+                        textColor: AppTheme.amber,
+                        fontSize: 9.5,
+                      )
+                    else
+                      GlassChip(
+                        label: _recorte(producto.codigoBarras!.trim(), 22),
+                        icon: Icons.qr_code_2_rounded,
+                        color: AppTheme.mint,
+                        fontSize: 9.5,
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              if (onAsignarCodigo != null) ...[
+                const SizedBox(width: 6),
+                GlassIconButton(
+                  icon: Icons.qr_code_scanner_rounded,
+                  size: 32,
+                  iconSize: 16,
+                  color: (producto.codigoBarras ?? '').trim().isEmpty
+                      ? AppTheme.amber
+                      : AppTheme.mint,
+                  tooltip: (producto.codigoBarras ?? '').trim().isEmpty
+                      ? 'Asignar código de barras'
+                      : 'Cambiar código de barras',
+                  onPressed: onAsignarCodigo,
+                ),
+              ],
+              if (onEliminar != null) ...[
+                const SizedBox(width: 4),
+                GlassIconButton(
+                  icon: Icons.delete_outline_rounded,
+                  size: 32,
+                  iconSize: 16,
+                  color: AppTheme.danger,
+                  tooltip: 'Eliminar producto',
+                  onPressed: onEliminar,
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
@@ -2030,6 +2168,22 @@ class _GestorAnaquelesDialogState extends State<_GestorAnaquelesDialog> {
 }
 
 /// Alta/edición de un producto de ferretería con su anaquel.
+class _ResultadoProductoHardware {
+  const _ResultadoProductoHardware.updated(
+    this.producto, {
+    this.soloCodigo = false,
+  })  : eliminado = false;
+  const _ResultadoProductoHardware.deleted(this.producto)
+      : eliminado = true,
+        soloCodigo = false;
+
+  final Producto producto;
+  final bool eliminado;
+
+  /// `true` si solo se guardó el código escaneado.
+  final bool soloCodigo;
+}
+
 class _ProductoHardwareDialog extends StatefulWidget {
   const _ProductoHardwareDialog({
     required this.api,
@@ -2041,13 +2195,13 @@ class _ProductoHardwareDialog extends StatefulWidget {
   final List<Anaquel> anaqueles;
   final Producto? producto;
 
-  static Future<Producto?> show(
+  static Future<_ResultadoProductoHardware?> show(
     BuildContext context, {
     required ApiService api,
     required List<Anaquel> anaqueles,
     Producto? producto,
   }) {
-    return showDialog<Producto>(
+    return showDialog<_ResultadoProductoHardware>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.66),
       builder: (_) => _ProductoHardwareDialog(
@@ -2073,6 +2227,7 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
   final _cantidad = TextEditingController(text: '1');
   final _proveedor = TextEditingController();
   final _minimo = TextEditingController();
+  final _codigo = TextEditingController();
 
   late List<Anaquel> _anaqueles;
   String? _shelfId;
@@ -2095,6 +2250,7 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
           : producto.precioVenta.toStringAsFixed(2);
       _cantidad.text = producto.cantidad.toString();
       _proveedor.text = producto.proveedor ?? '';
+      _codigo.text = producto.codigoBarras ?? '';
       _minimo.text = producto.minimo == null
           ? ''
           : producto.minimo!.toStringAsFixed(1);
@@ -2119,7 +2275,80 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
     _cantidad.dispose();
     _proveedor.dispose();
     _minimo.dispose();
+    _codigo.dispose();
     super.dispose();
+  }
+
+  Future<void> _escanearCodigo() async {
+    final codigo = await AssignBarcodeDialog.show(
+      context,
+      productoNombre: _nombre.text.trim().isEmpty
+          ? (widget.producto?.nombre ?? 'este producto')
+          : _nombre.text.trim(),
+    );
+    if (!mounted || codigo == null || codigo.trim().isEmpty) return;
+    final limpio = codigo.trim();
+    final producto = widget.producto;
+    if (producto == null) {
+      // Producto nuevo: solo se prellena el campo; se guarda con el formulario.
+      setState(() => _codigo.text = limpio);
+      return;
+    }
+    // Producto existente: guarda el código al instante y cierra el diálogo.
+    setState(() {
+      _guardando = true;
+      _error = null;
+      _codigo.text = limpio;
+    });
+    try {
+      final actualizado = await widget.api.actualizarProductoCampos(
+        producto.id,
+        {'codigo_barras': limpio},
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(
+        _ResultadoProductoHardware.updated(actualizado, soloCodigo: true),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _error = 'No se pudo guardar el código. Intenta de nuevo.',
+      );
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _eliminar() async {
+    final producto = widget.producto;
+    if (producto == null) return;
+    final confirmado = await ConfirmDeleteDialog.show(
+      context,
+      title: '¿Eliminar ${producto.nombre}?',
+      message:
+          'El producto se borrará del inventario. Esta acción no se puede deshacer.',
+    );
+    if (!mounted || !confirmado) return;
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      await widget.api.eliminarProducto(producto.id);
+      if (!mounted) return;
+      Navigator.of(context).pop(_ResultadoProductoHardware.deleted(producto));
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo eliminar el producto. Intenta de nuevo.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
   }
 
   Future<void> _crearAnaquelRapido() async {
@@ -2180,6 +2409,7 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
             unidad: _unidad,
             proveedor: _texto(_proveedor),
             minimo: parseDecimal(_minimo.text),
+            codigoBarras: _texto(_codigo),
             modulo: 'hardware',
           ),
         );
@@ -2198,10 +2428,11 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
               'unit_type': _unidad,
               'supplier': _texto(_proveedor),
               'min_stock': parseDecimal(_minimo.text),
+              'codigo_barras': _texto(_codigo),
             });
       }
       if (!mounted) return;
-      Navigator.of(context).pop(guardado);
+      Navigator.of(context).pop(_ResultadoProductoHardware.updated(guardado));
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _error = error.message);
@@ -2309,10 +2540,20 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
                           ),
                         ),
                       ),
+                      if (editando)
+                        GlassIconButton(
+                          icon: Icons.delete_outline_rounded,
+                          color: AppTheme.danger,
+                          tooltip: 'Eliminar producto',
+                          onPressed: _guardando ? null : _eliminar,
+                        ),
+                      if (editando) const SizedBox(width: 6),
                       GlassIconButton(
                         icon: Icons.close_rounded,
                         tooltip: 'Cerrar',
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: _guardando
+                            ? null
+                            : () => Navigator.of(context).pop(),
                       ),
                     ],
                   ),
@@ -2329,6 +2570,32 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
                     validator: (valor) => (valor ?? '').trim().isEmpty
                         ? 'Escribe el nombre del producto.'
                         : null,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: GlassTextField(
+                          controller: _codigo,
+                          hint: 'Código de barras (opcional)',
+                          icon: Icons.qr_code_2_rounded,
+                          textInputAction: TextInputAction.next,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: GlassIconButton(
+                          icon: Icons.qr_code_scanner_rounded,
+                          size: 48,
+                          iconSize: 22,
+                          color: AppTheme.amber,
+                          tooltip: 'Escanear código de barras',
+                          onPressed: _guardando ? null : _escanearCodigo,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   Row(

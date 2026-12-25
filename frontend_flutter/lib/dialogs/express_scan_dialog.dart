@@ -23,6 +23,7 @@ import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/scanner_view.dart';
 import 'create_category_dialog.dart';
+import 'delete_category_dialog.dart';
 import 'edit_product_dialog.dart';
 
 /// Resultado de la ventana de alta rápida.
@@ -30,13 +31,17 @@ class ExpressScanResult {
   const ExpressScanResult({
     this.inventarioCambiado = false,
     this.productos = const <Producto>[],
+    this.eliminados = const <String>[],
   });
 
-  /// `true` si se creó o se editó al menos un producto.
+  /// `true` si se creó, editó o eliminó al menos un producto.
   final bool inventarioCambiado;
 
   /// Productos creados/editados para actualizar el inventario en memoria.
   final List<Producto> productos;
+
+  /// IDs de productos eliminados durante la sesión.
+  final List<String> eliminados;
 }
 
 /// Alta Rápida: escáner continuo + nombre del producto.
@@ -93,6 +98,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
 
   /// Última versión conocida de cada producto tocado en esta sesión.
   final Map<String, Producto> _cambiados = <String, Producto>{};
+  final Set<String> _eliminados = <String>{};
   bool _flash = false;
   bool _scannerError = false;
   int _sesion = 0;
@@ -450,7 +456,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     if (!mounted) {
       return;
     }
-    final actualizado = await EditProductDialog.show(
+    final resultado = await EditProductDialog.show(
       context,
       api: widget.api,
       producto: producto,
@@ -459,17 +465,31 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     if (!mounted) {
       return;
     }
-    if (actualizado != null) {
+    if (resultado != null) {
       _inventarioCambiado = true;
-      _cambiados[actualizado.id] = actualizado;
-      setState(() {
-        final index = _recientes.indexWhere(
-          (item) => item.id == actualizado.id,
-        );
-        if (index >= 0) {
-          _recientes[index] = actualizado;
-        }
-      });
+      if (resultado.eliminado) {
+        _eliminados.add(resultado.producto.id);
+        _cambiados.remove(resultado.producto.id);
+        setState(() {
+          _recientes.removeWhere(
+            (item) => item.id == resultado.producto.id,
+          );
+        });
+      } else {
+        final actualizado = resultado.producto;
+        _eliminados.remove(actualizado.id);
+        _cambiados[actualizado.id] = actualizado;
+        setState(() {
+          final index = _recientes.indexWhere(
+            (item) => item.id == actualizado.id,
+          );
+          if (index >= 0) {
+            _recientes[index] = actualizado;
+          } else {
+            _recientes.insert(0, actualizado);
+          }
+        });
+      }
     }
     if (!_pidiendoNombre) {
       await _iniciarCamara();
@@ -489,6 +509,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       ExpressScanResult(
         inventarioCambiado: _inventarioCambiado,
         productos: _cambiados.values.toList(),
+        eliminados: _eliminados.toList(),
       ),
     );
   }
@@ -853,9 +874,31 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
             }
             return creada;
           },
+          onDelete: (option) async {
+            final eliminada = await confirmarYEliminarCategoria(
+              context,
+              api: widget.api,
+              nombre: option.value,
+            );
+            if (!mounted || !eliminada) return;
+            if (_categoria.toLowerCase() == option.value.toLowerCase()) {
+              setState(() {
+                _categoria = kCategoriaGeneral;
+                _categoriaTocada = true;
+              });
+            }
+          },
           options: [
             for (final categoria in _categoriasDisponibles)
-              CategoryOption(value: categoria, label: categoria),
+              CategoryOption(
+                value: categoria,
+                label: categoria,
+                deletable:
+                    CategoryService.instance
+                        .buscar(categoria)
+                        ?.esPersonalizada ??
+                    false,
+              ),
           ],
           onChanged: (v) => setState(() {
             _categoria = v;

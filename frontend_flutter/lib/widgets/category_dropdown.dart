@@ -9,6 +9,7 @@ class CategoryOption {
     required this.value,
     required this.label,
     this.badge = false,
+    this.deletable = false,
   });
 
   final String value;
@@ -16,6 +17,9 @@ class CategoryOption {
 
   /// Punto discreto en arena `#D8BCA8` (ej. hay pendientes de precio).
   final bool badge;
+
+  /// `true` si es una categoría personalizada y admite eliminarse.
+  final bool deletable;
 }
 
 /// Selector desplegable limpio estilo *crystal glass* (`v` / `^`).
@@ -31,6 +35,7 @@ class CategoryDropdown extends StatefulWidget {
     this.hint = 'Todas las categorías',
     this.icon = Icons.tune_rounded,
     this.onCreate,
+    this.onDelete,
   });
 
   /// Valor actual (`value` de una [CategoryOption]).
@@ -43,6 +48,10 @@ class CategoryDropdown extends StatefulWidget {
   /// Si se define, el menú muestra "+ Crear nueva categoría" al final.
   /// Debe devolver el nombre creado (o `null` si se canceló).
   final Future<String?> Function()? onCreate;
+
+  /// Si se define, cada opción con [CategoryOption.deletable] muestra el
+  /// botón de eliminar (`Icons.delete_outline`). El llamador pide confirmación.
+  final Future<void> Function(CategoryOption option)? onDelete;
 
   @override
   State<CategoryDropdown> createState() => _CategoryDropdownState();
@@ -180,6 +189,13 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
                                 widget.onChanged(option.value);
                                 setState(() => _open = false);
                               },
+                              onDelete: widget.onDelete != null &&
+                                      option.deletable
+                                  ? () {
+                                      setState(() => _open = false);
+                                      widget.onDelete!(option);
+                                    }
+                                  : null,
                             );
                           },
                         ),
@@ -199,12 +215,16 @@ class _OptionTile extends StatelessWidget {
     required this.option,
     required this.selected,
     required this.onTap,
+    this.onDelete,
     this.destacado = false,
   });
 
   final CategoryOption option;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Acción para eliminar una categoría personalizada (opcional).
+  final VoidCallback? onDelete;
 
   /// Opción especial de acción (ej. crear categoría) en arena lunar.
   final bool destacado;
@@ -257,6 +277,21 @@ class _OptionTile extends StatelessWidget {
                 )
               else if (selected)
                 Icon(Icons.check_rounded, size: 18, color: AppTheme.sand),
+              if (onDelete != null) ...[
+                const SizedBox(width: 4),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onDelete,
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 19,
+                      color: AppTheme.danger,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

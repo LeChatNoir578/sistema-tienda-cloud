@@ -16,6 +16,7 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/voice_record_button.dart';
+import 'delete_category_dialog.dart';
 import 'create_category_dialog.dart';
 
 /// Modal Crystal Glass para registrar un producto nuevo.
@@ -401,9 +402,29 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       }
                       return creada;
                     },
+                    onDelete: (option) async {
+                      final eliminada = await confirmarYEliminarCategoria(
+                        context,
+                        api: widget.api,
+                        nombre: option.value,
+                      );
+                      if (!mounted || !eliminada) return;
+                      if (_categoria.toLowerCase() ==
+                          option.value.toLowerCase()) {
+                        setState(() => _categoria = kCategoriaGeneral);
+                      }
+                    },
                     options: [
                       for (final categoria in _categoriasDisponibles)
-                        CategoryOption(value: categoria, label: categoria),
+                        CategoryOption(
+                          value: categoria,
+                          label: categoria,
+                          deletable:
+                              CategoryService.instance
+                                  .buscar(categoria)
+                                  ?.esPersonalizada ??
+                              false,
+                        ),
                     ],
                     onChanged: (v) => setState(() => _categoria = v),
                   ),
