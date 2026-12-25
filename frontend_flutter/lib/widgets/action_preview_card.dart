@@ -215,7 +215,9 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
                   key: const ValueKey('acciones-cancelar'),
                   child: GlassButton(
                     key: const ValueKey('lote-cancelar'),
-                    label: _tr('Cancelar', 'Cancel', 'منسوخ کریں'),
+                    label: widget.guardando
+                        ? _tr('Cancelar espera', 'Cancel wait', 'انتظار منسوخ کریں')
+                        : _tr('Cancelar', 'Cancel', 'منسوخ کریں'),
                     icon: Icons.close_rounded,
                     expanded: true,
                     fontSize: 12,
@@ -223,7 +225,8 @@ class _ActionPreviewCardState extends State<ActionPreviewCard> {
                       horizontal: 10,
                       vertical: 11,
                     ),
-                    onPressed: widget.guardando ? null : widget.onCancelar,
+                    // Nunca se bloquea: permite abortar la espera si el servidor tarda.
+                    onPressed: widget.onCancelar,
                   ),
                 ),
               ),

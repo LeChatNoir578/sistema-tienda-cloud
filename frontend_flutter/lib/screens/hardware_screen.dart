@@ -20,6 +20,7 @@ import '../services/assistant_bridge.dart';
 import '../theme/app_theme.dart';
 import '../utils/cambiar_modo.dart';
 import '../utils/formatters.dart';
+import '../utils/file_picker.dart';
 import '../utils/importar_nota_malife.dart';
 import '../utils/navigation.dart';
 import '../widgets/glass_button.dart';
@@ -239,6 +240,20 @@ class _HardwareScreenState extends State<HardwareScreen> {
 
   Future<void> _importarNotaMalife() async {
     final nota = await importarNotaMalife(context, _api);
+    if (!mounted || nota == null) return;
+    await Navigator.of(
+      context,
+    ).push(InvoiceScannerScreen.route(api: _api, inicial: nota));
+    if (mounted) await _cargar();
+  }
+
+  Future<void> _importarNotaPdf() async {
+    final bytes = await elegirArchivoBytes(
+      accept: '.pdf,.json',
+    );
+    if (bytes == null || !mounted) return;
+    final filename = 'nota.pdf';
+    final nota = await importarNotaPdf(context, _api, filename, bytes);
     if (!mounted || nota == null) return;
     await Navigator.of(
       context,
@@ -956,6 +971,14 @@ class _HardwareScreenState extends State<HardwareScreen> {
           fontSize: 12.5,
           padding: const EdgeInsets.symmetric(vertical: 10),
           onPressed: _importarNotaMalife,
+        ),
+        const SizedBox(height: 6),
+        GlassButton(
+          label: 'Importar PDF',
+          icon: Icons.description_outlined,
+          fontSize: 12.5,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          onPressed: _importarNotaPdf,
         ),
         const SizedBox(height: 6),
         GlassButton(

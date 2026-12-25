@@ -606,12 +606,13 @@ async def actualizar_producto(
                     "codigo_barras": nuevo_codigo,
                     "_id": {"$ne": oid},
                 },
-                {"_id": 1},
+                {"_id": 1, "nombre": 1},
             )
             if duplicado is not None:
+                nombre_dup = str(duplicado.get("nombre") or "otro producto").strip()
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="Ya existe otro producto con ese código de barras",
+                    detail=f"El código ya está registrado en: {nombre_dup}.",
                 )
         cambios["codigo_barras"] = nuevo_codigo
     es_libre = bool(

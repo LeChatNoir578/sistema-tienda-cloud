@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -247,14 +248,19 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
       _error = null;
     });
     try {
-      final resultado = await contexto.api.confirmarAgenteVoz(acciones);
+      final resultado = await contexto.api
+          .confirmarAgenteVoz(acciones)
+          .timeout(const Duration(seconds: 20));
       if (!mounted) return;
+      // Si el usuario canceló la espera manualmente, no aplicar el resultado.
+      if (!_guardando) return;
       if (acciones.any((accion) => accion.type == 'create_category')) {
         // Refresca el catálogo de categorías/filtros al instante para que la
         // nueva categoría aparezca sin recargar la página.
         await CategoryService.instance.refrescar(contexto.api);
         if (!mounted) return;
       }
+      if (!_guardando) return;
       final messenger = ScaffoldMessenger.of(context);
       _accionesPendientes = null;
       _cerrar();
@@ -262,26 +268,34 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
       contexto.refrescar();
     } on ApiException catch (error) {
       if (!mounted) return;
+      if (!_guardando) return; // cancelado manualmente
       if (error.statusCode == 402) {
-        setState(() => _guardando = false);
         _cerrar();
         await SubscriptionModal.show(_contextoNav, api: contexto.api);
         return;
       }
       setState(() {
-        _guardando = false;
         _errorAcciones = error.message;
       });
-    } catch (_) {
-      if (mounted) {
+    } on TimeoutException {
+      if (!mounted) return;
+      if (!_guardando) return; // cancelado manualmente
+      setState(() {
+        _errorAcciones = _tr(
+          'Tardó demasiado en guardar (20s). Revisa tu conexión e intenta de nuevo.',
+          'Saving took too long (20s). Check your connection and try again.',
+          'محفوظ کرنے میں بہت وقت لگا (20 سیکنڈ)۔ کنکشن چیک کریں اور دوبارہ کوشش کریں۔',
+        );
+      });
+    } catch (error) {
+      if (mounted && _guardando) {
         setState(() {
-          _guardando = false;
-          _errorAcciones = _tr(
-            'No se pudieron ejecutar las acciones.',
-            'The actions could not be run.',
-            'اقدامات نہیں چل سکے۔',
-          );
+          _errorAcciones = error.toString();
         });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _guardando = false);
       }
     }
   }
@@ -521,188 +535,217 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
     final contexto = AssistantBridge.instance.actual;
     final acento = AppTheme.accentActual;
     final escuchando = _estadoVoz == 'escuchando';
-    return Padding(
-      key: const ValueKey('assistant-panel'),
-      padding: EdgeInsets.fromLTRB(16, 10, 16, insets + 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+    final tecladoAbierto = insets > 0;
+    // Con teclado abierto se reduce la carita para liberar espacio vertical.
+    final diametroVisible = tecladoAbierto
+        ? (diametro * 0.52).clamp(120.0, 180.0)
+        : diametro;
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      // Empuja todo el panel justo por encima del teclado.
+      padding: EdgeInsets.only(bottom: insets),
+      child: SafeArea(
+        child: Padding(
+          key: const ValueKey('assistant-panel'),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              GlassIconButton(
-                key: const ValueKey('assistant-close'),
-                icon: Icons.close_rounded,
-                size: 40,
-                iconSize: 19,
-                tooltip: 'Cerrar',
-                onPressed: _cerrar,
-              ),
-            ],
-          ),
-          Center(
-            child: Semantics(
-              button: true,
-              label: escuchando
-                  ? _tr('Detener dictado', 'Stop dictation', 'بولنا بند کریں')
-                  : _titulo,
-              child: GestureDetector(
-                key: const ValueKey('assistant-circle-expandido'),
-                onTap: _alternarVoz,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOutCubic,
-                  width: diametro,
-                  height: diametro,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF132E32), Color(0xFF334B51)],
-                    ),
-                    border: Border.all(
-                      color: acento,
-                      width: escuchando ? 3.2 : 2.4,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: acento.withValues(
-                          alpha: escuchando ? 0.45 : 0.28,
-                        ),
-                        blurRadius: escuchando ? 28 : 18,
-                        offset: const Offset(0, 6),
-                      ),
-                      const BoxShadow(
-                        color: Color(0x40000000),
-                        blurRadius: 22,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  GlassIconButton(
+                    key: const ValueKey('assistant-close'),
+                    icon: Icons.close_rounded,
+                    size: 40,
+                    iconSize: 19,
+                    tooltip: 'Cerrar',
+                    onPressed: _cerrar,
                   ),
-                  child: Center(
-                    child: AssistantFace(
-                      state: _faceState,
-                      size: diametro * 0.64,
-                      accent: acento,
+                ],
+              ),
+              Center(
+                child: Semantics(
+                  button: true,
+                  label: escuchando
+                      ? _tr('Detener dictado', 'Stop dictation', 'بولنا بند کریں')
+                      : _titulo,
+                  child: GestureDetector(
+                    key: const ValueKey('assistant-circle-expandido'),
+                    onTap: _alternarVoz,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeOutCubic,
+                      width: diametroVisible,
+                      height: diametroVisible,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF132E32), Color(0xFF334B51)],
+                        ),
+                        border: Border.all(
+                          color: acento,
+                          width: escuchando ? 3.2 : 2.4,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: acento.withValues(
+                              alpha: escuchando ? 0.45 : 0.28,
+                            ),
+                            blurRadius: escuchando ? 28 : 18,
+                            offset: const Offset(0, 6),
+                          ),
+                          const BoxShadow(
+                            color: Color(0x40000000),
+                            blurRadius: 22,
+                            offset: Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: AssistantFace(
+                          state: _faceState,
+                          size: diametroVisible * 0.64,
+                          accent: acento,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            _estadoTexto,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.calmingSpace,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: SingleChildScrollView(
-              controller: _scroll,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_turnos.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        _tr(
-                          'Pregúntame precios, ventas, stock o pídeme '
-                              'varias cosas en una sola frase.',
-                          'Ask me prices, sales, stock or give me several '
-                              'requests in one sentence.',
-                          'مجھ سے قیمتیں، فروخت، اسٹاک پوچھیں یا ایک ہی '
-                              'جملے میں کئی کام دیں۔',
-                        ),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 1.3,
-                          color: AppColors.calmingSpace.withValues(alpha: 0.9),
-                        ),
-                      ),
-                    ),
-                  for (final turno in _turnos) _construirTurno(turno),
-                  if (_accionesPendientes != null) ...[
-                    const SizedBox(height: 6),
-                    ActionPreviewCard(
-                      key: ObjectKey(_accionesPendientes),
-                      actions: _accionesPendientes!,
-                      guardando: _guardando,
-                      error: _errorAcciones,
-                      onGuardar: _confirmar,
-                      onCancelar: () => setState(() {
-                        _accionesPendientes = null;
-                        _errorAcciones = null;
-                        _estadoExito = false;
-                      }),
-                    ),
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 8),
-                    GlassErrorBox(message: _error!),
-                  ],
-                ],
+              const SizedBox(height: 10),
+              Text(
+                _estadoTexto,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.calmingSpace,
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          if (contexto != null)
-            KeyedSubtree(
-              key: const ValueKey('assistant-hablar'),
-              child: VoiceRecordButton(
-                key: _vozKey,
-                api: contexto.api,
-                label: _hablarLabel,
-                destacado: true,
-                onEstado: (estado) {
-                  if (!mounted) return;
-                  setState(() {
-                    _estadoVoz = estado;
-                    if (estado == 'escuchando' || estado == 'procesando') {
-                      _error = null;
-                    }
-                  });
-                },
-                onText: _enviar,
+              const SizedBox(height: 6),
+              // Lista de mensajes/productos con scroll propio (nunca desborda).
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_turnos.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            _tr(
+                              'Pregúntame precios, ventas, stock o pídeme '
+                                  'varias cosas en una sola frase.',
+                              'Ask me prices, sales, stock or give me several '
+                                  'requests in one sentence.',
+                              'مجھ سے قیمتیں، فروخت، اسٹاک پوچھیں یا ایک ہی '
+                                  'جملے میں کئی کام دیں۔',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.3,
+                              color: AppColors.calmingSpace.withValues(
+                                alpha: 0.9,
+                              ),
+                            ),
+                          ),
+                        ),
+                      for (final turno in _turnos) _construirTurno(turno),
+                      if (_accionesPendientes != null) ...[
+                        const SizedBox(height: 6),
+                        ActionPreviewCard(
+                          key: ObjectKey(_accionesPendientes),
+                          actions: _accionesPendientes!,
+                          guardando: _guardando,
+                          error: _errorAcciones,
+                          onGuardar: _confirmar,
+                          onCancelar: () => setState(() {
+                            if (_guardando) {
+                              // Aborta la espera manualmente; conserva la lista
+                              // para que el usuario pueda reintentar.
+                              _guardando = false;
+                              _errorAcciones = _tr(
+                                'Guardado cancelado. Puedes intentar de nuevo.',
+                                'Save cancelled. You can try again.',
+                                'محفوظ کرنا منسوخ ہوا۔ آپ دوبارہ کوشش کر سکتے ہیں۔',
+                              );
+                            } else {
+                              _accionesPendientes = null;
+                              _errorAcciones = null;
+                              _estadoExito = false;
+                            }
+                          }),
+                        ),
+                      ],
+                      if (_error != null) ...[
+                        const SizedBox(height: 8),
+                        GlassErrorBox(message: _error!),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          const SizedBox(height: 6),
-          GlassTextField(
-            key: const ValueKey('assistant-texto'),
-            controller: _texto,
-            hint: _placeholder,
-            icon: Icons.chat_bubble_outline_rounded,
-            textInputAction: TextInputAction.send,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-            onSubmitted: _enviar,
-            suffix: GlassIconButton(
-              icon: _enviando
-                  ? Icons.hourglass_top_rounded
-                  : Icons.send_rounded,
-              size: 38,
-              iconSize: 18,
-              tooltip: 'Enviar',
-              onPressed: _enviando ? null : () => _enviar(_texto.text),
-            ),
+              const SizedBox(height: 6),
+              if (contexto != null)
+                KeyedSubtree(
+                  key: const ValueKey('assistant-hablar'),
+                  child: VoiceRecordButton(
+                    key: _vozKey,
+                    api: contexto.api,
+                    label: _hablarLabel,
+                    destacado: true,
+                    onEstado: (estado) {
+                      if (!mounted) return;
+                      setState(() {
+                        _estadoVoz = estado;
+                        if (estado == 'escuchando' || estado == 'procesando') {
+                          _error = null;
+                        }
+                      });
+                    },
+                    onText: _enviar,
+                  ),
+                ),
+              const SizedBox(height: 6),
+              // Barra de input SIEMPRE al final de la Column (sobre el teclado).
+              GlassTextField(
+                key: const ValueKey('assistant-texto'),
+                controller: _texto,
+                hint: _placeholder,
+                icon: Icons.chat_bubble_outline_rounded,
+                textInputAction: TextInputAction.send,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                onSubmitted: _enviar,
+                suffix: GlassIconButton(
+                  icon: _enviando
+                      ? Icons.hourglass_top_rounded
+                      : Icons.send_rounded,
+                  size: 38,
+                  iconSize: 18,
+                  tooltip: 'Enviar',
+                  onPressed: _enviando ? null : () => _enviar(_texto.text),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import difflib
+import io
 import json
 import logging
 import math
@@ -11,6 +12,8 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Optional
+
+from pypdf import PdfReader
 
 from bson import ObjectId
 from fastapi import (
@@ -50,6 +53,7 @@ router = APIRouter(
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_PDF_BYTES = 5 * 1024 * 1024
 TIPOS_IMAGEN = {"image/jpeg", "image/png", "image/webp"}
 
 PROMPT_NOTA = (
@@ -224,6 +228,64 @@ async def _groq_json(mensajes: list[dict[str, Any]], modelo: str) -> dict:
         ) from exc
 
 
+async def _armar_lectura(
+    datos: dict[str, Any], tienda_id: str, modo: str
+) -> InvoiceParseOut:
+    multiplicador, redondear = await _tienda_precios(tienda_id)
+    productos = await _productos(tienda_id, modo)
+
+    items: list[InvoiceParsedItemOut] = []
+    for bruto in (datos.get("items") or [])[:100]:
+        if not isinstance(bruto, dict):
+            continue
+        nombre = " ".join(str(bruto.get("name") or "").split())
+        if not nombre:
+            continue
+        cantidad = max(0.0, _numero(bruto.get("quantity"), 1))
+        costo = max(0.0, _numero(bruto.get("unit_cost"), 0))
+        sugerido = _numero_opcional(bruto.get("suggested_price"))
+        coincidencia = _mejor_coincidencia(nombre, productos)
+        items.append(
+            InvoiceParsedItemOut(
+                name=nombre,
+                quantity=cantidad,
+                unit_cost=costo,
+                suggested_price=sugerido,
+                sale_price=_precio_venta(costo, multiplicador, redondear),
+                matched_product_id=(
+                    str(coincidencia["_id"]) if coincidencia else None
+                ),
+                matched_product_name=(
+                    str(coincidencia.get("nombre")) if coincidencia else None
+                ),
+                action="update" if coincidencia else "create",
+            )
+        )
+
+    return InvoiceParseOut(
+        supplier=(
+            str(datos.get("supplier")).strip()
+            if datos.get("supplier")
+            else None
+        ),
+        multiplier=multiplicador,
+        round_sale_price=redondear,
+        items=items,
+    )
+
+
+async def _interpretarTexto(
+    texto: str, tienda_id: str, modo: str
+) -> InvoiceParseOut:
+    """Envia el texto a Groq con el mismo prompt que el OCR de foto."""
+    mensajes = [
+        {"role": "system", "content": PROMPT_NOTA},
+        {"role": "user", "content": texto.strip()[:8000]},
+    ]
+    datos = await _groq_json(mensajes, config.GROQ_CHAT_MODEL)
+    return await _armar_lectura(datos, tienda_id, modo)
+
+
 @router.post("/parse-photo", response_model=InvoiceParseOut)
 async def parsear_nota(
     file: Optional[UploadFile] = File(default=None),
@@ -305,54 +367,132 @@ async def parsear_nota(
             ]
             modelo = config.GROQ_VISION_MODEL
         else:
-            mensajes = [
-                {"role": "system", "content": PROMPT_NOTA},
-                {"role": "user", "content": (text or "").strip()[:8000]},
-            ]
-            modelo = config.GROQ_CHAT_MODEL
+            # Texto (p. ej. el texto extraído de un PDF): mismo pipeline
+            # de Groq que el OCR de foto.
+            return await _interpretarTexto(
+                (text or "").strip()[:8000], tienda_id, modo
+            )
 
         datos = await _groq_json(mensajes, modelo)
-    multiplicador, redondear = await _tienda_precios(tienda_id)
-    productos = await _productos(tienda_id, modo)
+    return await _armar_lectura(datos, tienda_id, modo)
 
-    items: list[InvoiceParsedItemOut] = []
-    for bruto in (datos.get("items") or [])[:100]:
-        if not isinstance(bruto, dict):
-            continue
-        nombre = " ".join(str(bruto.get("name") or "").split())
-        if not nombre:
-            continue
-        cantidad = max(0.0, _numero(bruto.get("quantity"), 1))
-        costo = max(0.0, _numero(bruto.get("unit_cost"), 0))
-        sugerido = _numero_opcional(bruto.get("suggested_price"))
-        coincidencia = _mejor_coincidencia(nombre, productos)
-        items.append(
-            InvoiceParsedItemOut(
-                name=nombre,
-                quantity=cantidad,
-                unit_cost=costo,
-                suggested_price=sugerido,
-                sale_price=_precio_venta(costo, multiplicador, redondear),
-                matched_product_id=(
-                    str(coincidencia["_id"]) if coincidencia else None
-                ),
-                matched_product_name=(
-                    str(coincidencia.get("nombre")) if coincidencia else None
-                ),
-                action="update" if coincidencia else "create",
-            )
-        )
 
-    return InvoiceParseOut(
-        supplier=(
-            str(datos.get("supplier")).strip()
-            if datos.get("supplier")
-            else None
-        ),
-        multiplier=multiplicador,
-        round_sale_price=redondear,
-        items=items,
+
+
+
+MENSAJA_PDF_SIN_TEXTO = (
+    "El PDF no tiene texto extraíble. Sube la nota como foto en "
+    "'Escanear nota (foto)' o conviértela a imagen."
+)
+
+
+async def _extraer_texto_pdf(contenido: bytes) -> str:
+    """Extrae el texto de todas las páginas con pypdf."""
+    reader = PdfReader(io.BytesIO(contenido))
+    partes: list[str] = []
+    for pagina in reader.pages:
+        try:
+            texto = pagina.extract_text()
+        except Exception:
+            texto = None
+        if texto:
+            partes.append(texto)
+    return "\n".join(partes)
+
+
+def _es_nota_malife(texto: str) -> bool:
+    """Detecta el formato de tabla que generan las notas MaLife."""
+    lineas = [linea.strip() for linea in texto.splitlines() if linea.strip()]
+    return any(
+        "Cantidad" in linea and "Producto" in linea and "Subtotal" in linea
+        for linea in lineas
     )
+
+
+def _extraer_supplier_malife(texto: str) -> Optional[str]:
+    for linea in texto.splitlines():
+        coincidencia = re.search(r"Nombre del Proveedor:\s*(.+)", linea)
+        if coincidencia:
+            return " ".join(coincidencia.group(1).split())
+    return None
+
+
+def _extraer_items_malife(texto: str) -> list[dict[str, Any]]:
+    """Extrae los renglones de una nota MaLife generada por la app.
+
+    Formato de fila: <cantidad> <producto> $unitario $sugerido $subtotal
+    (o sin sugerido: -).
+    """
+    items: list[dict[str, Any]] = []
+    lineas = [linea.strip() for linea in texto.splitlines() if linea.strip()]
+    indice = None
+    for i, linea in enumerate(lineas):
+        if "Cantidad" in linea and "Producto" in linea and "Subtotal" in linea:
+            indice = i
+            break
+    if indice is None:
+        return items
+    for linea in lineas[indice + 1 :]:
+        partes = linea.split()
+        cantidad = 1.0
+        inicio = 0
+        if partes and re.fullmatch(r"\d+", partes[0]):
+            cantidad = float(partes[0])
+            inicio = 1
+        nombres: list[str] = []
+        dinero: list[float] = []
+        for parte in partes[inicio:]:
+            if parte.startswith("$"):
+                dinero.append(float(_numero(parte.replace("$", ""), 0.0)))
+            elif parte != "-":
+                nombres.append(parte)
+        nombre = " ".join(nombres).strip()
+        if not nombre or len(dinero) < 2:
+            continue
+        items.append(
+            {
+                "name": nombre,
+                "quantity": cantidad,
+                "unit_cost": dinero[0],
+                "suggested_price": dinero[1] if len(dinero) >= 3 else None,
+                "subtotal": dinero[-1],
+            }
+        )
+    return items
+
+
+@router.post("/parse-pdf", response_model=InvoiceParseOut)
+async def parsear_nota_pdf(
+    file: UploadFile = File(...),
+    tienda_id: str = Depends(get_current_tienda),
+    modo: str = Depends(get_current_modo),
+) -> InvoiceParseOut:
+    """Lee el texto de un PDF y lo interpreta como una nota (Groq/OCR)."""
+    contenido = await file.read()
+    nombre = (file.filename or "").lower()
+    if not (
+        nombre.endswith(".pdf") or (file.content_type or "") == "application/pdf"
+    ):
+        raise HTTPException(415, "El archivo debe ser un PDF (.pdf).")
+    if len(contenido) > MAX_PDF_BYTES:
+        raise HTTPException(413, "El PDF es demasiado grande (máximo 5 MB).")
+    if not contenido:
+        raise HTTPException(400, "El PDF llegó vacío.")
+    try:
+        texto = await _extraer_texto_pdf(contenido)
+    except Exception:
+        raise HTTPException(422, "El archivo no es un PDF válido.")
+    if not texto.strip():
+        raise HTTPException(422, MENSAJA_PDF_SIN_TEXTO)
+    if _es_nota_malife(texto):
+        # PDF generado por MaLife: extrae la tabla sin pasar por Groq.
+        datos = {
+            "supplier": _extraer_supplier_malife(texto),
+            "items": _extraer_items_malife(texto),
+        }
+        return await _armar_lectura(datos, tienda_id, modo)
+    # PDF con texto libre: mismo pipeline de Groq que el OCR de foto.
+    return await _interpretarTexto(texto.strip()[:8000], tienda_id, modo)
 
 
 @router.post("/apply", response_model=InvoiceApplyOut)

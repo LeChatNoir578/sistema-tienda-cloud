@@ -422,6 +422,17 @@ class FakeAgentCollection:
         self.docs.append(nuevo)
         return SimpleNamespace(inserted_id=nuevo["_id"])
 
+    async def insert_many(self, docs):
+        insertos: list[dict] = []
+        for doc in docs:
+            nuevo = dict(doc)
+            nuevo["_id"] = ObjectId()
+            self.inserted.append(nuevo)
+            self.docs.append(nuevo)
+            insertos.append(nuevo)
+        # Return list of SimpleNamespace like insert_one does
+        return [SimpleNamespace(inserted_id=d["_id"]) for d in insertos]
+
 
 class FakeAgentDB:
     def __init__(self):

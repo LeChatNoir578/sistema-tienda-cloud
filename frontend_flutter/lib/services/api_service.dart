@@ -1316,6 +1316,50 @@ class ApiService {
   // ---------------------------------------------------------------------
   // Escáner de notas / facturas de proveedor
   // ---------------------------------------------------------------------
+  /// Sube un archivo PDF y lo interpreta como una nota (texto + Groq o tabla MaLife).
+  Future<NotaProveedorParse> parseInvoicePdf({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    final uri = _uri('/invoices/parse-pdf');
+    final request = http.MultipartRequest('POST', uri);
+    request.headers['Accept'] = 'application/json';
+    final token = ApiConfig.token;
+    if (token == null || token.isEmpty) {
+      throw ApiException(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+    }
+    request.headers['Authorization'] = 'Bearer $token';
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: filename,
+        contentType: MediaType('application', 'pdf'),
+      ),
+    );
+
+    final http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(_timeout);
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw ApiException(
+        408,
+        'El internet está lento. Lo intentamos de nuevo.',
+      );
+    } on http.ClientException {
+      throw ApiException(
+        503,
+        'Sin internet. Revisa tu conexión e intenta de nuevo.',
+      );
+    }
+    final data = _decode(response);
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del escáner de notas.');
+    }
+    return NotaProveedorParse.fromJson(Map<String, dynamic>.from(data));
+  }
+
   /// Sube una foto (o texto OCR) y recibe los renglones sugeridos.
   Future<NotaProveedorParse> parseInvoicePhoto({
     List<int>? bytes,

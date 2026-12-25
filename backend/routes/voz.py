@@ -2286,14 +2286,14 @@ async def _crear_anaquel_agente(
     return {"id": doc_id, "name": nombre, "message": f"Anaquel \"{nombre}\" creado."}
 
 
-async def _crear_producto_agente(
+async def _preparar_producto_agente(
     p: dict[str, Any],
     tienda_id: str,
     modo: str,
     ahora: datetime,
     nuevos_anaqueles: dict[str, str],
-) -> dict[str, Any]:
-    db = get_db()
+) -> tuple[dict[str, Any], str, str, int, float]:
+    """Construye el documento de producto sin insertarlo (para lote)."""
     nombre = " ".join(str(p.get("name") or "").split())
     precio = max(0.0, round(_numero_agente(p.get("price"), 0), 2))
     cantidad = max(0, int(round(_numero_agente(p.get("quantity"), 1))))
@@ -2317,12 +2317,7 @@ async def _crear_producto_agente(
             "created_at": ahora,
             "updated_at": ahora,
         }
-        resultado = await db.menu_items.insert_one(documento)
-        return {
-            "id": str(getattr(resultado, "inserted_id", "") or ""),
-            "name": nombre,
-            "message": f"Platillo \"{nombre}\" creado.",
-        }
+        return documento, "menu_items", nombre, cantidad, precio
 
     shelf_id: Optional[str] = None
     shelf_ref = _texto_agente(
@@ -2353,8 +2348,6 @@ async def _crear_producto_agente(
         and modo == "hardware"
         and categoria_texto != "Ferretería"
     ):
-        # Si la categoría creada en ferretería tiene su anaquel espejo,
-        # asigna el producto a ese anaquel para que aparezca en el filtro.
         shelf_id = await _resolver_anaquel_agente(
             categoria_texto, tienda_id, nuevos_anaqueles
         )
@@ -2385,6 +2378,28 @@ async def _crear_producto_agente(
         "busqueda": f"{nombre} {categoria_texto} {notas_texto or ''}".casefold(),
         "actualizado_en": ahora,
     }
+    return documento, "productos", nombre, cantidad, precio
+
+
+async def _crear_producto_agente(
+    p: dict[str, Any],
+    tienda_id: str,
+    modo: str,
+    ahora: datetime,
+    nuevos_anaqueles: dict[str, str],
+) -> dict[str, Any]:
+    """Compatibilidad: crea un solo producto (inserción individual)."""
+    db = get_db()
+    documento, coleccion, nombre, cantidad, precio = await _preparar_producto_agente(
+        p, tienda_id, modo, ahora, nuevos_anaqueles
+    )
+    if coleccion == "menu_items":
+        resultado = await db.menu_items.insert_one(documento)
+        return {
+            "id": str(getattr(resultado, "inserted_id", "") or ""),
+            "name": nombre,
+            "message": f"Platillo \"{nombre}\" creado.",
+        }
     resultado = await db.productos.insert_one(documento)
     doc_id = str(getattr(resultado, "inserted_id", "") or "")
     if cantidad > 0:
@@ -2399,7 +2414,7 @@ async def _crear_producto_agente(
                     "fecha": ahora,
                 }
             )
-        except Exception:  # noqa: BLE001 - el historial no tumba la creación
+        except Exception:  # noqa: BLE001
             logger.debug("No se registró movimiento de alta", exc_info=True)
     return {
         "id": doc_id,
@@ -2410,6 +2425,99 @@ async def _crear_producto_agente(
     }
 
 
+async def _crear_productos_agente_lote(
+    acciones: list[dict[str, Any]],
+    tienda_id: str,
+    modo: str,
+    ahora: datetime,
+    nuevos_anaqueles: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Crea múltiples productos en lote (1-2 round trips a MongoDB)."""
+    if not acciones:
+        return []
+    db = get_db()
+    docs_productos: list[dict[str, Any]] = []
+    docs_menu: list[dict[str, Any]] = []
+    meta: list[dict[str, Any]] = []
+    # Resolvemos shelves en orden (pueden depender de anaqueles recién creados).
+    for p in acciones:
+        documento, coleccion, nombre, cantidad, precio = await _preparar_producto_agente(
+            p, tienda_id, modo, ahora, nuevos_anaqueles
+        )
+        meta.append(
+            {
+                "coleccion": coleccion,
+                "nombre": nombre,
+                "cantidad": cantidad,
+                "precio": precio,
+            }
+        )
+        if coleccion == "menu_items":
+            docs_menu.append(documento)
+        else:
+            docs_productos.append(documento)
+
+    def _ids_insert(res: Any, cantidad: int) -> list[str]:
+        ids = getattr(res, "inserted_ids", None)
+        if ids is None and isinstance(res, list):
+            ids = [getattr(x, "inserted_id", "") for x in res]
+        if ids is None:
+            ids = []
+        return [str(x) for x in ids][:cantidad]
+
+    ids_menu: list[str] = []
+    ids_prod: list[str] = []
+    if docs_menu:
+        res = await db.menu_items.insert_many(docs_menu)
+        ids_menu = _ids_insert(res, len(docs_menu))
+    if docs_productos:
+        res = await db.productos.insert_many(docs_productos)
+        ids_prod = _ids_insert(res, len(docs_productos))
+
+    movimientos: list[dict[str, Any]] = []
+    prod_i = 0
+    menu_i = 0
+    resultados: list[dict[str, Any]] = []
+    for m in meta:
+        if m["coleccion"] == "menu_items":
+            doc_id = ids_menu[menu_i] if menu_i < len(ids_menu) else ""
+            menu_i += 1
+            resultados.append(
+                {
+                    "id": doc_id,
+                    "name": m["nombre"],
+                    "message": f"Platillo \"{m['nombre']}\" creado.",
+                }
+            )
+        else:
+            doc_id = ids_prod[prod_i] if prod_i < len(ids_prod) else ""
+            prod_i += 1
+            if m["cantidad"] > 0 and doc_id:
+                movimientos.append(
+                    {
+                        "tienda_id": tienda_id,
+                        "producto_id": doc_id,
+                        "nombre_producto": m["nombre"],
+                        "tipo": "entrada",
+                        "cantidad": m["cantidad"],
+                        "fecha": ahora,
+                    }
+                )
+            resultados.append(
+                {
+                    "id": doc_id,
+                    "name": m["nombre"],
+                    "quantity": m["cantidad"],
+                    "price": m["precio"],
+                    "message": f"Producto \"{m['nombre']}\" creado.",
+                }
+            )
+    if movimientos:
+        try:
+            await db.movimientos_inventario.insert_many(movimientos)
+        except Exception:  # noqa: BLE001
+            logger.debug("No se registraron movimientos de alta en lote", exc_info=True)
+    return resultados
 async def _actualizar_stock_agente(
     p: dict[str, Any], tienda_id: str, modo: str, ahora: datetime
 ) -> dict[str, Any]:
@@ -3272,152 +3380,195 @@ async def confirmar_agente_voz(
     modo: str = Depends(get_current_modo),
     usuario: dict = Depends(get_current_user),
 ) -> VoiceAgentConfirmOut:
-    """Ejecuta en orden las acciones confirmadas por el usuario."""
-    acciones: list[tuple[str, dict[str, Any]]] = []
-    for indice, accion in enumerate(payload.actions):
-        tipo = _ALIAS_TIPOS.get(accion.type.strip().lower(), accion.type.strip().lower())
-        if tipo not in TIPOS_PERMITIDOS:
-            logger.warning(
-                "Confirmación rechazada (400): campo=actions[%s].type valor=%s modo=%s tienda=%s",
-                indice,
-                accion.type,
-                modo,
-                tienda_id,
+    """Ejecuta en orden las acciones confirmadas por el usuario (sin Groq)."""
+    try:
+        acciones: list[tuple[str, dict[str, Any]]] = []
+        for indice, accion in enumerate(payload.actions):
+            tipo = _ALIAS_TIPOS.get(
+                accion.type.strip().lower(), accion.type.strip().lower()
             )
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Acción {indice + 1}: tipo de acción no permitido ({accion.type}).",
-            )
-        p = dict(accion.payload or {})
-        if accion.type.strip().lower() == "calculate" or tipo == "calculate":
-            if accion.expression and not p.get("expression"):
-                p["expression"] = accion.expression
-        _validar_accion_agente(tipo, p, modo, indice, tienda_id)
-        acciones.append((tipo, p))
-
-    ahora = datetime.now(timezone.utc)
-    resultados: list[dict[str, Any]] = []
-    nuevos_anaqueles: dict[str, str] = {}
-    saved = 0
-    tipos_ejecutados: list[str] = []
-
-    for indice, (tipo, p) in enumerate(acciones):
-        try:
-            if tipo == "create_category":
-                datos = await _crear_categoria_agente(
-                    p, tienda_id, modo, ahora, nuevos_anaqueles
-                )
-                if not datos.get("reused"):
-                    saved += 1
-            elif tipo == "create_shelf":
-                datos = await _crear_anaquel_agente(
-                    p, tienda_id, modo, ahora, nuevos_anaqueles
-                )
-                saved += 1
-            elif tipo == "create_product":
-                datos = await _crear_producto_agente(
-                    p, tienda_id, modo, ahora, nuevos_anaqueles
-                )
-                saved += 1
-            elif tipo == "update_stock":
-                datos = await _actualizar_stock_agente(
-                    p, tienda_id, modo, ahora
-                )
-                saved += 1
-            elif tipo == "register_sale":
-                datos = await _registrar_venta_agente(
-                    p, tienda_id, modo, usuario, ahora
-                )
-                saved += 1
-            elif tipo == "add_debt":
-                datos = await _agregar_deuda_agente(
-                    p, tienda_id, usuario, ahora
-                )
-                saved += 1
-            elif tipo == "create_livestock":
-                datos = await _crear_animal_agente(p, tienda_id, ahora)
-                saved += 1
-            elif tipo == "calculate":
-                expression = _primer_texto(p, ("expression", "expresion", "text"))
-                valor = _evaluar_expresion(expression)
-                message = (
-                    f"{expression} = {_formatear_numero(float(valor))}"
-                )
-                datos = {
-                    "expression": expression,
-                    "result": valor,
-                    "message": message,
-                }
-            else:  # query_summary
-                resumen = await _resumen_agente(
-                    tienda_id,
+            if tipo not in TIPOS_PERMITIDOS:
+                logger.warning(
+                    "Confirmación rechazada (400): campo=actions[%s].type valor=%s modo=%s tienda=%s",
+                    indice,
+                    accion.type,
                     modo,
-                    "es",
-                    str(p.get("period") or ""),
+                    tienda_id,
                 )
-                datos = {
-                    "result": resumen["result"],
-                    "data": resumen["data"],
-                    "message": resumen["result"],
-                }
-            tipos_ejecutados.append(tipo)
-            resultados.append(
-                {
-                    "index": indice,
-                    "type": tipo,
-                    "message": str(datos.get("message") or ""),
-                    **{
-                        k: v
-                        for k, v in datos.items()
-                        if k not in {"message"} and v is not None
-                    },
-                }
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Acción {indice + 1}: tipo de acción no permitido "
+                        f"({accion.type})."
+                    ),
+                )
+            p = dict(accion.payload or {})
+            if accion.type.strip().lower() == "calculate" or tipo == "calculate":
+                if accion.expression and not p.get("expression"):
+                    p["expression"] = accion.expression
+            _validar_accion_agente(tipo, p, modo, indice, tienda_id)
+            acciones.append((tipo, p))
+
+        ahora = datetime.now(timezone.utc)
+        resultados: list[dict[str, Any]] = []
+        nuevos_anaqueles: dict[str, str] = {}
+        saved = 0
+        tipos_ejecutados: list[str] = []
+
+        async def _flush_productos(
+            buffer: list[tuple[int, dict[str, Any]]],
+        ) -> None:
+            nonlocal saved
+            if not buffer:
+                return
+            # Lote: una sola ida a MongoDB para N productos.
+            datos_lote = await _crear_productos_agente_lote(
+                [p for _, p in buffer],
+                tienda_id,
+                modo,
+                ahora,
+                nuevos_anaqueles,
             )
-        except HTTPException:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("No se pudo ejecutar la acción %s (%s)", indice, tipo)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"No se pudo ejecutar la acción {indice + 1}. Intenta de nuevo.",
-            ) from exc
+            for (indice_original, _), datos in zip(buffer, datos_lote):
+                saved += 1
+                tipos_ejecutados.append("create_product")
+                resultados.append(
+                    {
+                        "index": indice_original,
+                        "type": "create_product",
+                        "message": str(datos.get("message") or ""),
+                        **{
+                            k: v
+                            for k, v in datos.items()
+                            if k not in {"message"} and v is not None
+                        },
+                    }
+                )
+            buffer.clear()
 
-    solo_registros = bool(tipos_ejecutados) and all(
-        t
-        in {
-            "create_category",
-            "create_product",
-            "create_livestock",
-            "create_shelf",
-        }
-        for t in tipos_ejecutados
-    )
-    if saved == 0:
-        message = "Listo."
-        if resultados:
-            message = str(resultados[-1].get("message") or "Listo.")
-    elif solo_registros:
-        message = f"Listo: {saved} registros guardados."
-    else:
-        message = f"Listo: {saved} acciones ejecutadas."
+        pendientes_productos: list[tuple[int, dict[str, Any]]] = []
+        for indice, (tipo, p) in enumerate(acciones):
+            try:
+                if tipo == "create_product":
+                    pendientes_productos.append((indice, p))
+                    continue
+                # Antes de otra acción, vaciamos productos acumulados para
+                # preservar el orden (ej. shelf -> product).
+                await _flush_productos(pendientes_productos)
 
-    if saved > 0:
-        try:
-            await registrar_auditoria(
-                "voice_agent_confirm",
-                actor=usuario,
-                store_id=tienda_id,
-                details={
-                    "count": saved,
-                    "types": tipos_ejecutados,
-                    "business_mode": modo,
-                },
-            )
-        except Exception:  # noqa: BLE001 - la auditoría no tumba la operación
-            logger.exception("No se pudo auditar la confirmación del agente")
+                if tipo == "create_category":
+                    datos = await _crear_categoria_agente(
+                        p, tienda_id, modo, ahora, nuevos_anaqueles
+                    )
+                    if not datos.get("reused"):
+                        saved += 1
+                elif tipo == "create_shelf":
+                    datos = await _crear_anaquel_agente(
+                        p, tienda_id, modo, ahora, nuevos_anaqueles
+                    )
+                    saved += 1
+                elif tipo == "update_stock":
+                    datos = await _actualizar_stock_agente(
+                        p, tienda_id, modo, ahora
+                    )
+                    saved += 1
+                elif tipo == "register_sale":
+                    datos = await _registrar_venta_agente(
+                        p, tienda_id, modo, usuario, ahora
+                    )
+                    saved += 1
+                elif tipo == "add_debt":
+                    datos = await _agregar_deuda_agente(
+                        p, tienda_id, usuario, ahora
+                    )
+                    saved += 1
+                elif tipo == "create_livestock":
+                    datos = await _crear_animal_agente(p, tienda_id, ahora)
+                    saved += 1
+                elif tipo == "calculate":
+                    expression = _primer_texto(
+                        p, ("expression", "expresion", "text")
+                    )
+                    valor = _evaluar_expresion(expression)
+                    message = f"{expression} = {_formatear_numero(float(valor))}"
+                    datos = {
+                        "expression": expression,
+                        "result": valor,
+                        "message": message,
+                    }
+                else:  # query_summary
+                    resumen = await _resumen_agente(
+                        tienda_id, modo, "es", str(p.get("period") or "")
+                    )
+                    datos = {
+                        "result": resumen["result"],
+                        "data": resumen["data"],
+                        "message": resumen["result"],
+                    }
+                tipos_ejecutados.append(tipo)
+                resultados.append(
+                    {
+                        "index": indice,
+                        "type": tipo,
+                        "message": str(datos.get("message") or ""),
+                        **{
+                            k: v
+                            for k, v in datos.items()
+                            if k not in {"message"} and v is not None
+                        },
+                    }
+                )
+            except HTTPException:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.exception(
+                    "No se pudo ejecutar la acción %s (%s)", indice, tipo
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=(
+                        f"No se pudo ejecutar la acción {indice + 1} ({tipo}): "
+                        f"{exc}. Guardados antes del error: {saved}."
+                    ),
+                ) from exc
 
-    return VoiceAgentConfirmOut(
-        saved_count=saved,
-        message=message,
-        results=resultados,
-    )
+        await _flush_productos(pendientes_productos)
+        resultados.sort(key=lambda r: int(r.get("index", 0)))
+
+        solo_registros = bool(tipos_ejecutados) and all(
+            t in {"create_category", "create_product", "create_livestock", "create_shelf"}
+            for t in tipos_ejecutados
+        )
+        if saved == 0:
+            message = "Listo."
+            if resultados:
+                message = str(resultados[-1].get("message") or "Listo.")
+        elif solo_registros:
+            message = f"Listo: {saved} registros guardados."
+        else:
+            message = f"Listo: {saved} acciones ejecutadas."
+
+        if saved > 0:
+            try:
+                await registrar_auditoria(
+                    "voice_agent_confirm",
+                    actor=usuario,
+                    store_id=tienda_id,
+                    details={"count": saved, "types": tipos_ejecutados, "business_mode": modo},
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("No se pudo auditar la confirmación del agente")
+
+        return VoiceAgentConfirmOut(
+            saved_count=saved,
+            message=message,
+            results=resultados,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Error inesperado en confirmación de agente")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al guardar: {exc}",
+        ) from exc

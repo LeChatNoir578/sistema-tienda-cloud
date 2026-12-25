@@ -10,6 +10,7 @@ import '../utils/categorias.dart';
 import '../utils/formatters.dart';
 import '../widgets/category_dropdown.dart';
 import 'create_category_dialog.dart';
+import 'assign_barcode_dialog.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
@@ -104,6 +105,19 @@ class _EditProductDialogState extends State<EditProductDialog> {
       return;
     }
     setState(() => _cantidad -= 1);
+  }
+
+  Future<void> _escanearCodigo() async {
+    final codigo = await AssignBarcodeDialog.show(
+      context,
+      productoNombre: _nombre.text.trim().isEmpty
+          ? widget.producto.nombre
+          : _nombre.text.trim(),
+    );
+    if (!mounted || codigo == null || codigo.trim().isEmpty) return;
+    setState(() {
+      _codigo.text = codigo.trim();
+    });
   }
 
   Future<void> _guardar() async {
@@ -362,11 +376,30 @@ class _EditProductDialogState extends State<EditProductDialog> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  GlassTextField(
-                    controller: _codigo,
-                    hint: 'Código de barras',
-                    icon: Icons.qr_code_2_rounded,
-                    textInputAction: TextInputAction.next,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: GlassTextField(
+                          controller: _codigo,
+                          hint: 'Código de barras',
+                          icon: Icons.qr_code_2_rounded,
+                          textInputAction: TextInputAction.next,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: GlassIconButton(
+                          icon: Icons.qr_code_scanner_rounded,
+                          size: 48,
+                          iconSize: 22,
+                          color: AppTheme.amber,
+                          tooltip: 'Escanear código de barras',
+                          onPressed: _guardando ? null : _escanearCodigo,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   GlassTextField(

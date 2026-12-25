@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
+import '../utils/file_picker.dart';
 
 import 'package:flutter/material.dart';
 import '../config/app_settings.dart';
@@ -13,6 +14,7 @@ import '../dialogs/backup_dialog.dart';
 import '../dialogs/checkout_dialog.dart';
 import '../dialogs/create_category_dialog.dart';
 import '../dialogs/edit_product_dialog.dart';
+import '../dialogs/assign_barcode_dialog.dart';
 import '../dialogs/express_scan_dialog.dart';
 import '../dialogs/idioma_region_dialog.dart';
 import '../dialogs/onboarding_dialog.dart';
@@ -85,6 +87,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _buscando = false;
   bool _saliendo = false;
   bool _soloPendientes = false;
+  bool _soloSinCodigo = false;
   String? _categoriaFiltro;
   int _pendientesCount = 0;
   int _limite = 50;
@@ -181,7 +184,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     try {
       final conFiltros =
-          termino.isNotEmpty || _soloPendientes || _categoriaFiltro != null;
+          termino.isNotEmpty || _soloPendientes || _soloSinCodigo || _categoriaFiltro != null;
       final productos = await _api.getProductos(
         q: termino,
         soloPendientes: _soloPendientes,
@@ -194,16 +197,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted || requestId != _requestId) {
         return;
       }
+      final filtrados = _soloSinCodigo
+          ? productos
+              .where((p) => (p.codigoBarras ?? '').trim().isEmpty)
+              .toList()
+          : productos;
       // Conteo discreto de productos pendientes de precio.
       var pendientes = 0;
-      if (_soloPendientes || _categoriaFiltro != null || termino.isNotEmpty) {
+      if (_soloPendientes || _soloSinCodigo || _categoriaFiltro != null || termino.isNotEmpty) {
         try {
           pendientes = (await _api.getProductos(soloPendientes: true)).length;
         } catch (_) {
           pendientes = 0;
         }
       } else {
-        pendientes = productos.where((item) => item.faltaPrecio).length;
+        pendientes = filtrados.where((item) => item.faltaPrecio).length;
       }
       if (!mounted || requestId != _requestId) {
         return;
@@ -325,6 +333,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _importarNotaMalife() async {
     final nota = await importarNotaMalife(context, _api);
+    if (!mounted || nota == null) return;
+    await Navigator.of(
+      context,
+    ).push(InvoiceScannerScreen.route(api: _api, inicial: nota));
+    if (mounted) await _cargar();
+  }
+
+  Future<void> _importarNotaPdf() async {
+    final bytes = await elegirArchivoBytes(
+      accept: '.pdf,.json',
+    );
+    if (bytes == null || !mounted) return;
+    final filename = 'nota.pdf';
+    final nota = await importarNotaPdf(context, _api, filename, bytes);
     if (!mounted || nota == null) return;
     await Navigator.of(
       context,
@@ -471,9 +493,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await _cambiarCategoria(producto, creada);
   }
 
-  /// Evalúa en memoria si un producto sigue visible con los filtros activos.
   bool _coincideFiltros(Producto producto) {
     if (_soloPendientes && !producto.faltaPrecio) {
+      return false;
+    }
+    if (_soloSinCodigo && (producto.codigoBarras ?? '').trim().isNotEmpty) {
       return false;
     }
     final categoria = _categoriaFiltro?.trim().toLowerCase();
@@ -492,6 +516,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     }
     return true;
+  }
+
+  /// Escanea y asigna un código de barras a un producto existente.
+  Future<void> _asignarCodigo(Producto producto) async {
+    final codigo = await AssignBarcodeDialog.show(
+      context,
+      productoNombre: producto.nombre,
+    );
+    if (!mounted || codigo == null || codigo.trim().isEmpty) {
+      return;
+    }
+    try {
+      final actualizado = await _api.actualizarProducto(
+        producto.id,
+        codigoBarras: codigo.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        final index = _productos.indexWhere((item) => item.id == actualizado.id);
+        if (index >= 0) {
+          if (_coincideFiltros(actualizado)) {
+            _productos[index] = actualizado;
+          } else {
+            _productos.removeAt(index);
+          }
+        }
+        _cuenta.sincronizar(actualizado);
+      });
+      _snack('Código guardado en ${actualizado.nombre}');
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.esNoAutorizado) {
+        _manejarSesionExpirada();
+      } else {
+        // 409 u otro error: mostrar mensaje claro (incluye nombre del dueño).
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('No se pudo asignar el código'),
+            content: Text(error.message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Entendido'),
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _snack('No se pudo guardar el código. Intenta de nuevo.');
+      }
+    }
   }
 
   /// Edición completa de un producto desde el inventario.
@@ -1202,11 +1280,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 6),
           GlassButton(
-            label: 'Importar archivo MaLife (.json)',
+            label: 'Importar Nota (.pdf / .json)',
             icon: Icons.upload_file_outlined,
             fontSize: 12.5,
             padding: const EdgeInsets.symmetric(vertical: 10),
             onPressed: _importarNotaMalife,
+          ),
+          const SizedBox(height: 6),
+          GlassButton(
+            label: 'Importar PDF',
+            icon: Icons.description_outlined,
+            fontSize: 12.5,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: _importarNotaPdf,
           ),
           const SizedBox(height: 6),
           GlassButton(
@@ -1466,7 +1552,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             builder: (context, categorias, _) => CategoryDropdown(
               value: _soloPendientes
                   ? '__pendientes__'
-                  : (_categoriaFiltro ?? '__todas__'),
+                  : _soloSinCodigo
+                      ? '__sin_codigo__'
+                      : (_categoriaFiltro ?? '__todas__'),
               hint: AppSettings.t('todas_categorias'),
               icon: Icons.filter_list_rounded,
               onCreate: () =>
@@ -1480,6 +1568,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   value: '__pendientes__',
                   label: AppSettings.t('pendientes_precio'),
                   badge: _pendientesCount > 0,
+                ),
+                const CategoryOption(
+                  value: '__sin_codigo__',
+                  label: 'Sin código de barras',
                 ),
                 for (final categoria in categorias)
                   CategoryOption(value: categoria, label: categoria),
@@ -1496,12 +1588,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   if (v == '__todas__') {
                     _categoriaFiltro = null;
                     _soloPendientes = false;
+                    _soloSinCodigo = false;
                   } else if (v == '__pendientes__') {
                     _categoriaFiltro = null;
                     _soloPendientes = true;
+                    _soloSinCodigo = false;
+                  } else if (v == '__sin_codigo__') {
+                    _categoriaFiltro = null;
+                    _soloPendientes = false;
+                    _soloSinCodigo = true;
                   } else {
                     _categoriaFiltro = v;
                     _soloPendientes = false;
+                    _soloSinCodigo = false;
                   }
                 });
                 _cargar(q: _searchController.text);
@@ -1652,6 +1751,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onMas: ajustando ? null : () => _ajustar(producto, 1),
             onEditar: () => _editar(producto),
             onAgregar: () => _agregarACuenta(producto),
+            onAsignarCodigo: () => _asignarCodigo(producto),
             categorias: CategoryService.instance.categorias.value,
             onCambiarCategoria: (nueva) => _cambiarCategoria(producto, nueva),
             onCrearCategoria: () => _crearCategoriaPara(producto),

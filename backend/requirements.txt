@@ -13,3 +13,4 @@ bcrypt==5.0.0
 python-dotenv==1.2.4
 httpx==0.29.0
 python-multipart==0.0.37
+pypdf==7.4.2

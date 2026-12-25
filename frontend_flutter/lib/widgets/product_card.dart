@@ -16,6 +16,7 @@ class ProductCard extends StatelessWidget {
     required this.onMas,
     this.onEditar,
     this.onAgregar,
+    this.onAsignarCodigo,
     this.categorias = const <String>[],
     this.onCambiarCategoria,
     this.onCrearCategoria,
@@ -29,6 +30,9 @@ class ProductCard extends StatelessWidget {
 
   /// Agrega el producto a la cuenta de cobro actual.
   final VoidCallback? onAgregar;
+
+  /// Asigna/escanea un código de barras para este producto.
+  final VoidCallback? onAsignarCodigo;
 
   /// Categorías disponibles para el cambio rápido (incluye personalizadas).
   final List<String> categorias;
@@ -88,6 +92,23 @@ class ProductCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
               ],
+              if (onAsignarCodigo != null) ...[
+                GlassIconButton(
+                  icon: Icons.qr_code_scanner_rounded,
+                  size: 36,
+                  iconSize: 17,
+                  color: (producto.codigoBarras == null ||
+                          producto.codigoBarras!.trim().isEmpty)
+                      ? AppTheme.amber
+                      : AppTheme.mint,
+                  tooltip: (producto.codigoBarras == null ||
+                          producto.codigoBarras!.trim().isEmpty)
+                      ? 'Asignar código de barras'
+                      : 'Cambiar código de barras',
+                  onPressed: ajustando ? null : onAsignarCodigo,
+                ),
+                const SizedBox(width: 6),
+              ],
               if (onEditar != null) ...[
                 GlassIconButton(
                   icon: Icons.edit_rounded,
@@ -135,11 +156,20 @@ class ProductCard extends StatelessWidget {
                       onChanged: onCambiarCategoria!,
                       onCreate: onCrearCategoria,
                     ),
-              if (producto.codigoBarras != null)
+              if (producto.codigoBarras != null &&
+                  producto.codigoBarras!.trim().isNotEmpty)
                 GlassChip(
                   label: producto.codigoBarras!,
                   icon: Icons.qr_code_2_rounded,
                   color: AppTheme.mint,
+                  fontSize: 11,
+                )
+              else
+                const GlassChip(
+                  label: 'Sin código',
+                  icon: Icons.qr_code_scanner_rounded,
+                  color: AppTheme.amber,
+                  textColor: AppTheme.amber,
                   fontSize: 11,
                 ),
             ],
