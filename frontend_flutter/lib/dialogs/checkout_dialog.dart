@@ -16,6 +16,7 @@ import '../utils/barcode.dart';
 import '../utils/voice_order_parser.dart';
 import '../utils/formatters.dart';
 import '../utils/scan_feedback.dart';
+import '../utils/scan_repeat_guard.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
@@ -103,7 +104,6 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     with WidgetsBindingObserver {
   late final MobileScannerController _controller;
 
-  final Map<String, DateTime> _ultimaLectura = <String, DateTime>{};
   final TextEditingController _montoController = TextEditingController();
 
   bool _procesando = false;
@@ -126,9 +126,20 @@ class _CheckoutDialogState extends State<CheckoutDialog>
   /// Último código leído por la cámara (para el badge de estado).
   String? _ultimoCodigo;
 
+  /// Anti-doble escaneo: último código agregado y hora del último frame en que
+  /// la cámara lo detectó (aunque se haya ignorado por repetido).
+  String? _lastScannedCode;
+  DateTime? _lastSeenTime;
+
+  /// Código distinto detectado mientras se consultaba el anterior en la API.
+  String? _codigoPendiente;
+
   /// Timer de seguridad: nunca bloquear el escáner más de 1.5 s.
   Timer? _safetyTimer;
   Timer? _flashTimer;
+
+  /// Olvida [_lastScannedCode] tras 1 s sin verlo en cámara.
+  Timer? _scanResetTimer;
 
   final TextEditingController _codigoManual = TextEditingController();
 
@@ -204,6 +215,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     _codigoManual.dispose();
     _flashTimer?.cancel();
     _safetyTimer?.cancel();
+    _scanResetTimer?.cancel();
     unawaited(_controller.dispose());
     super.dispose();
   }
@@ -245,17 +257,75 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     }
 
     _ultimoCodigo = codigo;
-    if (_procesando) {
-      return;
-    }
     final ahora = DateTime.now();
-    final anterior = _ultimaLectura[codigo];
-    if (anterior != null &&
-        ahora.difference(anterior) < const Duration(milliseconds: 1500)) {
+    if (!aceptarCodigoEscaneado(
+      codigo: codigo,
+      ultimoCodigo: _lastScannedCode,
+      ultimaVezVisto: _lastSeenTime,
+      ahora: ahora,
+    )) {
+      // Sigue frente a la cámara: refresca la última vez visto y mantiene el
+      // bloqueo hasta que el producto se retire al menos 1 segundo.
+      _lastSeenTime = ahora;
+      _programarOlvidoEscaneo();
       return;
     }
-    _ultimaLectura[codigo] = ahora;
 
+    _lastScannedCode = codigo;
+    _lastSeenTime = ahora;
+    _programarOlvidoEscaneo();
+
+    if (_procesando) {
+      // Otro código mientras se consulta el anterior: se procesa en cuanto
+      // termine esa consulta, sin perderlo.
+      _codigoPendiente = codigo;
+      return;
+    }
+    _confirmarLectura();
+    unawaited(_agregarPorCodigo(codigo));
+  }
+
+  /// Olvida el último código cuando la cámara deja de verlo durante 1 s.
+  void _programarOlvidoEscaneo() {
+    _scanResetTimer?.cancel();
+    _scanResetTimer = Timer(kScanAbsenceReset, () {
+      _scanResetTimer = null;
+      if (!mounted) {
+        return;
+      }
+      if (!debeOlvidarCodigoEscaneado(
+        ultimaVezVisto: _lastSeenTime,
+        ahora: DateTime.now(),
+      )) {
+        return;
+      }
+      _lastScannedCode = null;
+      _lastSeenTime = null;
+    });
+  }
+
+  /// Cancela el bloqueo actual de escaneo (cambio de venta / cierre).
+  void _limpiarBloqueoEscaneo() {
+    _scanResetTimer?.cancel();
+    _scanResetTimer = null;
+    _lastScannedCode = null;
+    _lastSeenTime = null;
+    _codigoPendiente = null;
+  }
+
+  /// Lanza la consulta de un código que quedó esperando turno.
+  void _procesarPendiente() {
+    final codigo = _codigoPendiente;
+    _codigoPendiente = null;
+    if (codigo == null ||
+        !mounted ||
+        _factura != null ||
+        _cobrando ||
+        _ocupadoAlta ||
+        _cerrando ||
+        _procesando) {
+      return;
+    }
     _confirmarLectura();
     unawaited(_agregarPorCodigo(codigo));
   }
@@ -291,11 +361,12 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     _procesando = true;
     _safetyTimer?.cancel();
     _safetyTimer = Timer(const Duration(milliseconds: 1500), () {
+      _safetyTimer = null;
+      _procesando = false;
       if (mounted) {
-        setState(() => _procesando = false);
-      } else {
-        _procesando = false;
+        setState(() {});
       }
+      _procesarPendiente();
     });
     setState(() {
       _error = null;
@@ -320,17 +391,14 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         return;
       }
 
-      final previas = _cuenta.cantidadDe(producto.id);
       _cuenta.agregar(producto);
       setState(() {
         // Sin validación de stock: siempre se agrega.
-        _aviso =
-            '${producto.nombre} · ${formatMoney(producto.precioVenta)}'
-            '${previas == 0 ? ' agregado a la cuenta' : ' (${previas + 1} en la cuenta)'}';
+        _aviso = '+1 ${producto.nombre}';
         _tono = _Tono.ok;
         _codigoNuevo = null;
       });
-      unawaited(HapticFeedback.selectionClick());
+      unawaited(HapticFeedback.mediumImpact());
     } on ApiException catch (error) {
       if (!mounted) {
         return;
@@ -357,10 +425,12 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     } finally {
       // Siempre restablecer el bloqueo (también tras 404 o error de red).
       _safetyTimer?.cancel();
+      _safetyTimer = null;
       _procesando = false;
       if (mounted) {
         setState(() {});
       }
+      _procesarPendiente();
     }
   }
 
@@ -796,6 +866,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
   void _nuevaVenta() {
     _montoController.clear();
+    _limpiarBloqueoEscaneo();
     setState(() {
       _factura = null;
       _error = null;
