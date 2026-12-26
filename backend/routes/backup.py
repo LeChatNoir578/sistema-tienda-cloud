@@ -35,8 +35,8 @@ COLECCIONES: dict[str, str] = {
     "orders": "orders",
 }
 
-# Las demás colecciones son por tienda; las categorías base son globales
-# y las personalizadas se filtran por la tienda autenticada.
+# Las demás colecciones son por tienda; las categorías también se filtran
+# estrictamente por la tienda autenticada.
 POR_TIENDA = {"products", "invoices", "debtors", "deposits", "orders"}
 
 MAX_SNAPSHOTS = 7

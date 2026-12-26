@@ -465,6 +465,9 @@ class _AdminScreenState extends State<AdminScreen> {
         final index = _tiendas.indexWhere((t) => t.id == tienda.id);
         if (index >= 0) _tiendas[index] = actualizada;
       });
+      // El giro cambió en el panel: invalida categorías/productos en caché.
+      await ApiConfig.limpiarCachesDeContexto();
+      if (!mounted) return;
       _snack(
         '${tienda.nombre}: tipo de negocio ${etiqueta(actualizada.businessMode)}.',
       );
@@ -502,7 +505,12 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   /// Abre el módulo real sin cambiar de modo ni tocar la tienda.
-  void _abrirModuloPrueba() {
+  Future<void> _abrirModuloPrueba() async {
+    // Al entrar al módulo desde el panel se descartan vista previa y cachés
+    // de categorías/productos de la sesión administrativa anterior.
+    await ApiConfig.setPreviewBusinessMode(null);
+    await ApiConfig.limpiarCachesDeContexto();
+    if (!mounted) return;
     final modo = ApiConfig.businessMode;
     Navigator.of(context).push(switch (modo) {
       'food' => FoodScreen.route(),
@@ -513,9 +521,10 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   /// Vista previa en memoria: nunca cambia el business_mode real.
-  void _previewMode(String modo) {
+  Future<void> _previewMode(String modo) async {
     if (!ApiConfig.isSuperAdmin) return;
-    ApiConfig.setPreviewBusinessMode(modo);
+    await ApiConfig.setPreviewBusinessMode(modo);
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(switch (modo) {
       'food' => FoodScreen.route(),
       'livestock' => RanchoScreen.route(),

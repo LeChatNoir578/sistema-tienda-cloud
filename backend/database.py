@@ -74,7 +74,10 @@ async def _drop_legacy_indexes(db: AsyncIOMotorDatabase) -> None:
         "productos": ("ux_productos_codigo_barras",),
         "facturas": ("ux_facturas_folio",),
         "ventas_cuentas": ("ux_ventas_cuentas_folio",),
-        "categories": ("ux_categories_nombre_lower",),
+        "categories": (
+            "ux_categories_nombre_lower",
+            "ux_categories_base_nombre_lower",
+        ),
     }
     for nombre_coleccion, indices in legacy.items():
         coleccion = db[nombre_coleccion]
@@ -137,13 +140,7 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_productos_tienda_anaquel",
     )
 
-    # Categorías base globales + categorías personalizadas por tienda.
-    await db.categories.create_index(
-        "nombre_lower",
-        unique=True,
-        name="ux_categories_base_nombre_lower",
-        partialFilterExpression={"base": True},
-    )
+    # Categorías: siempre aisladas por tienda (sin catálogo base global).
     await db.categories.create_index(
         [("tienda_id", ASCENDING), ("nombre_lower", ASCENDING)],
         unique=True,
@@ -430,30 +427,6 @@ async def _backfill_categorias(db: AsyncIOMotorDatabase) -> None:
         logger.warning("No se pudieron migrar categorías legadas: %s", exc)
 
 
-async def _seed_categories(db: AsyncIOMotorDatabase) -> None:
-    """Siembra las categorías base sólo si la colección está vacía."""
-    from .models import CATEGORIAS_TIENDA
-
-    if await db.categories.count_documents({}) > 0:
-        return
-    ahora = datetime.now(timezone.utc)
-    docs = [
-        {
-            "nombre": nombre,
-            "nombre_lower": nombre.lower(),
-            "base": True,
-            "creado_en": ahora,
-        }
-        for nombre in CATEGORIAS_TIENDA
-    ]
-    try:
-        await db.categories.insert_many(docs, ordered=False)
-        logger.info("Categorías base sembradas (%s).", len(docs))
-    except DuplicateKeyError:
-        # Otra instancia de Render ganó la carrera de arranque.
-        logger.info("Las categorías base ya fueron creadas.")
-
-
 async def _backfill_roles(db: AsyncIOMotorDatabase) -> None:
     """Cuentas existentes pasan a `owner` (dueño) sin romper su login."""
     ahora = datetime.now(timezone.utc)
@@ -666,7 +639,6 @@ async def init_db() -> AsyncIOMotorDatabase:
     await _backfill_categorias(db)
     await _drop_legacy_indexes(db)
     await _create_indexes(db)
-    await _seed_categories(db)
     await _backfill_roles(db)
     await _backfill_tiendas(db)
     await _seed_admin(db, tienda_id)

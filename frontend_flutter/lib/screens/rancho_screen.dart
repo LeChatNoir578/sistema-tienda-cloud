@@ -468,9 +468,10 @@ class _RanchoScreenState extends State<RanchoScreen> {
 
   // ------------------------------ Build ------------------------------
   /// Sale de la vista previa y abre la pantalla del giro real.
-  void _volverANegocioReal() {
+  Future<void> _volverANegocioReal() async {
     final real = ApiConfig.businessMode;
-    ApiConfig.setPreviewBusinessMode(null);
+    await ApiConfig.setPreviewBusinessMode(null);
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(switch (real) {
       'food' => FoodScreen.route(),
       'livestock' => RanchoScreen.route(),

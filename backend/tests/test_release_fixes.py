@@ -617,7 +617,11 @@ class VozRutasTest(unittest.IsolatedAsyncioTestCase):
         db = FakeAgentDB()
         db.categories = FakeAgentCollection(
             [
-                {"_id": ObjectId(), "nombre": "Bebidas", "base": True},
+                {
+                    "_id": ObjectId(),
+                    "nombre": "GlobalLeak",
+                    "base": True,
+                },
                 {
                     "_id": ObjectId(),
                     "nombre": "Privada de otra",
@@ -669,8 +673,8 @@ class VozRutasTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(respuesta.actions[0].missing_fields, [])
         self.assertIn("Herramientas", respuesta.actions[0].summary)
         sistema = chat.await_args.args[1]
-        self.assertIn("Bebidas", sistema)
         self.assertIn("Herramientas", sistema)
+        self.assertNotIn("GlobalLeak", sistema)
         self.assertNotIn("Privada de otra", sistema)
 
     async def test_confirmar_crea_categoria_por_tienda_y_reutiliza_duplicado(
@@ -799,17 +803,8 @@ class VozRutasTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(producto["categoria"], "Plomería")
         self.assertEqual(producto["shelf_id"], str(anaquel["_id"]))
 
-    def test_categorias_personalizadas_se_filtran_por_tienda(self):
-        esperado = {
-            "$or": [
-                {"base": True},
-                {"tienda_id": "tienda-a"},
-                {
-                    "base": {"$ne": True},
-                    "tienda_id": {"$exists": False},
-                },
-            ]
-        }
+    def test_categorias_siempre_se_filtran_por_tienda(self):
+        esperado = {"tienda_id": "tienda-a"}
         self.assertEqual(categorias.filtro_categorias("tienda-a"), esperado)
         self.assertEqual(backup._filtro("categories", "tienda-a"), esperado)
         self.assertEqual(

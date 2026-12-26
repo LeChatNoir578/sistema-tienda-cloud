@@ -11,6 +11,7 @@ import '../utils/navigation.dart';
 import '../config/screen_theme.dart';
 import '../dialogs/register_business_dialog.dart';
 import '../services/api_service.dart';
+import '../services/category_service.dart';
 import '../services/offline_queue.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
@@ -61,6 +62,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _api = widget.api ?? ApiService();
     // Al volver al login no debe quedar nada en memoria de la sesión previa.
     unawaited(OfflineQueue.instance.limpiarMemoria());
+    unawaited(CategoryService.instance.limpiarTodo());
     _cargarTema();
     if (widget.mensaje != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -1464,7 +1464,7 @@ async def _cargar_contexto_agente(
     lineas: list[str] = []
     meta: dict[str, Any] = {}
     try:
-        # Categorías visibles para la tienda autenticada (base + propias).
+        # Categorías propias de la tienda autenticada.
         try:
             categorias = await _docs_agente(
                 db.categories,
@@ -2026,7 +2026,7 @@ def _entero_agente(valor: Any, defecto: int = 0) -> int:
 async def _buscar_categoria_agente(
     tienda_id: str, nombre: str
 ) -> Optional[dict[str, Any]]:
-    """Busca una categoría visible para la tienda sin distinguir mayúsculas."""
+    """Busca una categoría propia de la tienda sin distinguir mayúsculas."""
     clave = " ".join(str(nombre or "").split()).casefold()
     if not clave:
         return None

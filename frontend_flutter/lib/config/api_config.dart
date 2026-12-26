@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier, kReleaseMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/anaqueles_cache.dart';
+import '../services/category_service.dart';
 import '../services/empleados_cache.dart';
 
 /// Configuración persistente de la app: URL base de la API y sesión JWT.
@@ -24,6 +25,32 @@ class ApiConfig {
   static const String _subLimitKey = 'free_item_limit';
   static const String _subExpiresKey = 'subscription_expires_at';
   static const String _subCountKey = 'subscription_record_count';
+
+  /// Cachés legadas de productos que pudieran haber quedado en el dispositivo.
+  static const List<String> _prefijosCacheProductos = <String>[
+    'productos_cache',
+    'products_cache',
+    'cached_productos',
+    'cached_products',
+  ];
+
+  /// Limpia categorías/productos en memoria y en disco antes de cargar otra
+  /// tienda o giro, para que nunca se mezclen datos entre perfiles.
+  static Future<void> limpiarCachesDeContexto() => _limpiarCachesContexto();
+
+  static Future<void> _limpiarCachesContexto() async {
+    await CategoryService.instance.limpiarTodo();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys().toList()) {
+        if (_prefijosCacheProductos.any(key.startsWith)) {
+          await prefs.remove(key);
+        }
+      }
+    } catch (_) {
+      // Nada que limpiar si el almacenamiento no está disponible.
+    }
+  }
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -232,7 +259,7 @@ class ApiConfig {
       effectiveBusinessMode != 'livestock';
 
   /// Activa o limpia la vista previa; sólo un superadmin puede activarla.
-  static void setPreviewBusinessMode(String? modo) {
+  static Future<void> setPreviewBusinessMode(String? modo) async {
     final limpio = (modo ?? '').trim();
     final nuevo =
         const {'retail', 'food', 'livestock', 'hardware'}.contains(limpio)
@@ -242,6 +269,8 @@ class ApiConfig {
     if (_previewBusinessMode == nuevo) return;
     _previewBusinessMode = nuevo;
     modeRevision.value += 1;
+    // Cambiar de giro (vista previa) invalida categorías/productos en caché.
+    await _limpiarCachesContexto();
   }
 
   /// `true` si hay una sesión guardada: la app entra directo al panel.
@@ -303,10 +332,11 @@ class ApiConfig {
             await prefs.remove(clave);
           }
         }
-        // Al cambiar de giro no deben quedar empleados ni anaqueles del
-        // giro anterior.
+        // Al cambiar de giro no deben quedar empleados, anaqueles ni
+        // categorías/productos del giro anterior.
         await EmpleadosCache.limpiarTodo();
         await AnaquelesCache.limpiarTodo();
+        await _limpiarCachesContexto();
       }
     } catch (_) {
       // Queda en memoria aunque falle la persistencia.
@@ -341,9 +371,12 @@ class ApiConfig {
     int? subscriptionRecordCount,
   }) async {
     // Cada inicio de sesión/nuevo negocio parte sin datos residuales.
+    final habiaPreview = _previewBusinessMode != null;
     await EmpleadosCache.limpiarTodo();
     await AnaquelesCache.limpiarTodo();
+    await _limpiarCachesContexto();
     _previewBusinessMode = null;
+    if (habiaPreview) modeRevision.value += 1;
     if (subscriptionStatus != null) {
       _subscriptionStatus = _estadoValido(subscriptionStatus);
       _freeItemLimit = freeItemLimit ?? 10;
@@ -399,6 +432,7 @@ class ApiConfig {
   static Future<void> clearSession() async {
     await EmpleadosCache.limpiarTodo();
     await AnaquelesCache.limpiarTodo();
+    await _limpiarCachesContexto();
     _token = null;
     _tienda = null;
     _role = null;

@@ -1,4 +1,4 @@
-"""Catálogo de categorías de tienda: base fija + categorías creadas en la app."""
+"""Catálogo de categorías por tienda: cada negocio gestiona las suyas."""
 
 from __future__ import annotations
 
@@ -42,23 +42,12 @@ router_es.include_router(_rutas, prefix="/categorias", tags=["Categorías"])
 
 
 def filtro_categorias(tienda_id: str) -> dict:
-    """Categorías base (globales) + las propias de la tienda autenticada.
+    """Categorías propias de la tienda autenticada.
 
-    Las categorías personalizadas nunca se exponen ni se modifican entre
-    negocios distintos.
+    Nunca se exponen categorías base/globales ni documentos legados sin
+    tienda: cada negocio ve únicamente sus propias categorías.
     """
-    return {
-        "$or": [
-            {"base": True},
-            {"tienda_id": tienda_id},
-            # Categorías antiguas sin tienda asignada: solo lectura para no
-            # perder las que ya usaban los negocios antes del aislamiento.
-            {
-                "base": {"$ne": True},
-                "tienda_id": {"$exists": False},
-            },
-        ]
-    }
+    return {"tienda_id": tienda_id}
 
 
 @_rutas.get("", response_model=list[CategoriaOut])
@@ -72,9 +61,8 @@ async def listar_categorias(
     items: list[CategoriaOut] = []
     for doc in documentos:
         data = doc_to_api(doc) or {}
-        # Las categorías base/globales antiguas nunca se ofrecen para borrar.
-        if data.get("base") is not True and data.get("tienda_id") != tienda_id:
-            data["base"] = True
+        # Toda categoría propia de la tienda es gestionable/eliminable.
+        data["base"] = False
         items.append(CategoriaOut(**data))
 
     def clave(categoria: CategoriaOut) -> tuple[int, str]:
@@ -91,7 +79,7 @@ async def crear_categoria(
     payload: CategoriaCreate,
     tienda_id: str = Depends(get_current_tienda),
 ) -> CategoriaOut:
-    """Crea una categoría nueva; 409 si ya existe en esta tienda o es base."""
+    """Crea una categoría nueva; 409 si ya existe en esta tienda."""
     db = get_db()
     nombre = payload.nombre
     nombre_lower = nombre.lower()
@@ -102,18 +90,6 @@ async def crear_categoria(
             "tienda_id": tienda_id,
         }
     )
-    if existente is None:
-        existente = await db.categories.find_one(
-            {"nombre_lower": nombre_lower, "base": True}
-        )
-    if existente is None:
-        existente = await db.categories.find_one(
-            {
-                "nombre_lower": nombre_lower,
-                "base": {"$ne": True},
-                "tienda_id": {"$exists": False},
-            }
-        )
     if existente is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -176,10 +152,8 @@ async def uso_categoria(
     oid = object_id_or_400(category_id)
     db = get_db()
     documento = await db.categories.find_one(
-        {"_id": oid, "base": {"$ne": True}, "tienda_id": tienda_id}
+        {"_id": oid, "tienda_id": tienda_id}
     )
-    if documento is None:
-        documento = await db.categories.find_one({"_id": oid, "base": True})
     if documento is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -208,23 +182,18 @@ async def eliminar_categoria(
     category_id: str,
     tienda_id: str = Depends(get_current_tienda),
 ) -> CategoriaEliminadaOut:
-    """Elimina una categoría personalizada propia (las base se conservan).
+    """Elimina una categoría propia de la tienda.
 
     Los productos/platillos que la usaban se reasignan a ``Sin categoría`` con
     ``update_many`` en una sola operación, para no dejar referencias rotas.
+    Una categoría de otra tienda (o legada global) responde 404.
     """
     oid = object_id_or_400(category_id)
     db = get_db()
 
-    filtro = {"_id": oid, "base": {"$ne": True}, "tienda_id": tienda_id}
+    filtro = {"_id": oid, "tienda_id": tienda_id}
     documento = await db.categories.find_one(filtro)
     if documento is None:
-        base = await db.categories.find_one({"_id": oid, "base": True})
-        if base is not None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Las categorías base no se pueden eliminar.",
-            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Categoría no encontrada",

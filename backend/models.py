@@ -19,21 +19,6 @@ Especificaciones = Union[str, Dict[str, str]]
 
 CATEGORIA_GENERAL = "General / Otros"
 
-CATEGORIAS_TIENDA = [
-    "Chicles en general",
-    "Pastillas",
-    "Focos",
-    "Bimbo",
-    "Sabritas",
-    "Sabritas Leo",
-    "Barcel",
-    "Galletas Gamesa",
-    "Tortillas en general",
-    "Coca-Cola",
-    "Pepsi",
-    "General / Otros",
-]
-
 
 class CategoriaCreate(BaseModel):
     """Nueva categoría creada desde la app."""

@@ -18,15 +18,10 @@ class _CategoriasFake:
         self.deleted = False
 
     async def find_one(self, query, *_args, **_kwargs):
-        if query.get("_id") != self.doc["_id"]:
-            return None
-        if query.get("base") == {"$ne": True}:
-            if query.get("tienda_id") != self.doc.get("tienda_id"):
+        for clave, valor in query.items():
+            if self.doc.get(clave) != valor:
                 return None
-            return self.doc
-        if query.get("base") is True and self.doc.get("base") is True:
-            return self.doc
-        return None
+        return self.doc
 
     async def delete_one(self, query):
         self.deleted = True
@@ -94,7 +89,7 @@ class EliminarCategoriaTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(menu.docs[0]["category"], "Sin categoría")
         self.assertIn("Sin categoría", resultado.mensaje)
 
-    async def test_eliminar_categoria_base_responde_400(self):
+    async def test_eliminar_categoria_global_legada_responde_404(self):
         oid = ObjectId()
         cats = _CategoriasFake(
             {"_id": oid, "nombre": "Bimbo", "base": True, "tienda_id": None}
@@ -105,8 +100,46 @@ class EliminarCategoriaTest(unittest.IsolatedAsyncioTestCase):
                 await categorias.eliminar_categoria(
                     str(oid), tienda_id="tienda-a"
                 )
-        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(ctx.exception.status_code, 404)
         self.assertFalse(cats.deleted)
+
+    async def test_eliminar_categoria_de_otra_tienda_responde_404(self):
+        oid = ObjectId()
+        cats = _CategoriasFake(
+            {
+                "_id": oid,
+                "nombre": "Bimbo",
+                "base": False,
+                "tienda_id": "tienda-b",
+            }
+        )
+        db = SimpleNamespace(categories=cats)
+        with patch.object(categorias, "get_db", return_value=db):
+            with self.assertRaises(HTTPException) as ctx:
+                await categorias.eliminar_categoria(
+                    str(oid), tienda_id="tienda-a"
+                )
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertFalse(cats.deleted)
+
+    async def test_uso_categoria_ajena_o_global_responde_404(self):
+        for doc in (
+            {"_id": ObjectId(), "nombre": "Lácteos", "tienda_id": "tienda-b"},
+            {"_id": ObjectId(), "nombre": "Bimbo", "base": True},
+        ):
+            with self.subTest(doc=doc):
+                cats = _CategoriasFake(doc)
+                prods = _ColeccionFake([], "categoria")
+                menu = _ColeccionFake([], "category")
+                db = SimpleNamespace(
+                    categories=cats, productos=prods, menu_items=menu
+                )
+                with patch.object(categorias, "get_db", return_value=db):
+                    with self.assertRaises(HTTPException) as ctx:
+                        await categorias.uso_categoria(
+                            str(doc["_id"]), tienda_id="tienda-a"
+                        )
+                self.assertEqual(ctx.exception.status_code, 404)
 
     async def test_uso_categoria_cuenta_productos_y_platillos(self):
         oid = ObjectId()
