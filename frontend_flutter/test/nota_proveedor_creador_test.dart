@@ -84,18 +84,21 @@ void main() {
         ],
       );
 
-      expect(nota['schema'], 'malife_supplier_note_v1');
-      expect((nota['generated_at'] as String).endsWith('Z'), isTrue);
-      expect(nota['supplier'], 'Dental Supply');
-      expect(nota['supplier_name'], 'Dental Supply');
-      expect(nota['customer'], 'Tienda Central');
-      final items = (nota['items'] as List).cast<Map<String, dynamic>>();
-      expect(items, hasLength(2));
-      expect(items[0]['name'], 'Colgate 900g');
-      expect(items[0]['subtotal'], 46.0);
-      expect(items[0]['suggested_price'], 34.0);
-      expect(items[1]['suggested_price'], isNull);
-      expect(items[1]['subtotal'], 130.0);
+      expect(nota['schema'], 'malife_nota_proveedor_v1');
+      expect((nota['fecha'] as String).endsWith('Z'), isTrue);
+      expect(nota['proveedor'], 'Dental Supply');
+      expect(nota['cliente'], 'Tienda Central');
+      final productos = (nota['productos'] as List).cast<Map<String, dynamic>>();
+      expect(productos, hasLength(2));
+      expect(productos[0]['nombre'], 'Colgate 900g');
+      expect(productos[0]['cantidad'], 2);
+      expect(productos[0]['precio_compra'], 23);
+      expect(productos[0]['precio_venta'], 34.0);
+      expect(productos[0]['codigo_barras'], isNull);
+      expect(productos[0]['categoria'], 'General / Otros');
+      expect(productos[0]['subtotal'], 46.0);
+      expect(productos[1]['precio_venta'], isNull);
+      expect(productos[1]['subtotal'], 130.0);
       expect(nota['total'], 176.0);
 
       expect(nombreArchivoNotaProveedor(ahora), 'Nota_20261223.malife.json');
@@ -116,9 +119,14 @@ void main() {
       final archivo = leerNotaMalife(contenido);
       expect(archivo.supplier, 'Dental Supply');
       expect(archivo.customer, 'Tienda Central');
+      expect(archivo.fecha, isNotNull);
       expect(archivo.items, hasLength(2));
-      expect(archivo.items[0]['quantity'], 2);
-      expect(archivo.items[0]['unit_cost'], 23);
+      expect(archivo.items[0]['nombre'], 'Colgate 900g');
+      expect(archivo.items[0]['cantidad'], 2);
+      expect(archivo.items[0]['precio_compra'], 23);
+      expect(archivo.items[0]['precio_venta'], 34);
+      expect(archivo.items[0]['categoria'], 'General / Otros');
+      expect(archivo.items[1]['codigo_barras'], isNull);
 
       // PDF en memoria, con título, datos del proveedor, tabla, total y
       // pie de página.
@@ -144,6 +152,45 @@ void main() {
       expect(pdfTexto, contains(notaProveedorPdfFooter));
     },
   );
+
+  test('leerNotaMalife acepta el esquema nativo y el anterior', () {
+    final nativo = leerNotaMalife(
+      jsonEncode({
+        'schema': 'malife_nota_proveedor_v1',
+        'proveedor': 'Distribuidora',
+        'fecha': '2026-12-23T12:30:00.000Z',
+        'productos': [
+          {
+            'nombre': 'Coca 600',
+            'cantidad': 12,
+            'precio_compra': 10,
+            'precio_venta': 15,
+            'codigo_barras': '7501234567890',
+            'categoria': 'Coca-Cola',
+          },
+        ],
+        'total': 120,
+      }),
+    );
+    expect(nativo.supplier, 'Distribuidora');
+    expect(nativo.items.single['nombre'], 'Coca 600');
+    expect(nativo.items.single['precio_venta'], 15);
+    expect(nativo.items.single['codigo_barras'], '7501234567890');
+    expect(nativo.items.single['categoria'], 'Coca-Cola');
+
+    final legacy = leerNotaMalife(
+      jsonEncode({
+        'schema': 'malife_supplier_note_v1',
+        'supplier': 'Distribuidora',
+        'items': [
+          {'name': 'Galletas', 'quantity': 2, 'unit_cost': 5},
+        ],
+        'total': 10,
+      }),
+    );
+    expect(legacy.items.single['nombre'], 'Galletas');
+    expect(legacy.items.single['precio_compra'], 5);
+  });
 
   test('leerNotaMalife rechaza archivos inválidos con mensajes claros', () {
     expect(
@@ -683,6 +730,120 @@ void main() {
       expect(items[1]['matched_product_id'], isNull);
       expect(items[1]['sale_price'], 6.5);
       expect(find.text('Listo: 2 registros guardados.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Importar nota nativa: precio_venta editable, desmarcar y aplicar seleccionados',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await ApiConfig.saveSession(
+        token: 't',
+        tienda: 'Abarrotes',
+        role: 'owner',
+        businessMode: 'retail',
+        storeId: 's1',
+        subscriptionStatus: 'lifetime',
+      );
+      addTearDown(ApiConfig.clearSession);
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Map<String, dynamic>? aplicado;
+      final client = MockClient((request) async {
+        if (request.method == 'POST' &&
+            request.url.path.endsWith('/invoices/apply')) {
+          aplicado = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'saved_count': 1,
+              'created_count': 0,
+              'updated_count': 1,
+              'invoice_id': 'inv1',
+              'message': 'Listo: 1 registros guardados.',
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 404);
+      });
+      final api = ApiService(client: client);
+      addTearDown(api.dispose);
+
+      const preview = NotaProveedorParse(
+        proveedor: 'Distribuidora',
+        items: [
+          NotaProveedorItem(
+            nombre: 'Coca-Cola 600',
+            cantidad: 12,
+            costo: 10,
+            precioVenta: 15,
+            codigoBarras: '7501234567890',
+            categoria: 'Coca-Cola',
+            productoId: 'p1',
+            productoNombre: 'Coca-Cola 600',
+            accion: 'update',
+          ),
+          NotaProveedorItem(
+            nombre: 'Galletas Marías',
+            cantidad: 8,
+            costo: 5,
+            precioVenta: 6.5,
+            categoria: 'Galletas Gamesa',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(
+                  context,
+                ).push(InvoiceScannerScreen.route(api: api, inicial: preview)),
+                child: const Text('abrir importador'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('abrir importador'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Respeta el precio_venta de la nota nativa y muestra categoría/código.
+      expect(_textoDe(tester, 'nota-precio-0'), '15.00');
+      expect(_textoDe(tester, 'nota-precio-1'), '6.50');
+      expect(find.text('Coca-Cola'), findsOneWidget);
+      expect(find.text('7501234567890'), findsOneWidget);
+
+      // Desmarcar un producto lo excluye del guardado.
+      await tester.tap(find.byKey(const ValueKey('nota-incluir-1')));
+      await tester.pump();
+      expect(find.text('Guardar / Actualizar todos (1)'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('nota-precio-0')),
+        '16',
+      );
+      await tester.tap(find.byKey(const ValueKey('nota-guardar')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(aplicado, isNotNull);
+      final items = (aplicado!['items'] as List).cast<Map<String, dynamic>>();
+      expect(items, hasLength(1));
+      expect(items.single['name'], 'Coca-Cola 600');
+      expect(items.single['quantity'], 12.0);
+      expect(items.single['sale_price'], 16.0);
+      expect(items.single['barcode'], '7501234567890');
+      expect(items.single['category'], 'Coca-Cola');
     },
   );
 }

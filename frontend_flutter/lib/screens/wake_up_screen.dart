@@ -123,17 +123,15 @@ class _WakeUpScreenState extends State<WakeUpScreen> {
     _tick?.cancel();
     _reintento?.cancel();
 
-    // El modo real del backend manda sobre cualquier caché vieja.
+    // El modo real y la suscripción del backend mandan sobre la caché vieja.
+    // Así el aviso de modo exploración desaparece en cuanto el plan se marca
+    // como Pagado y vigente.
     if (ApiConfig.isAuthenticated && ApiConfig.role != 'superadmin') {
       try {
-        final settings = await _api.getStoreSettings();
-        await ApiConfig.setBusinessMode(
-          (settings['business_mode'] ?? 'retail').toString(),
-        );
-        await ApiConfig.actualizarSuscripcion(settings);
+        final settings = await _api.refrescarSuscripcion();
         await AppSettings.aplicarDelServidor(settings);
       } catch (_) {
-        // Sin conexión se conserva el modo guardado.
+        // Sin conexión se conserva el modo y la suscripción guardados.
       }
     }
 

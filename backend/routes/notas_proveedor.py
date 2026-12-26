@@ -27,6 +27,8 @@ from fastapi import (
 )
 import httpx
 
+from pymongo import InsertOne, UpdateOne
+
 from .. import config
 from ..auditoria import registrar_auditoria
 from ..database import get_db
@@ -37,6 +39,7 @@ from ..dependencies import (
     nombre_empleado,
 )
 from ..models import (
+    CATEGORIA_GENERAL,
     InvoiceApplyOut,
     InvoiceApplyRequest,
     InvoiceParseOut,
@@ -102,6 +105,15 @@ def _precio_venta(costo: float, multiplicador: float, redondear: bool) -> float:
     return round(precio, 2)
 
 
+def _primer_valor(datos: dict[str, Any], *claves: str) -> Any:
+    for clave in claves:
+        if clave in datos:
+            valor = datos.get(clave)
+            if valor is not None and str(valor).strip() != "":
+                return valor
+    return None
+
+
 def _normalizar(texto: Any) -> str:
     limpio = unicodedata.normalize("NFKD", str(texto or "").casefold())
     limpio = "".join(c for c in limpio if not unicodedata.combining(c))
@@ -137,6 +149,44 @@ def _mejor_coincidencia(
     return mejor if mejor_ratio >= 0.72 else None
 
 
+def _codigo_normalizado(valor: Any) -> Optional[str]:
+    limpio = re.sub(r"\s+", "", str(valor or "").strip())
+    return limpio or None
+
+
+def _coincide_codigo(codigo: Optional[str], producto: dict[str, Any]) -> bool:
+    if not codigo:
+        return False
+    candidato = _codigo_normalizado(producto.get("codigo_barras"))
+    if not candidato:
+        return False
+    if candidato == codigo:
+        return True
+    # Tolera ceros iniciales (equivalencia UPC-A / EAN-13).
+    return candidato.lstrip("0") == codigo.lstrip("0")
+
+
+def _buscar_coincidencia(
+    nombre: str,
+    barcode: Optional[str],
+    productos: list[dict[str, Any]],
+    *,
+    permitir_difuso: bool = True,
+) -> Optional[dict[str, Any]]:
+    """Busca primero por código de barras y luego por nombre exacto."""
+    for producto in productos:
+        if _coincide_codigo(barcode, producto):
+            return producto
+    objetivo = _normalizar(nombre)
+    if objetivo:
+        for producto in productos:
+            if _normalizar(producto.get("nombre")) == objetivo:
+                return producto
+    if permitir_difuso:
+        return _mejor_coincidencia(nombre, productos)
+    return None
+
+
 def _filtro_productos(tienda_id: str, modo: str) -> dict[str, Any]:
     filtro: dict[str, Any] = {"tienda_id": tienda_id}
     if modo == "retail":
@@ -153,7 +203,9 @@ def _filtro_productos(tienda_id: str, modo: str) -> dict[str, Any]:
 async def _productos(tienda_id: str, modo: str) -> list[dict[str, Any]]:
     return await (
         get_db()
-        .productos.find(_filtro_productos(tienda_id, modo), {"nombre": 1})
+        .productos.find(
+            _filtro_productos(tienda_id, modo), {"nombre": 1, "codigo_barras": 1}
+        )
         .limit(500)
         .to_list(None)
     )
@@ -233,25 +285,60 @@ async def _armar_lectura(
 ) -> InvoiceParseOut:
     multiplicador, redondear = await _tienda_precios(tienda_id)
     productos = await _productos(tienda_id, modo)
+    importado = bool(datos.get("_importado"))
 
     items: list[InvoiceParsedItemOut] = []
-    for bruto in (datos.get("items") or [])[:100]:
+    brutos = datos.get("items") or datos.get("productos") or []
+    for bruto in brutos[:100]:
         if not isinstance(bruto, dict):
             continue
-        nombre = " ".join(str(bruto.get("name") or "").split())
+        nombre = " ".join(
+            str(_primer_valor(bruto, "name", "nombre") or "").split()
+        )
         if not nombre:
             continue
-        cantidad = max(0.0, _numero(bruto.get("quantity"), 1))
-        costo = max(0.0, _numero(bruto.get("unit_cost"), 0))
-        sugerido = _numero_opcional(bruto.get("suggested_price"))
-        coincidencia = _mejor_coincidencia(nombre, productos)
+        cantidad = max(
+            0.0,
+            _numero(_primer_valor(bruto, "quantity", "cantidad"), 1),
+        )
+        costo = max(
+            0.0,
+            _numero(
+                _primer_valor(bruto, "unit_cost", "precio_compra"), 0
+            ),
+        )
+        sugerido = _numero_opcional(
+            _primer_valor(bruto, "suggested_price", "precio_venta")
+        )
+        barcode = _codigo_normalizado(
+            _primer_valor(bruto, "barcode", "codigo_barras")
+        )
+        categoria = str(
+            _primer_valor(bruto, "category", "categoria") or ""
+        ).strip() or None
+        venta = _precio_venta(costo, multiplicador, redondear)
+        # La nota nativa trae precio_venta explícito: se respeta en el preview.
+        if "precio_venta" in bruto or "sale_price" in bruto:
+            precio_explicito = _numero_opcional(
+                _primer_valor(bruto, "precio_venta", "sale_price")
+            )
+            if precio_explicito is not None and precio_explicito > 0:
+                venta = round(precio_explicito, 2)
+        coincidencia = _buscar_coincidencia(
+            nombre,
+            barcode,
+            productos,
+            permitir_difuso=not importado,
+        )
         items.append(
             InvoiceParsedItemOut(
                 name=nombre,
                 quantity=cantidad,
                 unit_cost=costo,
                 suggested_price=sugerido,
-                sale_price=_precio_venta(costo, multiplicador, redondear),
+                sale_price=venta,
+                barcode=barcode,
+                category=categoria,
                 matched_product_id=(
                     str(coincidencia["_id"]) if coincidencia else None
                 ),
@@ -264,9 +351,12 @@ async def _armar_lectura(
 
     return InvoiceParseOut(
         supplier=(
-            str(datos.get("supplier")).strip()
-            if datos.get("supplier")
-            else None
+            str(
+                datos.get("supplier")
+                or datos.get("proveedor")
+                or ""
+            ).strip()
+            or None
         ),
         multiplier=multiplicador,
         round_sale_price=redondear,
@@ -318,6 +408,7 @@ async def parsear_nota(
         datos = {
             "supplier": supplier,
             "items": [x for x in importados if isinstance(x, dict)],
+            "_importado": True,
         }
     else:
         contenido = b""
@@ -455,6 +546,7 @@ def _extraer_items_malife(texto: str) -> list[dict[str, Any]]:
                 "quantity": cantidad,
                 "unit_cost": dinero[0],
                 "suggested_price": dinero[1] if len(dinero) >= 3 else None,
+                "precio_venta": dinero[1] if len(dinero) >= 3 else None,
                 "subtotal": dinero[-1],
             }
         )
@@ -495,6 +587,51 @@ async def parsear_nota_pdf(
     return await _interpretarTexto(texto.strip()[:8000], tienda_id, modo)
 
 
+async def _buscar_producto_aplicar(
+    db: Any, tienda_id: str, item: Any
+) -> Optional[dict[str, Any]]:
+    """Localiza el producto a actualizar por id, código de barras o nombre."""
+    if item.matched_product_id and ObjectId.is_valid(item.matched_product_id):
+        actual = await db.productos.find_one(
+            {
+                "_id": ObjectId(item.matched_product_id),
+                "tienda_id": tienda_id,
+            }
+        )
+        if actual is not None:
+            return actual
+    codigo = _codigo_normalizado(item.barcode)
+    if codigo:
+        variantes = list(
+            dict.fromkeys([str(item.barcode or "").strip(), codigo])
+        )
+        for valor in variantes:
+            if not valor:
+                continue
+            actual = await db.productos.find_one(
+                {"tienda_id": tienda_id, "codigo_barras": valor}
+            )
+            if actual is not None:
+                return actual
+    nombre = " ".join(item.name.split())
+    if not nombre:
+        return None
+    actual = await db.productos.find_one(
+        {"tienda_id": tienda_id, "nombre": nombre}
+    )
+    if actual is not None:
+        return actual
+    return await db.productos.find_one(
+        {
+            "tienda_id": tienda_id,
+            "nombre": {
+                "$regex": "^" + re.escape(nombre) + "$",
+                "$options": "i",
+            },
+        }
+    )
+
+
 @router.post("/apply", response_model=InvoiceApplyOut)
 async def aplicar_nota(
     payload: InvoiceApplyRequest,
@@ -502,26 +639,30 @@ async def aplicar_nota(
     modo: str = Depends(get_current_modo),
     usuario: dict = Depends(get_current_user),
 ) -> InvoiceApplyOut:
-    """Actualiza stock/precios de los existentes y crea los nuevos."""
+    """Actualiza stock/precios y crea nuevos en un solo ``bulk_write``."""
     db = get_db()
     ahora = _ahora()
-    creados: list[dict[str, Any]] = []
+    operaciones: list[Any] = []
+    creados = 0
     actualizados = 0
 
     for item in payload.items:
         nombre = " ".join(item.name.split())
         if not nombre:
             continue
-        actual: Optional[dict[str, Any]] = None
-        if item.matched_product_id and ObjectId.is_valid(
-            item.matched_product_id
-        ):
-            actual = await db.productos.find_one(
-                {
-                    "_id": ObjectId(item.matched_product_id),
-                    "tienda_id": tienda_id,
-                }
+        cantidad = max(0, int(round(item.quantity)))
+        precio_nuevo = round(item.sale_price, 2)
+        codigo = str(item.barcode or "").strip() or None
+        categoria = (
+            " ".join(str(item.category or "").split())
+            or (
+                "Ferretería"
+                if modo == "hardware"
+                else CATEGORIA_GENERAL
             )
+        )
+
+        actual = await _buscar_producto_aplicar(db, tienda_id, item)
         if actual is not None:
             modulo = actual.get("modulo")
             compatible = (
@@ -530,55 +671,74 @@ async def aplicar_nota(
                 else modulo == modo
             )
             if compatible:
-                await db.productos.update_one(
-                    {"_id": actual["_id"], "tienda_id": tienda_id},
-                    {
-                        "$set": {
-                            "precio_venta": round(item.sale_price, 2),
-                            "needs_completion": item.sale_price <= 0,
-                            "actualizado_en": ahora,
-                        },
-                        "$inc": {
-                            "cantidad": max(0, int(round(item.quantity)))
-                        },
-                    },
+                cambios: dict[str, Any] = {"actualizado_en": ahora}
+                precio_actual = round(
+                    float(actual.get("precio_venta") or 0), 2
+                )
+                # Solo cambia el precio si la nota trae uno válido y distinto.
+                if (
+                    precio_nuevo > 0
+                    and abs(precio_nuevo - precio_actual) >= 0.005
+                ):
+                    cambios["precio_venta"] = precio_nuevo
+                    cambios["needs_completion"] = False
+                if codigo and not str(
+                    actual.get("codigo_barras") or ""
+                ).strip():
+                    cambios["codigo_barras"] = codigo
+                if categoria and not str(
+                    actual.get("categoria") or ""
+                ).strip():
+                    cambios["categoria"] = categoria
+                operacion: dict[str, Any] = {
+                    "$inc": {"cantidad": cantidad}
+                }
+                if cambios:
+                    operacion["$set"] = cambios
+                operaciones.append(
+                    UpdateOne(
+                        {"_id": actual["_id"], "tienda_id": tienda_id},
+                        operacion,
+                    )
                 )
                 actualizados += 1
                 continue
 
-        creados.append(
-            {
-                "tienda_id": tienda_id,
-                "store_id": tienda_id,
-                "business_mode": modo,
-                "nombre": nombre,
-                "codigo_barras": None,
-                "cantidad": max(0, int(round(item.quantity))),
-                "precio_venta": round(item.sale_price, 2),
-                "categoria": (
-                    "Ferretería" if modo == "hardware" else "General / Otros"
-                ),
-                "especificaciones": None,
-                "needs_completion": item.sale_price <= 0,
-                "is_free_item": False,
-                "client_tx_id": None,
-                "modulo": modo,
-                "sku": None,
-                "brand": None,
-                "size_spec": None,
-                "location": None,
-                "shelf_id": None,
-                "unit_type": "pza",
-                "bulk_pack_size": None,
-                "supplier": payload.supplier,
-                "min_stock": None,
-                "busqueda": nombre.casefold(),
-                "actualizado_en": ahora,
-            }
-        )
+        documento = {
+            "tienda_id": tienda_id,
+            "store_id": tienda_id,
+            "business_mode": modo,
+            "nombre": nombre,
+            "codigo_barras": codigo,
+            "cantidad": cantidad,
+            "precio_venta": precio_nuevo,
+            "categoria": categoria,
+            "especificaciones": None,
+            "needs_completion": precio_nuevo <= 0,
+            "is_free_item": False,
+            "client_tx_id": None,
+            "modulo": modo,
+            "sku": None,
+            "brand": None,
+            "size_spec": None,
+            "location": None,
+            "shelf_id": None,
+            "unit_type": "pza",
+            "bulk_pack_size": None,
+            "supplier": payload.supplier,
+            "min_stock": None,
+            "busqueda": " ".join(
+                parte for parte in (nombre, codigo or "", categoria) if parte
+            )
+            .strip()
+            .lower(),
+            "actualizado_en": ahora,
+        }
+        operaciones.append(InsertOne(documento))
+        creados += 1
 
-    if creados:
-        await db.productos.insert_many(creados)
+    if operaciones:
+        await db.productos.bulk_write(operaciones, ordered=False)
 
     total = round(
         sum(i.unit_cost * i.quantity for i in payload.items), 2
@@ -590,7 +750,7 @@ async def aplicar_nota(
         "supplier": payload.supplier,
         "total": total,
         "products_count": len(payload.items),
-        "created_count": len(creados),
+        "created_count": creados,
         "updated_count": actualizados,
         "created_at": ahora,
         "created_by": nombre_empleado(usuario),
@@ -602,20 +762,20 @@ async def aplicar_nota(
         store_id=tienda_id,
         details={
             "products": len(payload.items),
-            "created": len(creados),
+            "created": creados,
             "updated": actualizados,
             "total": total,
         },
     )
 
-    guardados = len(creados) + actualizados
+    guardados = creados + actualizados
     return InvoiceApplyOut(
         saved_count=guardados,
-        created_count=len(creados),
+        created_count=creados,
         updated_count=actualizados,
         invoice_id=str(resultado.inserted_id),
         message=(
             f"Listo: {guardados} registros guardados "
-            f"({actualizados} actualizados, {len(creados)} nuevos)."
+            f"({actualizados} actualizados, {creados} nuevos)."
         ),
     )

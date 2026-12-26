@@ -175,6 +175,10 @@ async def activar_plan(
         "last_payment_at": momento,
         "last_payment_notes": payload.notes,
     }
+    estado_tienda = str(tienda.get("status") or "").strip().lower()
+    if estado_tienda != "suspended":
+        # Un pago/activación quita el bloqueo manual de solo lectura.
+        cambios["status"] = "active"
     if payload.days == "lifetime" or estado_efectivo(tienda) == "lifetime":
         # Una tienda vitalicia nunca se degrada a un plan con vencimiento.
         cambios.update(
@@ -327,18 +331,53 @@ async def cambiar_plan(
     payload: AdminPlanUpdate,
     admin: dict = Depends(require_superadmin),
 ) -> AdminTiendaOut:
-    """Actualiza plan, estado de pago y fecha de vigencia."""
+    """Actualiza plan, estado de pago y fecha de vigencia.
+
+    Si el pago queda como ``paid`` con vigencia futura, la tienda deja de
+    estar en solo lectura/modo exploración: se reactiva ``status`` y, salvo
+    que sea vitalicia, la suscripción pasa a ``active`` con esa vigencia.
+    """
     oid: ObjectId = object_id_or_400(store_id)
+    db = get_db()
+    tienda_actual = await db.negocios.find_one({"_id": oid})
+    if tienda_actual is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+
+    momento = datetime.now(timezone.utc)
+    pago = (
+        payload.payment_status
+        if payload.payment_status is not None
+        else str(tienda_actual.get("payment_status") or "").strip().lower()
+    )
+    if pago == "pagado":
+        pago = "paid"
+    vigencia = (
+        fecha_utc(payload.paid_until)
+        if payload.paid_until is not None
+        else fecha_utc(tienda_actual.get("paid_until"))
+    )
     cambios: dict[str, Any] = {
         "plan": payload.plan,
-        "actualizado_en": datetime.now(timezone.utc),
+        "actualizado_en": momento,
     }
     if payload.payment_status is not None:
         cambios["payment_status"] = payload.payment_status
-    if payload.paid_until is not None:
-        cambios["paid_until"] = payload.paid_until
+    if vigencia is not None:
+        cambios["paid_until"] = vigencia
 
-    tienda = await get_db().negocios.find_one_and_update(
+    pagado_vigente = (
+        pago == "paid" and vigencia is not None and vigencia > momento
+    )
+    if pagado_vigente:
+        if str(tienda_actual.get("status") or "").strip().lower() != "suspended":
+            cambios["status"] = "active"
+        if estado_efectivo(tienda_actual) != "lifetime":
+            cambios["subscription_status"] = "active"
+            cambios["subscription_expires_at"] = vigencia
+
+    tienda = await db.negocios.find_one_and_update(
         {"_id": oid}, {"$set": cambios}, return_document=ReturnDocument.AFTER
     )
     if tienda is None:
@@ -353,9 +392,10 @@ async def cambiar_plan(
         details={
             "plan": payload.plan,
             "payment_status": payload.payment_status,
-            "paid_until": (
-                payload.paid_until.isoformat() if payload.paid_until else None
-            ),
+            "paid_until": vigencia.isoformat() if vigencia else None,
+            "reactivated": pagado_vigente,
+            "status": tienda.get("status"),
+            "subscription_status": tienda.get("subscription_status"),
         },
     )
     return await _tienda_out(tienda)

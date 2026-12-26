@@ -888,6 +888,19 @@ class AdminPlanUpdate(BaseModel):
     payment_status: Optional[Literal["paid", "pending", "overdue"]] = None
     paid_until: Optional[datetime] = None
 
+    @field_validator("payment_status", mode="before")
+    @classmethod
+    def _pago_normalizado(cls, value: Any) -> Any:
+        """Acepta los equivalentes en español que usa la interfaz."""
+        if isinstance(value, str):
+            alias = {
+                "pagado": "paid",
+                "pendiente": "pending",
+                "vencido": "overdue",
+            }
+            return alias.get(value.strip().lower(), value)
+        return value
+
 
 class AdminResetAccess(BaseModel):
     new_password: Optional[str] = Field(
@@ -1071,6 +1084,8 @@ class InvoiceParsedItemOut(BaseModel):
     unit_cost: float = 0
     suggested_price: Optional[float] = None
     sale_price: float = 0
+    barcode: Optional[str] = None
+    category: Optional[str] = None
     matched_product_id: Optional[str] = None
     matched_product_name: Optional[str] = None
     action: Literal["create", "update"] = "create"
@@ -1084,15 +1099,52 @@ class InvoiceParseOut(BaseModel):
 
 
 class InvoiceApplyItem(BaseModel):
-    name: str = Field(min_length=1, max_length=160)
-    quantity: float = Field(default=1, ge=0, le=1_000_000)
-    unit_cost: float = Field(default=0, ge=0, le=100_000_000)
-    sale_price: float = Field(default=0, ge=0, le=100_000_000)
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(
+        min_length=1,
+        max_length=160,
+        validation_alias=AliasChoices("name", "nombre"),
+    )
+    quantity: float = Field(
+        default=1,
+        ge=0,
+        le=1_000_000,
+        validation_alias=AliasChoices("quantity", "cantidad"),
+    )
+    unit_cost: float = Field(
+        default=0,
+        ge=0,
+        le=100_000_000,
+        validation_alias=AliasChoices("unit_cost", "precio_compra"),
+    )
+    sale_price: float = Field(
+        default=0,
+        ge=0,
+        le=100_000_000,
+        validation_alias=AliasChoices("sale_price", "precio_venta"),
+    )
+    barcode: Optional[str] = Field(
+        default=None,
+        max_length=80,
+        validation_alias=AliasChoices("barcode", "codigo_barras"),
+    )
+    category: Optional[str] = Field(
+        default=None,
+        max_length=80,
+        validation_alias=AliasChoices("category", "categoria"),
+    )
     matched_product_id: Optional[str] = Field(default=None, max_length=60)
 
 
 class InvoiceApplyRequest(BaseModel):
-    supplier: Optional[str] = Field(default=None, max_length=120)
+    model_config = ConfigDict(populate_by_name=True)
+
+    supplier: Optional[str] = Field(
+        default=None,
+        max_length=120,
+        validation_alias=AliasChoices("supplier", "proveedor"),
+    )
     items: list[InvoiceApplyItem] = Field(min_length=1, max_length=100)
 
 

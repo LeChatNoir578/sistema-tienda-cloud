@@ -5105,11 +5105,12 @@ void main() {
 
     final campos = find.byType(TextFormField);
     await tester.enterText(campos.at(0), 'Codo 1/2');
-    await tester.enterText(campos.at(1), 'Genérica');
-    await tester.enterText(campos.at(2), '1/2 pulgada');
-    await tester.enterText(campos.at(3), 'Repisa 3');
-    await tester.enterText(campos.at(4), '12.5');
-    await tester.enterText(campos.at(5), '4');
+    // at(1) es el código de barras opcional (se deja vacío).
+    await tester.enterText(campos.at(2), 'Genérica');
+    await tester.enterText(campos.at(3), '1/2 pulgada');
+    await tester.enterText(campos.at(4), 'Repisa 3');
+    await tester.enterText(campos.at(5), '12.5');
+    await tester.enterText(campos.at(6), '4');
     await tester.ensureVisible(find.text('Guardar producto'));
     await tester.tap(find.text('Guardar producto'));
     for (var i = 0; i < 6; i++) {

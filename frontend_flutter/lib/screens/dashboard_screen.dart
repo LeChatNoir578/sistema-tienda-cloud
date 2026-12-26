@@ -103,6 +103,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     _api = widget.api ?? ApiService();
     _tienda = ApiConfig.nombreVisible;
+    unawaited(_api.refrescarSuscripcionEnSilencio());
 
     // El asistente flotante usa la cuenta y el catálogo de esta pantalla.
     AssistantBridge.instance.registrar(
@@ -1360,11 +1361,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 6),
           GlassButton(
-            label: 'Importar Nota (.pdf / .json)',
+            label: 'Importar Nota de MaLife',
             icon: Icons.upload_file_outlined,
             fontSize: 12.5,
             padding: const EdgeInsets.symmetric(vertical: 10),
             onPressed: _importarNotaMalife,
+          ),
+          const SizedBox(height: 3),
+          const Text(
+            'Acepta notas .json generadas desde MaLife',
+            key: ValueKey('importar-nota-guia'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 10, color: AppTheme.mint),
           ),
           const SizedBox(height: 6),
           GlassButton(

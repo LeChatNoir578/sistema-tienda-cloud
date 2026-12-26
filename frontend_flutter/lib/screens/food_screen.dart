@@ -73,6 +73,7 @@ class _FoodScreenState extends State<FoodScreen> {
   void initState() {
     super.initState();
     _api = widget.api ?? ApiService();
+    unawaited(_api.refrescarSuscripcionEnSilencio());
     _cargar();
     _cargarTurno();
 

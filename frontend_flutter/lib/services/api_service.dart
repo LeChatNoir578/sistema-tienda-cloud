@@ -2062,6 +2062,30 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
+  /// Refresca el giro y la suscripción reales de la tienda desde el backend.
+  ///
+  /// Al abrir la tienda o recargar, un plan pagado y vigente deja de mostrarse
+  /// como modo exploración/solo lectura sin esperar otra petición.
+  Future<Map<String, dynamic>> refrescarSuscripcion() async {
+    final data = await getStoreSettings();
+    final modo = (data['business_mode'] ?? '').toString().trim();
+    if (modo.isNotEmpty &&
+        const {'retail', 'food', 'livestock', 'hardware'}.contains(modo)) {
+      await ApiConfig.setBusinessMode(modo);
+    }
+    await ApiConfig.actualizarSuscripcion(data);
+    return data;
+  }
+
+  /// Igual que [refrescarSuscripcion] pero sin interrumpir si no hay red.
+  Future<void> refrescarSuscripcionEnSilencio() async {
+    try {
+      await refrescarSuscripcion();
+    } catch (_) {
+      // Sin conexión se conserva el último estado conocido.
+    }
+  }
+
   /// Guarda la configuración regional en la tienda (solo dueño).
   Future<Map<String, dynamic>> actualizarSettings(
     Map<String, dynamic> cambios,

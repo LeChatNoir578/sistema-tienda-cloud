@@ -39,8 +39,16 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
     super.initState();
     _filas = widget.items.map(_FilaNota.new).toList();
     for (final fila in _filas) {
-      fila.precio.text = _sugerido(fila.base.costo);
+      fila.precio.text = _precioInicial(fila.base);
     }
+  }
+
+  String _precioInicial(NotaProveedorItem item) {
+    // La nota nativa trae precio_venta: se muestra tal cual en el preview.
+    if (item.precioVenta > 0) {
+      return item.precioVenta.toStringAsFixed(2);
+    }
+    return _sugerido(item.costo);
   }
 
   @override
@@ -83,15 +91,25 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
   }
 
   void _guardar() {
-    final items = _filas.map((fila) {
-      final cantidad =
-          double.tryParse(fila.cantidad.text.trim().replaceAll(',', '.')) ??
-          fila.base.cantidad;
-      final precio =
-          double.tryParse(fila.precio.text.trim().replaceAll(',', '.')) ??
-          fila.base.precioVenta;
-      return fila.base.copyWith(cantidad: cantidad, precioVenta: precio);
-    }).toList();
+    final items = _filas
+        .where((fila) => fila.incluida)
+        .map((fila) {
+          final cantidad =
+              double.tryParse(
+                fila.cantidad.text.trim().replaceAll(',', '.'),
+              ) ??
+              fila.base.cantidad;
+          final precio =
+              double.tryParse(
+                fila.precio.text.trim().replaceAll(',', '.'),
+              ) ??
+              fila.base.precioVenta;
+          return fila.base.copyWith(
+            cantidad: cantidad,
+            precioVenta: precio,
+          );
+        })
+        .toList();
     widget.onGuardar(items);
   }
 
@@ -99,6 +117,7 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
   Widget build(BuildContext context) {
     final acento = AppTheme.accentActual;
     final total = _filas.length;
+    final seleccionados = _filas.where((fila) => fila.incluida).length;
     return GlassContainer(
       padding: const EdgeInsets.all(10),
       borderRadius: 14,
@@ -130,7 +149,7 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
           const SizedBox(height: 6),
           GlassButton(
             key: const ValueKey('nota-guardar'),
-            label: 'Guardar / Actualizar todos ($total)',
+            label: 'Guardar / Actualizar todos ($seleccionados)',
             icon: Icons.save_outlined,
             filled: true,
             tint: acento,
@@ -138,7 +157,9 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
             fontSize: 11,
             padding: const EdgeInsets.symmetric(vertical: 8),
             loading: widget.guardando,
-            onPressed: total == 0 || widget.guardando ? null : _guardar,
+            onPressed: seleccionados == 0 || widget.guardando
+                ? null
+                : _guardar,
           ),
           const SizedBox(height: 8),
           if (total == 0)
@@ -150,11 +171,21 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
                 style: TextStyle(fontSize: 12, color: AppTheme.mint),
               ),
             )
-          else
+          else ...[
+            if (seleccionados == 0)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'Marca al menos un producto para guardar.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: AppTheme.amber),
+                ),
+              ),
             for (var i = 0; i < _filas.length; i++) ...[
               if (i > 0) const SizedBox(height: 6),
               _fila(_filas[i], i),
             ],
+          ],
           if (widget.error != null) ...[
             const SizedBox(height: 6),
             Text(
@@ -169,102 +200,162 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
 
   Widget _fila(_FilaNota fila, int index) {
     final sinPrecio = fila.precio.text.trim().isEmpty;
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: const Color(0x801F3B40),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.glassBorder),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  fila.base.nombre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.ivory,
+    final acento = AppTheme.accentActual;
+    final codigo = (fila.base.codigoBarras ?? '').trim();
+    final categoria = (fila.base.categoria ?? '').trim();
+    return Opacity(
+      opacity: fila.incluida ? 1 : 0.55,
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0x801F3B40),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: fila.incluida
+                ? AppTheme.glassBorder
+                : AppTheme.glassBorder.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: Checkbox(
+                    key: ValueKey('nota-incluir-$index'),
+                    value: fila.incluida,
+                    activeColor: acento,
+                    checkColor: AppTheme.onAccentActual,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (valor) {
+                      setState(() => fila.incluida = valor ?? false);
+                    },
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              GlassChip(
-                label: fila.base.actualiza ? 'Actualiza stock' : 'Nuevo',
-                icon: fila.base.actualiza
-                    ? Icons.sync_rounded
-                    : Icons.add_circle_outline_rounded,
-                color: fila.base.actualiza
-                    ? AppTheme.acentoLivestock
-                    : AppTheme.sand,
-                textColor: AppTheme.ivory,
-                fontSize: 8.5,
-              ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    fila.base.nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.ivory,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                GlassChip(
+                  label: fila.base.actualiza ? 'Actualiza stock' : 'Nuevo',
+                  icon: fila.base.actualiza
+                      ? Icons.sync_rounded
+                      : Icons.add_circle_outline_rounded,
+                  color: fila.base.actualiza
+                      ? AppTheme.acentoLivestock
+                      : AppTheme.sand,
+                  textColor: AppTheme.ivory,
+                  fontSize: 8.5,
+                ),
+              ],
+            ),
+            if (categoria.isNotEmpty || codigo.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 5,
+                runSpacing: 3,
                 children: [
-                  Text(
-                    'Costo ${fila.base.costo.toStringAsFixed(2)}',
-                    style: const TextStyle(fontSize: 10, color: AppTheme.mint),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Venta ×${widget.multiplier.toStringAsFixed(2)}',
-                    style: const TextStyle(fontSize: 8.5, color: AppTheme.mint),
-                  ),
+                  if (categoria.isNotEmpty)
+                    GlassChip(
+                      label: categoria,
+                      icon: Icons.category_outlined,
+                      color: AppTheme.mint,
+                      textColor: AppTheme.ivory,
+                      fontSize: 8.5,
+                    ),
+                  if (codigo.isNotEmpty)
+                    GlassChip(
+                      label: codigo,
+                      icon: Icons.qr_code_2_rounded,
+                      color: AppTheme.amber,
+                      textColor: AppTheme.ivory,
+                      fontSize: 8.5,
+                    ),
                 ],
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: _CampoNota(
-                  fieldKey: ValueKey('nota-precio-$index'),
-                  controller: fila.precio,
-                  hint: 'Precio venta',
-                  amber: sinPrecio,
-                  onChanged: (_) => setState(() {}),
+            ],
+            const SizedBox(height: 5),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Costo ${fila.base.costo.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: AppTheme.mint,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Venta ×${widget.multiplier.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 8.5,
+                        color: AppTheme.mint,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 5),
-              SizedBox(
-                width: 54,
-                child: _CampoNota(
-                  fieldKey: ValueKey('nota-cantidad-$index'),
-                  controller: fila.cantidad,
-                  hint: 'Cant.',
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _CampoNota(
+                    fieldKey: ValueKey('nota-precio-$index'),
+                    controller: fila.precio,
+                    hint: 'Precio venta',
+                    amber: sinPrecio,
+                    onChanged: (_) => setState(() {}),
                   ),
                 ),
-              ),
-              IconButton(
-                key: ValueKey('nota-quitar-$index'),
-                tooltip: 'Quitar',
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                padding: EdgeInsets.zero,
-                icon: const Icon(
-                  Icons.close_rounded,
-                  size: 16,
-                  color: AppTheme.roseMuted,
+                const SizedBox(width: 5),
+                SizedBox(
+                  width: 54,
+                  child: _CampoNota(
+                    fieldKey: ValueKey('nota-cantidad-$index'),
+                    controller: fila.cantidad,
+                    hint: 'Cant.',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                  ),
                 ),
-                onPressed: () => _quitar(index),
-              ),
-            ],
-          ),
-        ],
+                IconButton(
+                  key: ValueKey('nota-quitar-$index'),
+                  tooltip: 'Quitar',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: AppTheme.roseMuted,
+                  ),
+                  onPressed: () => _quitar(index),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -273,6 +364,7 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
 class _FilaNota {
   _FilaNota(NotaProveedorItem item)
     : base = item,
+      incluida = true,
       precio = TextEditingController(),
       cantidad = TextEditingController(
         text: item.cantidad == item.cantidad.roundToDouble()
@@ -281,6 +373,7 @@ class _FilaNota {
       );
 
   final NotaProveedorItem base;
+  bool incluida;
   final TextEditingController precio;
   final TextEditingController cantidad;
 

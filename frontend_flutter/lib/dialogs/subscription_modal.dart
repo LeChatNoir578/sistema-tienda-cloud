@@ -100,8 +100,7 @@ class _SubscriptionModalState extends State<SubscriptionModal> {
     if (api == null) return;
     setState(() => _cargando = true);
     try {
-      final data = await api.getStoreSettings();
-      await ApiConfig.actualizarSuscripcion(data);
+      await api.refrescarSuscripcion();
     } catch (_) {
       // Sin conexión se muestra el último estado guardado.
     } finally {

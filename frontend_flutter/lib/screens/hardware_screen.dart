@@ -69,6 +69,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
   void initState() {
     super.initState();
     _api = widget.api ?? ApiService();
+    unawaited(_api.refrescarSuscripcionEnSilencio());
     _cargarAnaquelesCache();
     _cargar();
 
@@ -1049,11 +1050,18 @@ class _HardwareScreenState extends State<HardwareScreen> {
         ),
         const SizedBox(height: 6),
         GlassButton(
-          label: 'Importar archivo MaLife (.json)',
+          label: 'Importar Nota de MaLife',
           icon: Icons.upload_file_outlined,
           fontSize: 12.5,
           padding: const EdgeInsets.symmetric(vertical: 10),
           onPressed: _importarNotaMalife,
+        ),
+        const SizedBox(height: 3),
+        const Text(
+          'Acepta notas .json generadas desde MaLife',
+          key: ValueKey('importar-nota-guia'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 10, color: AppTheme.mint),
         ),
         const SizedBox(height: 6),
         GlassButton(

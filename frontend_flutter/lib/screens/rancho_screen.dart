@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -65,6 +66,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
   void initState() {
     super.initState();
     _api = widget.api ?? ApiService();
+    unawaited(_api.refrescarSuscripcionEnSilencio());
     _cargar();
 
     // Burbuja de IA: registra el contexto del rancho para que aparezca.

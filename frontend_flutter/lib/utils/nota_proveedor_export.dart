@@ -4,10 +4,14 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../models/nota_proveedor.dart';
+import 'categorias.dart';
 import 'formatters.dart';
 
-/// Esquema del archivo MaLife que comparten el creador y el importador.
-const String notaProveedorSchema = 'malife_supplier_note_v1';
+/// Esquema nativo unificado de la nota de proveedor (exportar e importar).
+const String notaProveedorSchema = 'malife_nota_proveedor_v1';
+
+/// Esquema anterior en inglés: se sigue leyendo por compatibilidad.
+const String notaProveedorLegacySchema = 'malife_supplier_note_v1';
 
 /// Pie de página que llevan las notas exportadas en PDF.
 const String notaProveedorPdfFooter =
@@ -68,18 +72,23 @@ Map<String, dynamic> construirNotaProveedorJson({
   final ahora = (generatedAt ?? DateTime.now()).toUtc();
   final proveedor = (supplier ?? '').trim();
   final cliente = (customer ?? '').trim();
-  final renglones = items.where((item) => item.name.trim().isNotEmpty).map((
-    item,
-  ) {
-    final subtotal = _redondear2(item.quantity * item.unitCost);
-    return <String, dynamic>{
-      'name': item.name.trim(),
-      'quantity': item.quantity,
-      'unit_cost': item.unitCost,
-      'suggested_price': item.suggestedPrice,
-      'subtotal': subtotal,
-    };
-  }).toList();
+  final renglones = items
+      .where((item) => item.name.trim().isNotEmpty)
+      .map((item) {
+        final subtotal = _redondear2(item.quantity * item.unitCost);
+        final codigo = (item.codigoBarras ?? '').trim();
+        final categoria = (item.categoria ?? '').trim();
+        return <String, dynamic>{
+          'nombre': item.name.trim(),
+          'cantidad': item.quantity,
+          'precio_compra': item.unitCost,
+          'precio_venta': item.suggestedPrice,
+          'codigo_barras': codigo.isEmpty ? null : codigo,
+          'categoria': categoria.isEmpty ? kCategoriaGeneral : categoria,
+          'subtotal': subtotal,
+        };
+      })
+      .toList();
   final total = _redondear2(
     renglones.fold<double>(
       0,
@@ -89,11 +98,10 @@ Map<String, dynamic> construirNotaProveedorJson({
 
   return <String, dynamic>{
     'schema': notaProveedorSchema,
-    'generated_at': ahora.toIso8601String(),
-    'supplier': proveedor.isEmpty ? null : proveedor,
-    'supplier_name': proveedor.isEmpty ? null : proveedor,
-    'customer': cliente.isEmpty ? null : cliente,
-    'items': renglones,
+    'proveedor': proveedor.isEmpty ? null : proveedor,
+    'fecha': ahora.toIso8601String(),
+    'cliente': cliente.isEmpty ? null : cliente,
+    'productos': renglones,
     'total': total,
   };
 }
@@ -107,25 +115,39 @@ String codificarNotaProveedor(Map<String, dynamic> nota) =>
 /// Cantidad | Producto | Precio Unitario | Precio Sugerido | Subtotal,
 /// total general en negritas y pie de página.
 Future<List<int>> generarPdfNotaProveedor(Map<String, dynamic> nota) async {
-  final items = ((nota['items'] as List?) ?? const [])
+  final items = ((nota['productos'] ?? nota['items']) as List? ?? const [])
       .whereType<Map>()
       .map((e) => Map<String, dynamic>.from(e))
       .toList();
-  final fecha = DateTime.tryParse((nota['generated_at'] ?? '').toString());
+  final fecha = DateTime.tryParse(
+    (nota['fecha'] ?? nota['generated_at'] ?? '').toString(),
+  );
   final ahora = fecha ?? DateTime.now();
-  final proveedor = (nota['supplier'] ?? '').toString().trim();
-  final cliente = (nota['customer'] ?? '').toString().trim();
+  final proveedor = (nota['proveedor'] ?? nota['supplier'] ?? '')
+      .toString()
+      .trim();
+  final cliente = (nota['cliente'] ?? nota['customer'] ?? '')
+      .toString()
+      .trim();
   final folio = 'NP-${_fechaCompacta(ahora)}-001';
 
   final renglones = <List<dynamic>>[
     for (final i in items)
       <dynamic>[
-        _cantidadTexto((i['quantity'] as num?)?.toDouble() ?? 0),
-        (i['name'] ?? '').toString(),
-        formatMoney((i['unit_cost'] as num?)?.toDouble() ?? 0),
-        i['suggested_price'] == null
+        _cantidadTexto(
+          ((i['cantidad'] ?? i['quantity']) as num?)?.toDouble() ?? 0,
+        ),
+        (i['nombre'] ?? i['name'] ?? '').toString(),
+        formatMoney(
+          ((i['precio_compra'] ?? i['unit_cost']) as num?)?.toDouble() ?? 0,
+        ),
+        (i['precio_venta'] ?? i['suggested_price']) == null
             ? '-'
-            : formatMoney((i['suggested_price'] as num?)?.toDouble() ?? 0),
+            : formatMoney(
+                (((i['precio_venta'] ?? i['suggested_price']) as num?)
+                        ?.toDouble()) ??
+                    0,
+              ),
         formatMoney((i['subtotal'] as num?)?.toDouble() ?? 0),
       ],
   ];
