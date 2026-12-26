@@ -124,7 +124,9 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
   bool get _puedeOperar =>
       _resultadoListo || _entrada.isNotEmpty || _operador != null;
 
-  bool get _puedeIgual => !_resultadoListo && _entrada.isNotEmpty;
+  bool get _puedeIgual =>
+      !_resultadoListo &&
+      (_entrada.isNotEmpty || (_operador != null && _entrada.isEmpty));
 
   bool get _puedeAgregar =>
       _resultadoListo || _entrada.isNotEmpty || _operador != null;
@@ -189,9 +191,23 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
   }
 
   void _evaluar() {
+    final operador = _operador;
+    if (operador != null && _entrada.isEmpty) {
+      // Operador pendiente sin segundo número: se limpia el operador y se
+      // deja el primer número como resultado.
+      final primer = _tokens.isNotEmpty ? _tokens.first : '';
+      _tokens
+        ..clear()
+        ..add(primer);
+      _acumulado = _redondear(_acumulado);
+      _operador = null;
+      _entrada = '';
+      _resultadoListo = true;
+      _aviso = null;
+      return;
+    }
     if (_resultadoListo || _entrada.isEmpty) return;
 
-    final operador = _operador;
     if (operador == null) {
       _tokens.add(_entrada);
       _acumulado = _redondear(_entradaValor);
@@ -219,7 +235,13 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
       switch (valor) {
         case '⌫':
           _aviso = null;
-          if (!_resultadoListo && _entrada.isNotEmpty) {
+          if (!_resultadoListo && _operador != null && _entrada.isEmpty) {
+            // Quita el operador pendiente y deja el primer número activo.
+            final primer = _tokens.isNotEmpty ? _tokens.first : '';
+            _operador = null;
+            _tokens.clear();
+            _entrada = primer;
+          } else if (!_resultadoListo && _entrada.isNotEmpty) {
             _entrada = _entrada.substring(0, _entrada.length - 1);
           }
         case '.':
@@ -281,7 +303,9 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
     final operador = _operador;
     if (operador != null) {
       if (_entrada.isEmpty) {
-        setState(() => _aviso = 'Completa el número que falta');
+        // Operador pendiente sin segundo número: se descarta y se agrega
+        // el primer número como está.
+        _agregarResultado(_acumulado);
         return;
       }
       final calculado = _calcular(_acumulado, operador, _entradaValor);

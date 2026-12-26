@@ -279,6 +279,98 @@ void main() {
   });
 
   testWidgets(
+    'Monto manual: ⌫ quita un operador pendiente sin segundo número',
+    (tester) async {
+      final agregados = <double>[];
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await _pumpPad(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ManualAmountPad(onAdd: (monto, _) => agregados.add(monto)),
+          ),
+        ),
+      );
+
+      await _escribir(tester, '35');
+      expect(find.text('35'), findsOneWidget);
+      await _operacion(tester, '-');
+      expect(find.text('35 -'), findsOneWidget);
+
+      await _tapKey(tester, 'manual-key-⌫');
+      expect(find.text('35 -'), findsNothing);
+      expect(find.text('35'), findsOneWidget);
+      expect(find.text('\$35.00'), findsOneWidget);
+
+      await _agregar(tester);
+      expect(agregados, [35.0]);
+    },
+  );
+
+  testWidgets(
+    'Monto manual: agregar con operador pendiente sin segundo número descarta el operador',
+    (tester) async {
+      final agregados = <double>[];
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await _pumpPad(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ManualAmountPad(onAdd: (monto, _) => agregados.add(monto)),
+          ),
+        ),
+      );
+
+      await _escribir(tester, '35');
+      await _operacion(tester, '-');
+      expect(find.text('35 -'), findsOneWidget);
+
+      await _agregar(tester);
+      expect(agregados, [35.0]);
+    },
+  );
+
+  testWidgets(
+    'Monto manual: = con operador pendiente sin segundo número deja el primer número como resultado',
+    (tester) async {
+      final agregados = <double>[];
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await _pumpPad(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ManualAmountPad(onAdd: (monto, _) => agregados.add(monto)),
+          ),
+        ),
+      );
+
+      await _escribir(tester, '35');
+      await _operacion(tester, '-');
+      expect(find.text('35 -'), findsOneWidget);
+
+      await _operacion(tester, '=');
+      expect(find.text('35 -'), findsNothing);
+      expect(find.text('35'), findsOneWidget);
+      expect(find.text('\$35.00'), findsOneWidget);
+
+      await _agregar(tester);
+      expect(agregados, [35.0]);
+    },
+  );
+
+  testWidgets(
     'Monto manual: barra de operaciones cabe en móvil con toque cómodo',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
