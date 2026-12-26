@@ -12,9 +12,9 @@ import '../widgets/glass_container.dart';
 /// Teclado numérico grande tipo caja registradora para cobrar un monto
 /// directo sin escanear ni buscar.
 ///
-/// Permite calcular el total con `+`, `-` y `÷` (por ejemplo `15 + 22 + 8`,
-/// `35 - 10` o `35 ÷ 2`) y agregarlo a la cuenta como un renglón libre
-/// (sin descontar inventario).
+/// Permite calcular el total con `+`, `-`, `×` y `÷` (por ejemplo `15 + 22 + 8`,
+/// `35 - 10`, `35 × 3` o `35 ÷ 2`), limpiar con `C` y agregarlo a la cuenta
+/// como un renglón libre (sin descontar inventario).
 class ManualAmountPad extends StatefulWidget {
   const ManualAmountPad({super.key, required this.onAdd, this.initialConcept});
 
@@ -69,6 +69,8 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
         return _redondear(izquierda + derecha);
       case '-':
         return _redondear(izquierda - derecha);
+      case '×':
+        return _redondear(izquierda * derecha);
       case '÷':
         if (derecha == 0) return null;
         return _redondear(izquierda / derecha);
@@ -228,8 +230,11 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
           } else if (!_entrada.contains('.')) {
             _entrada = '$_entrada.';
           }
+        case 'C':
+          _reiniciar();
         case '+':
         case '-':
+        case '×':
         case '÷':
           _aplicarOperador(valor);
         case '=':
@@ -300,7 +305,7 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
     final avisoVisible = _avisoVisible;
     final resultadoVisible = _resultadoVisible;
     return GlassContainer(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
       borderRadius: 18,
       showShadow: false,
       child: Column(
@@ -387,9 +392,20 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
             ),
             const SizedBox(height: 8),
           ],
-          // Barra de operaciones crystal-glass (4 botones táctiles grandes).
+          // Barra de operaciones crystal-glass (6 botones táctiles).
           Row(
             children: [
+              Expanded(
+                child: _TeclaOperacion(
+                  key: const ValueKey('manual-op-C'),
+                  label: 'C',
+                  nombre: 'Limpiar',
+                  semantica: 'Limpiar operación',
+                  peligro: true,
+                  onTap: () => _tecla('C'),
+                ),
+              ),
+              const SizedBox(width: 4),
               Expanded(
                 child: _TeclaOperacion(
                   key: const ValueKey('manual-op-+'),
@@ -399,7 +415,7 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
                   onTap: _puedeOperar ? () => _tecla('+') : null,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               Expanded(
                 child: _TeclaOperacion(
                   key: const ValueKey('manual-op--'),
@@ -409,7 +425,17 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
                   onTap: _puedeOperar ? () => _tecla('-') : null,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _TeclaOperacion(
+                  key: const ValueKey('manual-op-×'),
+                  label: '×',
+                  nombre: 'Multiplicar',
+                  activa: operadorActivo == '×',
+                  onTap: _puedeOperar ? () => _tecla('×') : null,
+                ),
+              ),
+              const SizedBox(width: 4),
               Expanded(
                 child: _TeclaOperacion(
                   key: const ValueKey('manual-op-÷'),
@@ -419,7 +445,7 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
                   onTap: _puedeOperar ? () => _tecla('÷') : null,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               Expanded(
                 child: _TeclaOperacion(
                   key: const ValueKey('manual-op-='),
@@ -456,6 +482,7 @@ class _TeclaOperacion extends StatelessWidget {
     this.semantica,
     this.activa = false,
     this.destacada = false,
+    this.peligro = false,
   });
 
   final String label;
@@ -464,6 +491,7 @@ class _TeclaOperacion extends StatelessWidget {
   final VoidCallback? onTap;
   final bool activa;
   final bool destacada;
+  final bool peligro;
 
   @override
   Widget build(BuildContext context) {
@@ -479,8 +507,14 @@ class _TeclaOperacion extends StatelessWidget {
     );
     final colorBorde = resaltada
         ? AppTheme.sand.withValues(alpha: 0.85)
+        : peligro
+        ? AppTheme.danger.withValues(alpha: 0.55)
         : AppTheme.glassBorder;
-    final colorTexto = resaltada ? AppTheme.sand : AppTheme.sandLight;
+    final colorTexto = resaltada
+        ? AppTheme.sand
+        : peligro
+        ? AppTheme.danger
+        : AppTheme.sandLight;
 
     return Semantics(
       button: true,
@@ -521,7 +555,7 @@ class _TeclaOperacion extends StatelessWidget {
                     Text(
                       label,
                       style: TextStyle(
-                        fontSize: 23,
+                        fontSize: 22,
                         height: 1.0,
                         fontWeight: FontWeight.w800,
                         color: colorTexto,
@@ -534,7 +568,7 @@ class _TeclaOperacion extends StatelessWidget {
                         nombre,
                         maxLines: 1,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 9.5,
                           height: 1.0,
                           fontWeight: FontWeight.w700,
                           color: colorTexto.withValues(alpha: 0.82),

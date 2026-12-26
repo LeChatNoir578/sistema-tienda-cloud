@@ -42,6 +42,13 @@ Future<void> _agregar(WidgetTester tester) async {
   await tester.pump();
 }
 
+String _expresionTexto(WidgetTester tester) {
+  final texto = tester.widget<Text>(
+    find.byKey(const ValueKey('manual-pad-expresion')),
+  );
+  return texto.data ?? '';
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -152,6 +159,80 @@ void main() {
     expect(find.text('\$0.00'), findsOneWidget);
   });
 
+  testWidgets(
+    'Monto manual: multiplica, reemplaza operador pendiente y limpia con C',
+    (tester) async {
+      final agregados = <double>[];
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await _pumpPad(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ManualAmountPad(onAdd: (monto, _) => agregados.add(monto)),
+          ),
+        ),
+      );
+
+      // 35 + y luego ×: reemplaza el operador pendiente antes del segundo número.
+      await _escribir(tester, '35');
+      await _operacion(tester, '+');
+      expect(find.text('35 +'), findsOneWidget);
+      await _operacion(tester, '×');
+      expect(find.text('35 +'), findsNothing);
+      expect(find.text('35 ×'), findsOneWidget);
+      expect(find.text('\$35.00'), findsOneWidget);
+
+      await _escribir(tester, '3');
+      expect(find.text('35 × 3'), findsOneWidget);
+      expect(find.text('\$105.00'), findsOneWidget);
+      await _operacion(tester, '=');
+      expect(find.text('35 × 3'), findsOneWidget);
+      expect(find.text('\$105.00'), findsOneWidget);
+      await _agregar(tester);
+      expect(agregados, [105.0]);
+      expect(_expresionTexto(tester), '0');
+      expect(find.text('\$0.00'), findsOneWidget);
+
+      // 120 - 15 = 105 y C limpia número, operador y expresión.
+      await _escribir(tester, '120');
+      await _operacion(tester, '-');
+      await _escribir(tester, '15');
+      expect(find.text('120 - 15'), findsOneWidget);
+      expect(find.text('\$105.00'), findsOneWidget);
+      await _operacion(tester, 'C');
+      expect(_expresionTexto(tester), '0');
+      expect(find.text('\$0.00'), findsOneWidget);
+      expect(find.text('120 - 15'), findsNothing);
+
+      // 80 ÷ 4 = 20 y C después de un resultado también reinicia.
+      await _escribir(tester, '80');
+      await _operacion(tester, '÷');
+      await _escribir(tester, '4');
+      expect(find.text('80 ÷ 4'), findsOneWidget);
+      expect(find.text('\$20.00'), findsOneWidget);
+      await _operacion(tester, '=');
+      expect(find.text('\$20.00'), findsOneWidget);
+      await _operacion(tester, 'C');
+      expect(_expresionTexto(tester), '0');
+      expect(find.text('\$0.00'), findsOneWidget);
+
+      // C tras un aviso de división entre 0 también lo limpia.
+      await _escribir(tester, '9');
+      await _operacion(tester, '÷');
+      await _escribir(tester, '0');
+      expect(find.text('No se puede dividir entre 0'), findsOneWidget);
+      await _operacion(tester, 'C');
+      expect(find.text('No se puede dividir entre 0'), findsNothing);
+      expect(_expresionTexto(tester), '0');
+      expect(find.text('\$0.00'), findsOneWidget);
+      expect(agregados, [105.0]);
+    },
+  );
+
   testWidgets('Monto manual: impide agregar resultados menores o iguales a 0', (
     tester,
   ) async {
@@ -200,7 +281,7 @@ void main() {
   testWidgets(
     'Monto manual: barra de operaciones cabe en móvil con toque cómodo',
     (tester) async {
-      tester.view.physicalSize = const Size(320, 640);
+      tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -208,14 +289,24 @@ void main() {
       await _pumpPad(
         tester,
         Scaffold(
-          body: SingleChildScrollView(child: ManualAmountPad(onAdd: (_, _) {})),
+          body: SingleChildScrollView(
+            child: Center(
+              child: SizedBox(
+                // Ancho útil del diálogo de cobro en un teléfono de 390 px.
+                width: 334,
+                child: ManualAmountPad(onAdd: (_, _) {}),
+              ),
+            ),
+          ),
         ),
       );
 
       expect(tester.takeException(), isNull);
       for (final key in const [
+        'manual-op-C',
         'manual-op-+',
         'manual-op--',
+        'manual-op-×',
         'manual-op-÷',
         'manual-op-=',
       ]) {
@@ -225,11 +316,14 @@ void main() {
         expect(tamano.height, greaterThanOrEqualTo(48));
         expect(tamano.width, greaterThanOrEqualTo(48));
       }
+      expect(find.text('Limpiar'), findsOneWidget);
       expect(find.text('Sumar'), findsOneWidget);
       expect(find.text('Restar'), findsOneWidget);
+      expect(find.text('Multiplicar'), findsOneWidget);
       expect(find.text('Dividir'), findsOneWidget);
       expect(find.text('Calcular'), findsOneWidget);
       expect(find.text('+ Sumar'), findsNothing);
+      expect(find.byKey(const ValueKey('manual-key-⌫')), findsOneWidget);
     },
   );
 
@@ -286,12 +380,12 @@ void main() {
       expect(AssistantBridge.instance.burbujaOculta, isTrue);
       expect(find.byKey(const ValueKey('assistant-bubble-face')), findsNothing);
 
-      // Los botones nuevos responden sin que la burbuja intercepte el toque.
+      // Los botones nuevos (×, C, etc.) responden sin que la burbuja intercepte.
       await _escribir(tester, '35');
-      await _operacion(tester, '-');
-      await _escribir(tester, '10');
-      expect(find.text('35 - 10'), findsOneWidget);
-      expect(find.text('\$25.00'), findsOneWidget);
+      await _operacion(tester, '×');
+      await _escribir(tester, '3');
+      expect(find.text('35 × 3'), findsOneWidget);
+      expect(find.text('\$105.00'), findsOneWidget);
 
       mostrarCalculadora.value = false;
       await tester.pump();
