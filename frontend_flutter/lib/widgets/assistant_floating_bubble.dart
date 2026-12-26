@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
@@ -43,6 +44,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
   Offset? _arrastre;
   bool _activo = false;
   bool _mostrarExpandido = false;
+  bool _reconstruccionPendiente = false;
   final GlobalKey<VoiceRecordButtonState> _vozKey =
       GlobalKey<VoiceRecordButtonState>();
 
@@ -71,8 +73,26 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
 
   void _reconstruir() {
     if (!mounted) return;
+    // `registrar`/`desregistrar` y ocultar/mostrar ocurren al montar o
+    // desmontar diálogos (árbol bloqueado): difiere el rebuild al fin del frame.
+    final fase = SchedulerBinding.instance.schedulerPhase;
+    if (fase == SchedulerPhase.idle ||
+        fase == SchedulerPhase.postFrameCallbacks) {
+      _actualizarVisibilidad();
+      return;
+    }
+    if (_reconstruccionPendiente) return;
+    _reconstruccionPendiente = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _reconstruccionPendiente = false;
+      if (mounted) _actualizarVisibilidad();
+    });
+  }
+
+  void _actualizarVisibilidad() {
     setState(() {
-      if (AssistantBridge.instance.actual == null) {
+      if (AssistantBridge.instance.actual == null ||
+          AssistantBridge.instance.burbujaOculta) {
         _activo = false;
         _mostrarExpandido = false;
       }
@@ -569,7 +589,11 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
                 child: Semantics(
                   button: true,
                   label: escuchando
-                      ? _tr('Detener dictado', 'Stop dictation', 'بولنا بند کریں')
+                      ? _tr(
+                          'Detener dictado',
+                          'Stop dictation',
+                          'بولنا بند کریں',
+                        )
                       : _titulo,
                   child: GestureDetector(
                     key: const ValueKey('assistant-circle-expandido'),
@@ -841,7 +865,8 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
 
   @override
   Widget build(BuildContext context) {
-    if (AssistantBridge.instance.actual == null) {
+    if (AssistantBridge.instance.actual == null ||
+        AssistantBridge.instance.burbujaOculta) {
       return const SizedBox.shrink();
     }
     final size = MediaQuery.sizeOf(context);

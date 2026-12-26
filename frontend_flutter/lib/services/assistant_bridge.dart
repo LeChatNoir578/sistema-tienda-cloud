@@ -46,6 +46,7 @@ class AssistantBridge extends ChangeNotifier {
   static final AssistantBridge instance = AssistantBridge._();
 
   final List<MapEntry<Object, AssistantContexto>> _registros = [];
+  final Set<Object> _burbujaOculta = <Object>{};
 
   void registrar(Object token, AssistantContexto contexto) {
     _registros.removeWhere((entrada) => entrada.key == token);
@@ -54,8 +55,26 @@ class AssistantBridge extends ChangeNotifier {
   }
 
   void desregistrar(Object token) {
+    final teniaContexto = _registros.any((entrada) => entrada.key == token);
     _registros.removeWhere((entrada) => entrada.key == token);
-    notifyListeners();
+    final teniaOcultamiento = _burbujaOculta.remove(token);
+    if (teniaContexto || teniaOcultamiento) {
+      notifyListeners();
+    }
+  }
+
+  /// `true` mientras alguna vista (p. ej. la calculadora manual) pidió ocultar
+  /// la burbuja flotante para no tapar sus controles.
+  bool get burbujaOculta => _burbujaOculta.isNotEmpty;
+
+  /// Oculta o restaura la burbuja flotante; cada token se libera en su dispose.
+  void ocultarBurbuja(Object token, bool ocultar) {
+    final cambio = ocultar
+        ? _burbujaOculta.add(token)
+        : _burbujaOculta.remove(token);
+    if (cambio) {
+      notifyListeners();
+    }
   }
 
   AssistantContexto? get actual =>

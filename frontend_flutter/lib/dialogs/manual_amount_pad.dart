@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/assistant_bridge.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
@@ -11,8 +12,9 @@ import '../widgets/glass_container.dart';
 /// Teclado numérico grande tipo caja registradora para cobrar un monto
 /// directo sin escanear ni buscar.
 ///
-/// Permite sumar varios precios (`15 + 22 + 8`) antes de agregar el total
-/// a la cuenta como un renglón libre (sin descontar inventario).
+/// Permite calcular el total con `+`, `-` y `÷` (por ejemplo `15 + 22 + 8`,
+/// `35 - 10` o `35 ÷ 2`) y agregarlo a la cuenta como un renglón libre
+/// (sin descontar inventario).
 class ManualAmountPad extends StatefulWidget {
   const ManualAmountPad({super.key, required this.onAdd, this.initialConcept});
 
@@ -33,47 +35,209 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
 
   String _entrada = '';
   double _acumulado = 0;
-  final List<String> _partes = <String>[];
+  final List<String> _tokens = <String>[];
+  String? _operador;
+  bool _resultadoListo = false;
+  String? _aviso;
+
+  @override
+  void initState() {
+    super.initState();
+    // La calculadora necesita todo el teclado libre: oculta la burbuja IA
+    // mientras está visible y la restaura al salir.
+    AssistantBridge.instance.ocultarBurbuja(this, true);
+  }
 
   @override
   void dispose() {
+    AssistantBridge.instance.ocultarBurbuja(this, false);
     _concepto.dispose();
     super.dispose();
   }
 
   double get _entradaValor => double.tryParse(_entrada) ?? 0;
 
-  double get _total => _acumulado + _entradaValor;
+  double _redondear(double valor) {
+    if (!valor.isFinite) return 0;
+    return double.parse(valor.toStringAsFixed(2));
+  }
+
+  /// Aplica una operación; devuelve `null` si divide entre cero.
+  double? _calcular(double izquierda, String operador, double derecha) {
+    switch (operador) {
+      case '+':
+        return _redondear(izquierda + derecha);
+      case '-':
+        return _redondear(izquierda - derecha);
+      case '÷':
+        if (derecha == 0) return null;
+        return _redondear(izquierda / derecha);
+    }
+    return null;
+  }
+
+  String _numeroTexto(double valor) {
+    final redondeado = _redondear(valor);
+    if (redondeado == redondeado.roundToDouble()) {
+      return redondeado.toInt().toString();
+    }
+    return redondeado
+        .toStringAsFixed(2)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
+
+  bool get _divisionPorCeroPendiente =>
+      !_resultadoListo &&
+      _operador == '÷' &&
+      _entrada.isNotEmpty &&
+      _entradaValor == 0;
+
+  /// Aviso guardado o división entre cero detectada en vivo antes de calcular.
+  String? get _avisoVisible {
+    final aviso = _aviso;
+    if (aviso != null) return aviso;
+    if (_divisionPorCeroPendiente) return 'No se puede dividir entre 0';
+    return null;
+  }
+
+  double get _resultadoVisible {
+    if (_resultadoListo) return _acumulado;
+    final operador = _operador;
+    if (operador == null) {
+      return _entrada.isEmpty ? _acumulado : _redondear(_entradaValor);
+    }
+    if (_entrada.isEmpty) return _acumulado;
+    return _calcular(_acumulado, operador, _entradaValor) ?? _acumulado;
+  }
 
   String get _expresion {
-    final partes = [..._partes];
-    if (_entrada.isNotEmpty) {
+    final partes = <String>[..._tokens];
+    if (!_resultadoListo && _entrada.isNotEmpty) {
       partes.add(_entrada);
     }
-    return partes.join(' + ');
+    return partes.join(' ');
+  }
+
+  bool get _puedeOperar =>
+      _resultadoListo || _entrada.isNotEmpty || _operador != null;
+
+  bool get _puedeIgual => !_resultadoListo && _entrada.isNotEmpty;
+
+  bool get _puedeAgregar =>
+      _resultadoListo || _entrada.isNotEmpty || _operador != null;
+
+  void _reiniciar() {
+    _entrada = '';
+    _acumulado = 0;
+    _tokens.clear();
+    _operador = null;
+    _resultadoListo = false;
+    _aviso = null;
+  }
+
+  void _aplicarOperador(String nuevoOperador) {
+    _aviso = null;
+    if (_resultadoListo) {
+      _tokens
+        ..clear()
+        ..add(_numeroTexto(_acumulado))
+        ..add(nuevoOperador);
+      _operador = nuevoOperador;
+      _resultadoListo = false;
+      _entrada = '';
+      return;
+    }
+
+    final operadorActual = _operador;
+    if (operadorActual == null) {
+      if (_entrada.isEmpty) return;
+      _tokens
+        ..clear()
+        ..add(_entrada)
+        ..add(nuevoOperador);
+      _acumulado = _redondear(_entradaValor);
+      _operador = nuevoOperador;
+      _entrada = '';
+      return;
+    }
+
+    if (_entrada.isEmpty) {
+      // Cambiar de operador antes de teclear el siguiente número.
+      if (_tokens.isNotEmpty) {
+        _tokens[_tokens.length - 1] = nuevoOperador;
+      } else {
+        _tokens.add(nuevoOperador);
+      }
+      _operador = nuevoOperador;
+      return;
+    }
+
+    final calculado = _calcular(_acumulado, operadorActual, _entradaValor);
+    if (calculado == null) {
+      _aviso = 'No se puede dividir entre 0';
+      return;
+    }
+    _tokens
+      ..add(_entrada)
+      ..add(nuevoOperador);
+    _acumulado = calculado;
+    _operador = nuevoOperador;
+    _entrada = '';
+  }
+
+  void _evaluar() {
+    if (_resultadoListo || _entrada.isEmpty) return;
+
+    final operador = _operador;
+    if (operador == null) {
+      _tokens.add(_entrada);
+      _acumulado = _redondear(_entradaValor);
+      _entrada = '';
+      _resultadoListo = true;
+      _aviso = null;
+      return;
+    }
+
+    final calculado = _calcular(_acumulado, operador, _entradaValor);
+    if (calculado == null) {
+      _aviso = 'No se puede dividir entre 0';
+      return;
+    }
+    _tokens.add(_entrada);
+    _acumulado = calculado;
+    _operador = null;
+    _entrada = '';
+    _resultadoListo = true;
+    _aviso = null;
   }
 
   void _tecla(String valor) {
     setState(() {
       switch (valor) {
         case '⌫':
-          if (_entrada.isNotEmpty) {
+          _aviso = null;
+          if (!_resultadoListo && _entrada.isNotEmpty) {
             _entrada = _entrada.substring(0, _entrada.length - 1);
           }
         case '.':
+          _aviso = null;
+          if (_resultadoListo) _reiniciar();
           if (_entrada.isEmpty) {
             _entrada = '0.';
           } else if (!_entrada.contains('.')) {
             _entrada = '$_entrada.';
           }
         case '+':
-          if (_entradaValor > 0) {
-            _acumulado += _entradaValor;
-            _partes.add(_entrada);
-            _entrada = '';
-          }
+        case '-':
+        case '÷':
+          _aplicarOperador(valor);
+        case '=':
+          _evaluar();
         default:
           // dígitos
+          _aviso = null;
+          if (_resultadoListo) _reiniciar();
           if (_entrada.length >= 10) {
             return;
           }
@@ -91,24 +255,50 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
     unawaited(HapticFeedback.selectionClick());
   }
 
-  void _agregar() {
-    if (_total <= 0) {
+  void _agregarResultado(double resultado) {
+    final monto = double.parse(_redondear(resultado).toStringAsFixed(2));
+    if (!monto.isFinite || monto <= 0) {
+      setState(() => _aviso = 'El total debe ser mayor que 0');
       return;
     }
-    final monto = double.parse(_total.toStringAsFixed(2));
     final concepto = _concepto.text.trim().isEmpty
         ? 'Venta rápida'
         : _concepto.text.trim();
     widget.onAdd(monto, concepto);
-    setState(() {
-      _entrada = '';
-      _acumulado = 0;
-      _partes.clear();
-    });
+    setState(_reiniciar);
+  }
+
+  void _agregar() {
+    if (_resultadoListo) {
+      _agregarResultado(_acumulado);
+      return;
+    }
+    final operador = _operador;
+    if (operador != null) {
+      if (_entrada.isEmpty) {
+        setState(() => _aviso = 'Completa el número que falta');
+        return;
+      }
+      final calculado = _calcular(_acumulado, operador, _entradaValor);
+      if (calculado == null) {
+        setState(() => _aviso = 'No se puede dividir entre 0');
+        return;
+      }
+      _agregarResultado(calculado);
+      return;
+    }
+    if (_entrada.isEmpty) {
+      setState(() => _aviso = 'Ingresa un monto');
+      return;
+    }
+    _agregarResultado(_redondear(_entradaValor));
   }
 
   @override
   Widget build(BuildContext context) {
+    final operadorActivo = _resultadoListo ? null : _operador;
+    final avisoVisible = _avisoVisible;
+    final resultadoVisible = _resultadoVisible;
     return GlassContainer(
       padding: const EdgeInsets.all(12),
       borderRadius: 18,
@@ -129,12 +319,19 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  _expresion.isEmpty ? '0' : _expresion,
+                  avisoVisible ?? (_expresion.isEmpty ? '0' : _expresion),
+                  key: const ValueKey('manual-pad-expresion'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
                   style: TextStyle(
                     fontSize: 13,
-                    color: AppTheme.roseMuted.withValues(alpha: 0.8),
+                    fontWeight: avisoVisible == null
+                        ? FontWeight.w500
+                        : FontWeight.w700,
+                    color: avisoVisible == null
+                        ? AppTheme.roseMuted.withValues(alpha: 0.8)
+                        : AppTheme.danger,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -142,13 +339,16 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
                   child: Text(
-                    formatMoney(_total),
-                    style: const TextStyle(
+                    formatMoney(resultadoVisible),
+                    key: const ValueKey('manual-pad-total'),
+                    style: TextStyle(
                       fontSize: 42,
                       height: 1.05,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -1.2,
-                      color: AppTheme.sand,
+                      color: resultadoVisible < 0
+                          ? AppTheme.danger
+                          : AppTheme.sand,
                     ),
                   ),
                 ),
@@ -175,7 +375,11 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
               children: [
                 for (final tecla in fila) ...[
                   Expanded(
-                    child: _Tecla(label: tecla, onTap: () => _tecla(tecla)),
+                    child: _Tecla(
+                      key: ValueKey('manual-key-$tecla'),
+                      label: tecla,
+                      onTap: () => _tecla(tecla),
+                    ),
                   ),
                   if (tecla != fila.last) const SizedBox(width: 8),
                 ],
@@ -183,12 +387,50 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
             ),
             const SizedBox(height: 8),
           ],
-          GlassButton(
-            label: '+ Sumar',
-            icon: Icons.add_rounded,
-            fontSize: 14,
-            padding: const EdgeInsets.symmetric(vertical: 11),
-            onPressed: _entradaValor > 0 ? () => _tecla('+') : null,
+          // Barra de operaciones crystal-glass (4 botones táctiles grandes).
+          Row(
+            children: [
+              Expanded(
+                child: _TeclaOperacion(
+                  key: const ValueKey('manual-op-+'),
+                  label: '+',
+                  nombre: 'Sumar',
+                  activa: operadorActivo == '+',
+                  onTap: _puedeOperar ? () => _tecla('+') : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _TeclaOperacion(
+                  key: const ValueKey('manual-op--'),
+                  label: '-',
+                  nombre: 'Restar',
+                  activa: operadorActivo == '-',
+                  onTap: _puedeOperar ? () => _tecla('-') : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _TeclaOperacion(
+                  key: const ValueKey('manual-op-÷'),
+                  label: '÷',
+                  nombre: 'Dividir',
+                  activa: operadorActivo == '÷',
+                  onTap: _puedeOperar ? () => _tecla('÷') : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _TeclaOperacion(
+                  key: const ValueKey('manual-op-='),
+                  label: '=',
+                  nombre: 'Calcular',
+                  semantica: 'Calcular resultado',
+                  destacada: true,
+                  onTap: _puedeIgual ? () => _tecla('=') : null,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           GlassButton(
@@ -197,7 +439,7 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
             primary: true,
             fontSize: 15.5,
             padding: const EdgeInsets.symmetric(vertical: 15),
-            onPressed: _total > 0 ? _agregar : null,
+            onPressed: _puedeAgregar ? _agregar : null,
           ),
         ],
       ),
@@ -205,8 +447,113 @@ class _ManualAmountPadState extends State<ManualAmountPad> {
   }
 }
 
+class _TeclaOperacion extends StatelessWidget {
+  const _TeclaOperacion({
+    super.key,
+    required this.label,
+    required this.nombre,
+    required this.onTap,
+    this.semantica,
+    this.activa = false,
+    this.destacada = false,
+  });
+
+  final String label;
+  final String nombre;
+  final String? semantica;
+  final VoidCallback? onTap;
+  final bool activa;
+  final bool destacada;
+
+  @override
+  Widget build(BuildContext context) {
+    final habilitado = onTap != null;
+    final resaltada = activa || destacada;
+    final ayuda = semantica ?? nombre;
+    final gradiente = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: resaltada
+          ? const [Color(0xFF3E646A), Color(0xFF23484E)]
+          : const [Color(0xFF2A5056), Color(0xFF1A3A3F)],
+    );
+    final colorBorde = resaltada
+        ? AppTheme.sand.withValues(alpha: 0.85)
+        : AppTheme.glassBorder;
+    final colorTexto = resaltada ? AppTheme.sand : AppTheme.sandLight;
+
+    return Semantics(
+      button: true,
+      enabled: habilitado,
+      label: ayuda,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: ayuda,
+        child: Opacity(
+          opacity: habilitado ? 1 : 0.42,
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onTap,
+              splashColor: AppTheme.accent.withValues(alpha: 0.16),
+              highlightColor: AppTheme.accent.withValues(alpha: 0.08),
+              child: Ink(
+                height: 54,
+                decoration: BoxDecoration(
+                  gradient: gradiente,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: colorBorde),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.18),
+                      blurRadius: 6,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 23,
+                        height: 1.0,
+                        fontWeight: FontWeight.w800,
+                        color: colorTexto,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        nombre,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          height: 1.0,
+                          fontWeight: FontWeight.w700,
+                          color: colorTexto.withValues(alpha: 0.82),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Tecla extends StatelessWidget {
-  const _Tecla({required this.label, required this.onTap});
+  const _Tecla({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;

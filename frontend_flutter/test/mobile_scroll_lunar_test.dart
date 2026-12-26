@@ -1230,7 +1230,7 @@ void main() {
       await tester.tap(find.text(tecla).first);
       await tester.pump();
     }
-    await tester.tap(find.text('+ Sumar'));
+    await tester.tap(find.byKey(const ValueKey('manual-op-+')));
     await tester.pump();
     for (final tecla in ['2', '2']) {
       await tester.tap(find.text(tecla).first);
@@ -1239,7 +1239,7 @@ void main() {
     expect(find.text('\$37.00'), findsOneWidget);
 
     // Se confirma el 22 acumulado antes de teclear el siguiente precio.
-    await tester.tap(find.text('+ Sumar'));
+    await tester.tap(find.byKey(const ValueKey('manual-op-+')));
     await tester.pump();
 
     // Punto decimal y borrar: 8.5 -> 8. -> 8
