@@ -44,6 +44,7 @@ import '../widgets/landscape_background.dart';
 import '../widgets/mode_banners.dart';
 import '../widgets/product_card.dart';
 import '../widgets/scan_button.dart';
+import '../widgets/version_badge.dart';
 import 'deudores_screen.dart';
 import 'food_screen.dart';
 import 'hardware_screen.dart';
@@ -1232,6 +1233,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         item('idioma', Icons.language_rounded, AppSettings.t('idioma_region')),
         item('guia', Icons.help_outline_rounded, AppSettings.t('ver_guia')),
         item('salir', Icons.logout_rounded, AppSettings.t('cerrar_sesion')),
+        appVersionMenuItem(),
       ],
       child: const GlassIcon(
         icon: Icons.settings_outlined,

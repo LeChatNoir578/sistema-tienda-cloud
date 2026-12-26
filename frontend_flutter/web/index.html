@@ -19,6 +19,9 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="MaLife: punto de venta para tienda, comida y rancho.">
+  <!-- Mantener sincronizado con AppVersion (lib/config/app_version.dart) y pubspec.yaml. -->
+  <meta name="app-version" content="2.50.0">
+  <meta name="app-build" content="2">
   <meta name="theme-color" content="#132E32">
   <meta name="color-scheme" content="dark">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
@@ -80,6 +83,88 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // Auto-actualización de MaLife Web: limpia service workers/cachés de builds
+    // anteriores, versiona bootstrap y main.dart.js, y recarga si el servidor
+    // ya publicó una versión distinta a la compilada en esta página.
+    (function () {
+      var APP_VERSION = '2.50.0';
+      var APP_BUILD = '2';
+      window.__MALIFE_APP_VERSION__ = APP_VERSION;
+      window.__MALIFE_BUILD__ = APP_BUILD;
+
+      function versioned(url) {
+        var sep = url.indexOf('?') === -1 ? '?' : '&';
+        return url + sep + 'v=' + encodeURIComponent(APP_VERSION);
+      }
+
+      function withTimeout(promise, ms) {
+        return Promise.race([
+          promise,
+          new Promise(function (resolve) { setTimeout(resolve, ms); })
+        ]);
+      }
+
+      // 1) Quita service workers (Flutter lo deprecó) y cachés viejas.
+      function limpiarCacheVieja() {
+        var tareas = [];
+        try {
+          if ('serviceWorker' in navigator) {
+            tareas.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (reg) {
+                  return reg.unregister().catch(function () {});
+                }));
+              }).catch(function () {})
+            );
+          }
+        } catch (e) {}
+        try {
+          if (window.caches && window.caches.keys) {
+            tareas.push(
+              window.caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (key) {
+                  return window.caches.delete(key).catch(function () {});
+                }));
+              }).catch(function () {})
+            );
+          }
+        } catch (e) {}
+        return Promise.all(tareas).catch(function () {});
+      }
+
+      // 2) Si version.json del servidor difiere, recarga una sola vez sin caché.
+      function verificarVersionServidor() {
+        if (!window.fetch) return;
+        fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (remoto) {
+            if (!remoto || !remoto.version) return;
+            if (String(remoto.version) === APP_VERSION) return;
+            var clave = 'malife_version_recarga';
+            try {
+              if (sessionStorage.getItem(clave) === String(remoto.version)) return;
+              sessionStorage.setItem(clave, String(remoto.version));
+            } catch (e) {}
+            var url = new URL(window.location.href);
+            url.searchParams.set('v', String(remoto.version));
+            url.searchParams.set('t', String(Date.now()));
+            window.location.replace(url.toString());
+          })
+          .catch(function () {});
+      }
+
+      // 3) Carga bootstrap versionado; él versiona también main.dart.js.
+      function cargarFlutter() {
+        var script = document.createElement('script');
+        script.src = versioned('flutter_bootstrap.js');
+        script.async = true;
+        document.body.appendChild(script);
+        verificarVersionServidor();
+      }
+
+      withTimeout(limpiarCacheVieja(), 600).then(cargarFlutter);
+    })();
+  </script>
 </body>
 </html>

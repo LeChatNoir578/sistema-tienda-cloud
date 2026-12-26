@@ -65,6 +65,11 @@ services:
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
+      # Evita que el navegador/CDN sirva index.html, bootstrap o main.dart.js
+      # de un build anterior; las URLs versionadas fuerzan descarga nueva.
+      - path: /*
+        name: Cache-Control
+        value: "no-cache, no-store, must-revalidate"
     routes:
       - type: rewrite
         source: /*

@@ -30,6 +30,7 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/mode_banners.dart';
+import '../widgets/version_badge.dart';
 import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
 import 'food_screen.dart';
@@ -874,6 +875,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
               ),
               _ajuste('guia', Icons.help_outline_rounded, 'Ver guía rápida'),
               _ajuste('salir', Icons.logout_rounded, 'Cerrar sesión'),
+              appVersionMenuItem(),
             ],
             child: const GlassIcon(
               icon: Icons.settings_outlined,

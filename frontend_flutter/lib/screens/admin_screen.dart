@@ -15,6 +15,7 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import '../widgets/version_badge.dart';
 import 'dashboard_screen.dart';
 import 'food_screen.dart';
 import 'hardware_screen.dart';
@@ -561,6 +562,8 @@ class _AdminScreenState extends State<AdminScreen> {
                     _ => _buildTiendas(),
                   },
                 ),
+                const SizedBox(height: 6),
+                const AppVersionLabel(),
               ],
             ),
           ),
