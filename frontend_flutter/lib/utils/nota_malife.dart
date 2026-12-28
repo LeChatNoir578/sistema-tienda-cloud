@@ -16,7 +16,7 @@ class NotaMalifeArchivo {
   final DateTime? fecha;
 
   /// Renglones normalizados con el esquema nativo (`nombre`, `cantidad`,
-  /// `precio_compra`, `precio_venta`, `codigo_barras`, `categoria`).
+  /// `precio_compra`, `precio_venta`, `barcode`, `categoria`).
   final List<Map<String, dynamic>> items;
 }
 
@@ -39,7 +39,7 @@ String _texto(dynamic valor) => (valor ?? '').toString().trim();
 /// Valida el archivo y devuelve sus renglones listos para el importador.
 ///
 /// Acepta el esquema nativo (`proveedor`, `fecha`, `productos` con `nombre`,
-/// `cantidad`, `precio_compra`, `precio_venta`, `codigo_barras`, `categoria`)
+/// `cantidad`, `precio_compra`, `precio_venta`, `barcode`, `categoria`)
 /// y también el esquema anterior en inglés para no romper notas ya generadas.
 ///
 /// Lanza [FormatException] con un mensaje mostrable al usuario si el archivo
@@ -86,7 +86,7 @@ NotaMalifeArchivo leerNotaMalife(String contenido) {
           fila['sale_price'] ??
           fila['suggested_price'],
     );
-    final codigo = _texto(fila['codigo_barras'] ?? fila['barcode']);
+    final codigo = _texto(fila['barcode'] ?? fila['barcode']);
     final categoria = _texto(fila['categoria'] ?? fila['category']);
     final subtotal = _doubleOpcional(fila['subtotal']);
     items.add(<String, dynamic>{
@@ -94,7 +94,7 @@ NotaMalifeArchivo leerNotaMalife(String contenido) {
       'cantidad': cantidad,
       'precio_compra': compra,
       'precio_venta': venta,
-      'codigo_barras': codigo.isEmpty ? null : codigo,
+      'barcode': codigo.isEmpty ? null : codigo,
       'categoria': categoria.isEmpty ? null : categoria,
       'subtotal': subtotal ?? (cantidad * compra),
     });

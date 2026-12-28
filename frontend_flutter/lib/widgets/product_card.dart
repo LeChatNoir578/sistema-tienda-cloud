@@ -101,12 +101,12 @@ class ProductCard extends StatelessWidget {
                   icon: Icons.qr_code_scanner_rounded,
                   size: 36,
                   iconSize: 17,
-                  color: (producto.codigoBarras == null ||
-                          producto.codigoBarras!.trim().isEmpty)
+                  color: (producto.barcode == null ||
+                          producto.barcode!.trim().isEmpty)
                       ? AppTheme.amber
                       : AppTheme.mint,
-                  tooltip: (producto.codigoBarras == null ||
-                          producto.codigoBarras!.trim().isEmpty)
+                  tooltip: (producto.barcode == null ||
+                          producto.barcode!.trim().isEmpty)
                       ? 'Asignar código de barras'
                       : 'Cambiar código de barras',
                   onPressed: ajustando ? null : onAsignarCodigo,
@@ -172,10 +172,10 @@ class ProductCard extends StatelessWidget {
                       onChanged: onCambiarCategoria!,
                       onCreate: onCrearCategoria,
                     ),
-              if (producto.codigoBarras != null &&
-                  producto.codigoBarras!.trim().isNotEmpty)
+              if (producto.barcode != null &&
+                  producto.barcode!.trim().isNotEmpty)
                 GlassChip(
-                  label: producto.codigoBarras!,
+                  label: producto.barcode!,
                   icon: Icons.qr_code_2_rounded,
                   color: AppTheme.mint,
                   fontSize: 11,

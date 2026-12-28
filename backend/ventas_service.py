@@ -42,7 +42,7 @@ def _items_para_guardar(items: list[FacturaItem]) -> list[dict[str, Any]]:
         resultado.append(
             {
                 "producto_id": item.producto_id,
-                "codigo_barras": item.codigo_barras,
+                "barcode": item.barcode,
                 "nombre": item.nombre,
                 "cantidad": item.cantidad,
                 "precio_unitario": precio,

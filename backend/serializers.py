@@ -10,6 +10,9 @@ def doc_to_api(document: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     if document is None:
         return None
     data = dict(document)
+    # Documentos viejos guardaban el código en ``codigo_barras``.
+    if "codigo_barras" in data and "barcode" not in data:
+        data["barcode"] = data.pop("codigo_barras")
     object_id = data.pop("_id", None)
     if object_id is not None:
         data["id"] = str(object_id)

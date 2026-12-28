@@ -91,7 +91,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   void initState() {
     super.initState();
     _nombre = TextEditingController(text: widget.producto.nombre);
-    _codigo = TextEditingController(text: widget.producto.codigoBarras ?? '');
+    _codigo = TextEditingController(text: widget.producto.barcode ?? '');
     _precio = TextEditingController(
       text: widget.producto.precioVenta <= 0
           ? ''
@@ -143,7 +143,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
     try {
       final actualizado = await widget.api.actualizarProducto(
         widget.producto.id,
-        codigoBarras: limpio,
+        barcode: limpio,
       );
       if (!mounted) return;
       Navigator.of(
@@ -208,7 +208,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
       final actualizado = await widget.api.actualizarProducto(
         widget.producto.id,
         nombre: _nombre.text.trim(),
-        codigoBarras: codigo.isEmpty ? null : codigo,
+        barcode: codigo.isEmpty ? null : codigo,
         precioVenta: precio,
         cantidad: _cantidad,
         categoria: _categoria,

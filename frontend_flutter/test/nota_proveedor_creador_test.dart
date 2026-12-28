@@ -94,7 +94,7 @@ void main() {
       expect(productos[0]['cantidad'], 2);
       expect(productos[0]['precio_compra'], 23);
       expect(productos[0]['precio_venta'], 34.0);
-      expect(productos[0]['codigo_barras'], isNull);
+      expect(productos[0]['barcode'], isNull);
       expect(productos[0]['categoria'], 'General / Otros');
       expect(productos[0]['subtotal'], 46.0);
       expect(productos[1]['precio_venta'], isNull);
@@ -126,7 +126,7 @@ void main() {
       expect(archivo.items[0]['precio_compra'], 23);
       expect(archivo.items[0]['precio_venta'], 34);
       expect(archivo.items[0]['categoria'], 'General / Otros');
-      expect(archivo.items[1]['codigo_barras'], isNull);
+      expect(archivo.items[1]['barcode'], isNull);
 
       // PDF en memoria, con título, datos del proveedor, tabla, total y
       // pie de página.
@@ -165,7 +165,7 @@ void main() {
             'cantidad': 12,
             'precio_compra': 10,
             'precio_venta': 15,
-            'codigo_barras': '7501234567890',
+            'barcode': '7501234567890',
             'categoria': 'Coca-Cola',
           },
         ],
@@ -175,7 +175,7 @@ void main() {
     expect(nativo.supplier, 'Distribuidora');
     expect(nativo.items.single['nombre'], 'Coca 600');
     expect(nativo.items.single['precio_venta'], 15);
-    expect(nativo.items.single['codigo_barras'], '7501234567890');
+    expect(nativo.items.single['barcode'], '7501234567890');
     expect(nativo.items.single['categoria'], 'Coca-Cola');
 
     final legacy = leerNotaMalife(
@@ -782,7 +782,7 @@ void main() {
             cantidad: 12,
             costo: 10,
             precioVenta: 15,
-            codigoBarras: '7501234567890',
+            barcode: '7501234567890',
             categoria: 'Coca-Cola',
             productoId: 'p1',
             productoNombre: 'Coca-Cola 600',

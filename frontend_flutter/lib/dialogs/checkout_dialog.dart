@@ -786,7 +786,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 )
               : FacturaItem(
                   productoId: item.producto.id,
-                  codigoBarras: item.producto.codigoBarras,
+                  barcode: item.producto.barcode,
                   nombre: item.producto.nombre,
                   cantidad: item.cantidad,
                   precioUnitario: item.producto.precioVenta,

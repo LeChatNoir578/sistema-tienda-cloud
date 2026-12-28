@@ -13,6 +13,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from ..auditoria import registrar_auditoria
+from ..barcodes import get_barcode
 from ..database import get_db
 from ..ferreteria_service import filtro_anaqueles
 from ..idempotencia import duplicado, recordar, respuesta_previa
@@ -50,12 +51,12 @@ def _now() -> datetime:
 
 def _texto_busqueda(
     nombre: str,
-    codigo_barras: Optional[str],
+    barcode: Optional[str],
     categoria: str,
     especificaciones: Any = None,
 ) -> str:
     """Campo desnormalizado para buscar también dentro de las especificaciones."""
-    partes: list[str] = [nombre, codigo_barras or "", categoria]
+    partes: list[str] = [nombre, barcode or "", categoria]
     if isinstance(especificaciones, dict):
         for clave, valor in especificaciones.items():
             partes.extend([str(clave), str(valor)])
@@ -97,7 +98,7 @@ async def _buscar_por_codigo(
     productos = get_db().productos
     for variante in _variantes_codigo(codigo):
         documento = await productos.find_one(
-            {"tienda_id": tienda_id, "codigo_barras": variante}
+            {"tienda_id": tienda_id, "barcode": variante}
         )
         if documento is not None:
             return documento
@@ -106,7 +107,7 @@ async def _buscar_por_codigo(
         documento = await productos.find_one(
             {
                 "tienda_id": tienda_id,
-                "codigo_barras": {"$regex": patron, "$options": "i"},
+                "barcode": {"$regex": patron, "$options": "i"},
             }
         )
         if documento is not None:
@@ -302,7 +303,7 @@ async def listar_productos(
             {
                 "$or": [
                     {"nombre": {"$regex": patron, "$options": "i"}},
-                    {"codigo_barras": {"$regex": patron, "$options": "i"}},
+                    {"barcode": {"$regex": patron, "$options": "i"}},
                     {"busqueda": {"$regex": patron, "$options": "i"}},
                     {"especificaciones": {"$regex": patron, "$options": "i"}},
                     {"categoria": {"$regex": patron, "$options": "i"}},
@@ -372,7 +373,7 @@ async def alta_express(
                 )
             )
 
-    existente = await _buscar_por_codigo(payload.codigo_barras, tienda_id)
+    existente = await _buscar_por_codigo(payload.barcode, tienda_id)
     if existente is not None:
         actualizado = await _incrementar_existente(
             productos, existente, tienda_id, ahora, payload.nombre
@@ -394,14 +395,14 @@ async def alta_express(
     documento = {
         "tienda_id": tienda_id,
         "nombre": payload.nombre,
-        "codigo_barras": payload.codigo_barras,
+        "barcode": payload.barcode,
         "cantidad": 1,
         "precio_venta": 0.0,
         "categoria": categoria,
         "especificaciones": especificaciones,
         "needs_completion": True,
         "busqueda": _texto_busqueda(
-            payload.nombre, payload.codigo_barras, categoria, especificaciones
+            payload.nombre, payload.barcode, categoria, especificaciones
         ),
         "client_tx_id": payload.client_tx_id,
         "modulo": payload.modulo,
@@ -412,7 +413,7 @@ async def alta_express(
         resultado = await productos.insert_one(documento)
     except DuplicateKeyError:
         # Otra lectura ganó la carrera: se comporta como código existente.
-        existente = await _buscar_por_codigo(payload.codigo_barras, tienda_id)
+        existente = await _buscar_por_codigo(payload.barcode, tienda_id)
         if existente is None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -514,7 +515,7 @@ async def crear_producto(
     documento = {
         "tienda_id": tienda_id,
         "nombre": payload.nombre,
-        "codigo_barras": payload.codigo_barras,
+        "barcode": payload.barcode,
         "cantidad": payload.cantidad,
         "precio_venta": precio,
         "categoria": payload.categoria,
@@ -535,7 +536,7 @@ async def crear_producto(
         "min_stock": payload.min_stock,
         "busqueda": _texto_busqueda(
             payload.nombre,
-            payload.codigo_barras,
+            payload.barcode,
             payload.categoria,
             payload.especificaciones,
         ),
@@ -597,13 +598,15 @@ async def actualizar_producto(
 
     if "nombre" in campos and payload.nombre is not None:
         cambios["nombre"] = payload.nombre
-    if "codigo_barras" in campos:
-        nuevo_codigo = payload.codigo_barras
-        if nuevo_codigo and nuevo_codigo != actual.get("codigo_barras"):
+    # Nunca se borra el código por omisión: sólo un valor no vacío lo
+    # reemplaza. Enviar null/"" se ignora para no perder el código existente.
+    if "barcode" in campos and payload.barcode:
+        nuevo_codigo = payload.barcode
+        if nuevo_codigo != get_barcode(actual):
             duplicado = await productos.find_one(
                 {
                     "tienda_id": tienda_id,
-                    "codigo_barras": nuevo_codigo,
+                    "barcode": nuevo_codigo,
                     "_id": {"$ne": oid},
                 },
                 {"_id": 1, "nombre": 1},
@@ -614,7 +617,7 @@ async def actualizar_producto(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"El código ya está registrado en: {nombre_dup}.",
                 )
-        cambios["codigo_barras"] = nuevo_codigo
+        cambios["barcode"] = nuevo_codigo
     es_libre = bool(
         cambios.get("is_free_item", actual.get("is_free_item", False))
     )
@@ -654,7 +657,7 @@ async def actualizar_producto(
         return ProductoOut(**doc_to_api(actual))
 
     nombre = cambios.get("nombre", actual.get("nombre", ""))
-    codigo = cambios.get("codigo_barras", actual.get("codigo_barras"))
+    codigo = cambios.get("barcode", get_barcode(actual))
     categoria = cambios.get("categoria", actual.get("categoria", CATEGORIA_GENERAL))
     especificaciones = cambios.get(
         "especificaciones", actual.get("especificaciones")
@@ -785,7 +788,7 @@ async def eliminar_producto(
         details={
             "producto": eliminado.get("nombre"),
             "producto_id": str(oid),
-            "codigo_barras": eliminado.get("codigo_barras"),
+            "barcode": get_barcode(eliminado),
             "precio": eliminado.get("precio_venta"),
         },
     )

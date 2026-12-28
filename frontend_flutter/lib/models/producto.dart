@@ -8,7 +8,7 @@ class Producto {
     required this.cantidad,
     required this.precioVenta,
     required this.categoria,
-    this.codigoBarras,
+    this.barcode,
     this.especificaciones,
     this.needsCompletion = false,
     this.isFreeItem = false,
@@ -27,7 +27,7 @@ class Producto {
 
   final String id;
   final String nombre;
-  final String? codigoBarras;
+  final String? barcode;
   final int cantidad;
   final double precioVenta;
   final String categoria;
@@ -58,7 +58,7 @@ class Producto {
     return Producto(
       id: (json['id'] ?? '').toString(),
       nombre: (json['nombre'] ?? 'Sin nombre').toString(),
-      codigoBarras: json['codigo_barras'] as String?,
+      barcode: json['barcode'] as String?,
       cantidad: (json['cantidad'] as num?)?.toInt() ?? 0,
       precioVenta: (json['precio_venta'] as num?)?.toDouble() ?? 0,
       categoria: (json['categoria'] ?? '').toString().trim().isEmpty
@@ -93,7 +93,7 @@ class Producto {
     return Producto(
       id: id,
       nombre: nombre,
-      codigoBarras: codigoBarras,
+      barcode: barcode,
       cantidad: cantidad ?? this.cantidad,
       precioVenta: precioVenta ?? this.precioVenta,
       categoria: categoria,
@@ -158,7 +158,7 @@ class ProductoInput {
     required this.cantidad,
     required this.precioVenta,
     required this.categoria,
-    this.codigoBarras,
+    this.barcode,
     this.especificaciones,
     this.isFreeItem = false,
     this.sku,
@@ -174,7 +174,7 @@ class ProductoInput {
   });
 
   final String nombre;
-  final String? codigoBarras;
+  final String? barcode;
   final int cantidad;
   final double precioVenta;
   final String categoria;
@@ -194,7 +194,7 @@ class ProductoInput {
   Map<String, dynamic> toJson() {
     return {
       'nombre': nombre,
-      'codigo_barras': codigoBarras,
+      'barcode': barcode,
       'cantidad': cantidad,
       'precio_venta': precioVenta,
       'categoria': categoria,
@@ -255,13 +255,13 @@ class FacturaItem {
     required this.cantidad,
     required this.precioUnitario,
     this.productoId,
-    this.codigoBarras,
+    this.barcode,
     this.isFreeItem = false,
     this.pesoKg,
   });
 
   final String? productoId;
-  final String? codigoBarras;
+  final String? barcode;
   final String nombre;
   final int cantidad;
   final double precioUnitario;
@@ -277,10 +277,13 @@ class FacturaItem {
       cantidad: (json['cantidad'] as num?)?.toInt() ?? 0,
       precioUnitario: (json['precio_unitario'] as num?)?.toDouble() ?? 0,
       isFreeItem:
-          json['is_free_item'] as bool? ?? json['isFreeItem'] as bool? ?? false,
+          (json['is_free_item'] ?? json['isFreeItem'] ?? false) as bool,
       pesoKg:
           (json['peso_kg'] as num?)?.toDouble() ??
           (json['pesoKg'] as num?)?.toDouble(),
+      barcode: (json['barcode'] ?? '').toString().trim().isEmpty
+          ? null
+          : (json['barcode'] ?? '').toString(),
     );
   }
 
@@ -290,8 +293,8 @@ class FacturaItem {
       'nombre': nombre,
       'cantidad': cantidad,
       'precio_unitario': precioUnitario,
-      if (codigoBarras != null && codigoBarras!.isNotEmpty)
-        'barcode': codigoBarras,
+      if (barcode != null && barcode!.isNotEmpty)
+        'barcode': barcode,
       'is_free_item': isFreeItem,
       if (pesoKg != null) 'peso_kg': pesoKg,
     };

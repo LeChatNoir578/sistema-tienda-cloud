@@ -201,7 +201,7 @@ class _InvoicePreviewCardState extends State<InvoicePreviewCard> {
   Widget _fila(_FilaNota fila, int index) {
     final sinPrecio = fila.precio.text.trim().isEmpty;
     final acento = AppTheme.accentActual;
-    final codigo = (fila.base.codigoBarras ?? '').trim();
+    final codigo = (fila.base.barcode ?? '').trim();
     final categoria = (fila.base.categoria ?? '').trim();
     return Opacity(
       opacity: fila.incluida ? 1 : 0.55,

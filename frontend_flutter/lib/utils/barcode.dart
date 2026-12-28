@@ -170,7 +170,7 @@ Producto? searchLocalCatalog(List<Producto> productos, String codigo) {
     return null;
   }
   for (final producto in productos) {
-    final guardado = cleanBarcode(producto.codigoBarras ?? '');
+    final guardado = cleanBarcode(producto.barcode ?? '');
     if (guardado.isEmpty) {
       continue;
     }

@@ -12,6 +12,7 @@ from typing import Any, Callable
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
+from ..barcodes import get_barcode
 from ..database import get_db
 from ..dependencies import get_current_tienda, get_current_user, require_owner
 from ..models import MensajeOut
@@ -169,7 +170,7 @@ COLUMNAS_CSV: dict[
         ["nombre", "codigo", "categoria", "especificaciones", "precio"],
         lambda d: [
             d.get("nombre", ""),
-            d.get("codigo_barras") or "",
+            get_barcode(d) or "",
             d.get("categoria", ""),
             _especificaciones(d),
             d.get("precio_venta", 0),

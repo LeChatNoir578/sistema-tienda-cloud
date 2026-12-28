@@ -76,14 +76,14 @@ Map<String, dynamic> construirNotaProveedorJson({
       .where((item) => item.name.trim().isNotEmpty)
       .map((item) {
         final subtotal = _redondear2(item.quantity * item.unitCost);
-        final codigo = (item.codigoBarras ?? '').trim();
+        final codigo = (item.barcode ?? '').trim();
         final categoria = (item.categoria ?? '').trim();
         return <String, dynamic>{
           'nombre': item.name.trim(),
           'cantidad': item.quantity,
           'precio_compra': item.unitCost,
           'precio_venta': item.suggestedPrice,
-          'codigo_barras': codigo.isEmpty ? null : codigo,
+          'barcode': codigo.isEmpty ? null : codigo,
           'categoria': categoria.isEmpty ? kCategoriaGeneral : categoria,
           'subtotal': subtotal,
         };

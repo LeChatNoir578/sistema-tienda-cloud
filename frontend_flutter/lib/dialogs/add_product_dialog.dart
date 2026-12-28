@@ -137,7 +137,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
       final creado = await widget.api.crearProducto(
         ProductoInput(
           nombre: _nombre.text.trim(),
-          codigoBarras: _codigo.text.trim().isEmpty
+          barcode: _codigo.text.trim().isEmpty
               ? null
               : _codigo.text.trim(),
           cantidad: cantidad,
@@ -157,7 +157,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
       if (error.statusCode == 408 || error.statusCode == 503) {
         await OfflineQueue.instance.enqueue('create_product', {
           'nombre': _nombre.text.trim(),
-          'codigo_barras': _codigo.text.trim().isEmpty
+          'barcode': _codigo.text.trim().isEmpty
               ? null
               : _codigo.text.trim(),
           'cantidad': cantidad,
@@ -332,8 +332,8 @@ class _AddProductDialogState extends State<AddProductDialog> {
                           if (local.cantidad != null) {
                             _cantidad.text = '${local.cantidad}';
                           }
-                          if (local.codigoBarras != null) {
-                            _codigo.text = local.codigoBarras!;
+                          if (local.barcode != null) {
+                            _codigo.text = local.barcode!;
                           }
                           if (local.categoria != null) {
                             _categoria = local.categoria!;

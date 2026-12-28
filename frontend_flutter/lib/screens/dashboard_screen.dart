@@ -203,7 +203,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       final filtrados = _soloSinCodigo
           ? productos
-              .where((p) => (p.codigoBarras ?? '').trim().isEmpty)
+              .where((p) => (p.barcode ?? '').trim().isEmpty)
               .toList()
           : productos;
       // Conteo discreto de productos pendientes de precio.
@@ -507,7 +507,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (_soloPendientes && !producto.faltaPrecio) {
       return false;
     }
-    if (_soloSinCodigo && (producto.codigoBarras ?? '').trim().isNotEmpty) {
+    if (_soloSinCodigo && (producto.barcode ?? '').trim().isNotEmpty) {
       return false;
     }
     final categoria = _categoriaFiltro?.trim().toLowerCase();
@@ -518,7 +518,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final termino = _searchController.text.trim().toLowerCase();
     if (termino.isNotEmpty) {
       final texto =
-          '${producto.nombre} ${producto.codigoBarras ?? ''} '
+          '${producto.nombre} ${producto.barcode ?? ''} '
                   '${producto.categoria} ${producto.especificacionesTexto}'
               .toLowerCase();
       if (!texto.contains(termino)) {
@@ -540,7 +540,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       final actualizado = await _api.actualizarProducto(
         producto.id,
-        codigoBarras: codigo.trim(),
+        barcode: codigo.trim(),
       );
       if (!mounted) return;
       setState(() {

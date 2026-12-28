@@ -6,7 +6,7 @@ class NotaProveedorItem {
     this.costo = 0,
     this.sugerido,
     this.precioVenta = 0,
-    this.codigoBarras,
+    this.barcode,
     this.categoria,
     this.productoId,
     this.productoNombre,
@@ -18,7 +18,7 @@ class NotaProveedorItem {
   final double costo;
   final double? sugerido;
   final double precioVenta;
-  final String? codigoBarras;
+  final String? barcode;
   final String? categoria;
   final String? productoId;
   final String? productoNombre;
@@ -31,7 +31,7 @@ class NotaProveedorItem {
     double? cantidad,
     double? costo,
     double? precioVenta,
-    String? codigoBarras,
+    String? barcode,
     String? categoria,
   }) {
     return NotaProveedorItem(
@@ -40,7 +40,7 @@ class NotaProveedorItem {
       costo: costo ?? this.costo,
       sugerido: sugerido,
       precioVenta: precioVenta ?? this.precioVenta,
-      codigoBarras: codigoBarras ?? this.codigoBarras,
+      barcode: barcode ?? this.barcode,
       categoria: categoria ?? this.categoria,
       productoId: productoId,
       productoNombre: productoNombre,
@@ -49,7 +49,7 @@ class NotaProveedorItem {
   }
 
   factory NotaProveedorItem.fromJson(Map<String, dynamic> json) {
-    final codigo = (json['barcode'] ?? json['codigo_barras'] ?? '')
+    final codigo = (json['barcode'] ?? '')
         .toString()
         .trim();
     final categoria = (json['category'] ?? json['categoria'] ?? '')
@@ -72,7 +72,7 @@ class NotaProveedorItem {
           (json['sale_price'] as num?)?.toDouble() ??
           (json['precio_venta'] as num?)?.toDouble() ??
           0,
-      codigoBarras: codigo.isEmpty ? null : codigo,
+      barcode: codigo.isEmpty ? null : codigo,
       categoria: categoria.isEmpty ? null : categoria,
       productoId: json['matched_product_id']?.toString(),
       productoNombre: json['matched_product_name']?.toString(),
@@ -86,8 +86,8 @@ class NotaProveedorItem {
     'unit_cost': costo,
     'sale_price': precioVenta,
     'matched_product_id': productoId,
-    if (codigoBarras != null && codigoBarras!.trim().isNotEmpty)
-      'barcode': codigoBarras!.trim(),
+    if (barcode != null && barcode!.trim().isNotEmpty)
+      'barcode': barcode!.trim(),
     if (categoria != null && categoria!.trim().isNotEmpty)
       'category': categoria!.trim(),
   };
@@ -128,7 +128,7 @@ class NotaCreadorItem {
     this.unitCost = 0,
     this.suggestedPrice,
     this.subtotal = 0,
-    this.codigoBarras,
+    this.barcode,
     this.categoria,
   });
 
@@ -137,7 +137,7 @@ class NotaCreadorItem {
   final double unitCost;
   final double? suggestedPrice;
   final double subtotal;
-  final String? codigoBarras;
+  final String? barcode;
   final String? categoria;
 
   factory NotaCreadorItem.fromJson(Map<String, dynamic> json) {
@@ -155,8 +155,8 @@ class NotaCreadorItem {
           (json['suggested_price'] as num?)?.toDouble() ??
           (json['precio_venta'] as num?)?.toDouble(),
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0,
-      codigoBarras:
-          (json['codigo_barras'] ?? json['barcode'])?.toString().trim(),
+      barcode:
+          (json['barcode'] ?? '').toString().trim(),
       categoria:
           (json['categoria'] ?? json['category'])?.toString().trim(),
     );

@@ -113,7 +113,7 @@ async def _registrar_abono_en_corte(
         "items": [
             {
                 "producto_id": None,
-                "codigo_barras": None,
+                "barcode": None,
                 "nombre": f"Abono fiado · {nombre}",
                 "cantidad": 1,
                 "precio_unitario": monto,

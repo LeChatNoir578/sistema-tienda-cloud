@@ -510,7 +510,7 @@ class ApiService {
   /// Si el código ya existe el backend suma `+1` a las existencias y devuelve
   /// `action: "incremented"`; si es nuevo lo crea sin precio (`"created"`).
   Future<AltaExpressResult> altaExpress({
-    required String codigoBarras,
+    required String barcode,
     required String nombre,
     String especificaciones = '',
     String? categoria,
@@ -519,7 +519,7 @@ class ApiService {
       'POST',
       '/productos/express',
       body: {
-        'barcode': codigoBarras.trim(),
+        'barcode': barcode.trim(),
         'name': nombre.trim(),
         if (especificaciones.trim().isNotEmpty)
           'specifications': especificaciones.trim(),
@@ -541,7 +541,7 @@ class ApiService {
   Future<Producto> actualizarProducto(
     String id, {
     String? nombre,
-    String? codigoBarras,
+    String? barcode,
     double? precioVenta,
     int? cantidad,
     String? categoria,
@@ -553,7 +553,6 @@ class ApiService {
   }) async {
     final body = <String, dynamic>{
       'nombre': ?nombre,
-      'codigo_barras': ?codigoBarras,
       'precio_venta': ?precioVenta,
       'cantidad': ?cantidad,
       'categoria': ?categoria,
@@ -565,6 +564,11 @@ class ApiService {
       if (especificaciones != null || limpiarEspecificaciones)
         'especificaciones': especificaciones,
     };
+    // Sólo se envía `barcode` cuando cambió: enviar `null`/vacío sin querer
+    // borraría el código de barras del producto existente.
+    if (barcode != null) {
+      body['barcode'] = barcode;
+    }
     final data = await _request('PUT', '/productos/$id', body: body);
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al editar el producto.');
@@ -619,7 +623,7 @@ class ApiService {
       if (data is List) {
         for (final raw in data.whereType<Map>()) {
           final json = Map<String, dynamic>.from(raw);
-          final barcode = (json['codigo_barras'] ?? '').toString();
+          final barcode = (json['barcode'] ?? '').toString();
           if (barcode.isEmpty) {
             continue;
           }

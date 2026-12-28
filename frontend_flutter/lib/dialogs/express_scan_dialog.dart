@@ -255,7 +255,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
       if (existente != null) {
         // Código ya registrado: +1 y seguir escaneando.
         final resultado = await widget.api.altaExpress(
-          codigoBarras: limpio,
+          barcode: limpio,
           nombre: existente.nombre,
         );
         if (!mounted) {
@@ -350,7 +350,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
 
     try {
       final resultado = await widget.api.altaExpress(
-        codigoBarras: codigo,
+        barcode: codigo,
         nombre: nombre,
         especificaciones: _especificaciones.text.trim(),
         categoria: _categoria,
@@ -993,7 +993,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
                               fontSize: 10.5,
                             ),
                             Text(
-                              producto.codigoBarras ?? 'Sin código',
+                              producto.barcode ?? 'Sin código',
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 color: AppTheme.mint,

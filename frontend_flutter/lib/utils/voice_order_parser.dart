@@ -424,21 +424,21 @@ class ProductDictation {
     this.nombre,
     this.precio,
     this.cantidad,
-    this.codigoBarras,
+    this.barcode,
     this.categoria,
   });
 
   final String? nombre;
   final double? precio;
   final int? cantidad;
-  final String? codigoBarras;
+  final String? barcode;
   final String? categoria;
 
   bool get vacio =>
       (nombre ?? '').isEmpty &&
       precio == null &&
       cantidad == null &&
-      codigoBarras == null &&
+      barcode == null &&
       categoria == null;
 }
 
@@ -544,7 +544,7 @@ ProductDictation parseProductDictation(
     nombre: nombre.isEmpty ? null : nombre,
     precio: precio,
     cantidad: cantidad,
-    codigoBarras: codigo,
+    barcode: codigo,
     categoria: categoria,
   );
 }

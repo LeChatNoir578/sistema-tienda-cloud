@@ -79,7 +79,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
     }
     return _productos.where((producto) {
       return producto.nombre.toLowerCase().contains(term) ||
-          (producto.codigoBarras ?? '').toLowerCase().contains(term) ||
+          (producto.barcode ?? '').trim().toLowerCase().contains(term) ||
           producto.categoria.toLowerCase().contains(term) ||
           producto.especificacionesTexto.toLowerCase().contains(term);
     }).toList();
@@ -589,9 +589,9 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                       color: AppTheme.stockColor(producto.cantidad),
                     ),
                   ),
-                  if (producto.codigoBarras != null)
+                  if (producto.barcode != null)
                     Text(
-                      producto.codigoBarras!,
+                      producto.barcode!,
                       style: TextStyle(
                         fontSize: 9.5,
                         color: AppColors.cautiousBlue.withValues(alpha: 0.45),

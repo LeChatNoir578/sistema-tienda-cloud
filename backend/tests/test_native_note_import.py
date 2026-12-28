@@ -77,7 +77,7 @@ class PrevisualizarNotaNativaTests(unittest.IsolatedAsyncioTestCase):
             {
                 "_id": oid_codigo,
                 "nombre": "Nombre anterior",
-                "codigo_barras": "7501234567890",
+                "barcode": "7501234567890",
             },
             {"_id": oid_nombre, "nombre": "Galletas Marías"},
         ]
@@ -90,7 +90,7 @@ class PrevisualizarNotaNativaTests(unittest.IsolatedAsyncioTestCase):
                     "cantidad": 12,
                     "precio_compra": 10,
                     "precio_venta": 15,
-                    "codigo_barras": "7501234567890",
+                    "barcode": "7501234567890",
                     "categoria": "Coca-Cola",
                 },
                 {
@@ -105,7 +105,7 @@ class PrevisualizarNotaNativaTests(unittest.IsolatedAsyncioTestCase):
                     "cantidad": 2,
                     "precio_compra": 4,
                     "precio_venta": 6,
-                    "codigo_barras": "999",
+                    "barcode": "999",
                     "categoria": "Novedades",
                 },
             ],
@@ -158,7 +158,7 @@ class AplicarNotaBulkTests(unittest.IsolatedAsyncioTestCase):
             "_id": ObjectId(),
             "tienda_id": "tienda1",
             "nombre": "Coca 600",
-            "codigo_barras": "7501",
+            "barcode": "7501",
             "cantidad": 3,
             "precio_venta": 10.0,
             "categoria": "Coca-Cola",
@@ -168,7 +168,7 @@ class AplicarNotaBulkTests(unittest.IsolatedAsyncioTestCase):
             "_id": ObjectId(),
             "tienda_id": "tienda1",
             "nombre": "Galletas Marías",
-            "codigo_barras": None,
+            "barcode": None,
             "cantidad": 1,
             "precio_venta": 6.0,
             "categoria": "Galletas Gamesa",
@@ -186,7 +186,7 @@ class AplicarNotaBulkTests(unittest.IsolatedAsyncioTestCase):
                 "cantidad": 12,
                 "precio_compra": 10,
                 "precio_venta": 15,
-                "codigo_barras": "7501",
+                "barcode": "7501",
                 "categoria": "Coca-Cola",
             },
             {
@@ -200,7 +200,7 @@ class AplicarNotaBulkTests(unittest.IsolatedAsyncioTestCase):
                 "cantidad": 4,
                 "precio_compra": 2,
                 "precio_venta": 3.5,
-                "codigo_barras": "9999",
+                "barcode": "9999",
                 "categoria": "Novedades",
             },
         ]
@@ -232,7 +232,7 @@ class AplicarNotaBulkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(nuevo["nombre"], "Producto nuevo")
         self.assertEqual(nuevo["cantidad"], 4)
         self.assertEqual(nuevo["precio_venta"], 3.5)
-        self.assertEqual(nuevo["codigo_barras"], "9999")
+        self.assertEqual(nuevo["barcode"], "9999")
         self.assertEqual(nuevo["categoria"], "Novedades")
         self.assertEqual(nuevo["tienda_id"], "tienda1")
 

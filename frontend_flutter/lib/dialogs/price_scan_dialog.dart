@@ -636,9 +636,9 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                     label: producto.categoria,
                     icon: Icons.label_outline_rounded,
                   ),
-                  if (producto.codigoBarras != null)
+                  if (producto.barcode != null)
                     GlassChip(
-                      label: producto.codigoBarras!,
+                      label: producto.barcode!,
                       icon: Icons.qr_code_2_rounded,
                     ),
                 ],

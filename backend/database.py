@@ -13,6 +13,7 @@ from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import DuplicateKeyError
 
 from . import config
+from .barcodes import normalizar_barcode
 from .security import hash_password
 
 logger = logging.getLogger("sistema_tienda.database")
@@ -71,7 +72,11 @@ def get_db() -> AsyncIOMotorDatabase:
 async def _drop_legacy_indexes(db: AsyncIOMotorDatabase) -> None:
     """Elimina índices globales que impedirían datos iguales entre negocios."""
     legacy = {
-        "productos": ("ux_productos_codigo_barras",),
+        "productos": (
+            "ux_productos_codigo_barras",
+            "ux_productos_tienda_codigo_barras",
+            "ix_productos_codigo_barras_sparse",
+        ),
         "facturas": ("ux_facturas_folio",),
         "ventas_cuentas": ("ux_ventas_cuentas_folio",),
         "categories": (
@@ -96,6 +101,33 @@ async def _drop_legacy_indexes(db: AsyncIOMotorDatabase) -> None:
                         nombre_coleccion,
                         exc,
                     )
+
+
+async def _backfill_barcodes(db: AsyncIOMotorDatabase) -> None:
+    """Migra documentos viejos: lee ``codigo_barras`` y guarda en ``barcode``."""
+    try:
+        coleccion = db.productos
+        documentos = await coleccion.find(
+            {
+                "$or": [
+                    {"barcode": {"$exists": False}},
+                    {"codigo_barras": {"$exists": True}},
+                ]
+            },
+            {"codigo_barras": 1},
+        ).to_list(None)
+        for doc in documentos:
+            if "codigo_barras" not in doc:
+                continue
+            valor = doc.get("codigo_barras")
+            barcode = normalizar_barcode(valor) if valor is not None else None
+            update: dict[str, Any] = {"$set": {"barcode": barcode}}
+            update["$unset"] = {"codigo_barras": ""}
+            await coleccion.update_one(
+                {"_id": doc["_id"]}, update
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudo migrar codigos de barras: %s", exc)
 
 
 async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
@@ -123,15 +155,15 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         name="ix_productos_tienda_actualizado",
     )
     await db.productos.create_index(
-        [("tienda_id", ASCENDING), ("codigo_barras", ASCENDING)],
+        [("tienda_id", ASCENDING), ("barcode", ASCENDING)],
         unique=True,
-        name="ux_productos_tienda_codigo_barras",
-        partialFilterExpression={"codigo_barras": {"$type": "string"}},
+        name="ux_productos_tienda_barcode",
+        partialFilterExpression={"barcode": {"$type": "string"}},
     )
     # Búsqueda directa por código: índice sparse (sin campos vacíos/nulos).
     await db.productos.create_index(
-        "codigo_barras",
-        name="ix_productos_codigo_barras_sparse",
+        "barcode",
+        name="ix_productos_barcode_sparse",
         sparse=True,
     )
     # Ferretería: filtro y conteo de productos por anaquel.
@@ -638,6 +670,7 @@ async def init_db() -> AsyncIOMotorDatabase:
     await _backfill_tienda_id(db, tienda_id)
     await _backfill_categorias(db)
     await _drop_legacy_indexes(db)
+    await _backfill_barcodes(db)
     await _create_indexes(db)
     await _backfill_roles(db)
     await _backfill_tiendas(db)

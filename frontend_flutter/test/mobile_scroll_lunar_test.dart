@@ -246,7 +246,7 @@ void main() {
             {
               'id': '64b00000000000000000001',
               'nombre': 'Refresco Lunar',
-              'codigo_barras': '7501055300011',
+              'barcode': '7501055300011',
               'cantidad': 9,
               'precio_venta': 18.5,
               'categoria': 'Coca-Cola',
@@ -449,7 +449,7 @@ void main() {
           jsonEncode({
             'id': '64b00000000000000000009',
             'nombre': enviado!['nombre'],
-            'codigo_barras': null,
+            'barcode': null,
             'cantidad': enviado!['cantidad'],
             'precio_venta': enviado!['precio_venta'],
             'categoria': enviado!['categoria'],
@@ -528,7 +528,7 @@ void main() {
     var producto = {
       'id': '64b00000000000000000001',
       'nombre': 'Paleta',
-      'codigo_barras': 'P-1',
+      'barcode': 'P-1',
       'cantidad': 5,
       'precio_venta': 10,
       'categoria': 'General / Otros',
@@ -687,7 +687,7 @@ void main() {
             {
               'id': '64b00000000000000000001',
               'nombre': 'Chicles',
-              'codigo_barras': '7501000000001',
+              'barcode': '7501000000001',
               'cantidad': 60,
               'precio_venta': 2,
               'categoria': 'Chicles en general',
@@ -796,7 +796,7 @@ void main() {
         {
           'id': '64b0000000000000000000${i.toString().padLeft(2, '0')}',
           'nombre': 'Producto $i',
-          'codigo_barras': 'COD-$i',
+          'barcode': 'COD-$i',
           'cantidad': 8,
           'precio_venta': 10 + i,
           'categoria': 'General / Otros',
@@ -2799,7 +2799,7 @@ void main() {
       Producto.fromJson({
         'id': 'p1',
         'nombre': 'Refresco',
-        'codigo_barras': '036000291452',
+        'barcode': '036000291452',
         'cantidad': 5,
         'precio_venta': 10,
       }),
@@ -2917,7 +2917,7 @@ void main() {
       'vidrio codigo 7501055300011 categoria focos',
       categorias: ['Focos', 'Bebidas'],
     );
-    expect(d3.codigoBarras, '7501055300011');
+    expect(d3.barcode, '7501055300011');
     expect(d3.categoria, 'Focos');
     expect(d3.nombre, 'vidrio');
 

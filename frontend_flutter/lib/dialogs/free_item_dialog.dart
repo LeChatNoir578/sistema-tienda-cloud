@@ -148,7 +148,7 @@ class _FreeItemDialogState extends State<FreeItemDialog> {
                 ? _precioKgValor
                 : resultado.monto,
             categoria: 'Producto libre',
-            codigoBarras: null,
+            barcode: null,
             isFreeItem: true,
           ),
         );

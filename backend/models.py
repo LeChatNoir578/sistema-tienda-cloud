@@ -223,7 +223,11 @@ class EmpleadoOut(BaseModel):
 class ProductoCreate(BaseModel):
     nombre: str = Field(min_length=1, max_length=160)
     client_tx_id: Optional[str] = Field(default=None, max_length=80)
-    codigo_barras: Optional[str] = Field(default=None, max_length=80)
+    barcode: Optional[str] = Field(
+        default=None,
+        max_length=80,
+        validation_alias=AliasChoices("barcode", "codigo_barras"),
+    )
     cantidad: int = Field(default=1, ge=0, le=10_000_000)
     precio_venta: float = Field(default=0.0, ge=0, le=100_000_000)
     categoria: str = Field(default=CATEGORIA_GENERAL, max_length=80)
@@ -252,11 +256,13 @@ class ProductoCreate(BaseModel):
             raise ValueError("El nombre no puede estar vacío")
         return value
 
-    @field_validator("codigo_barras")
+    @field_validator("barcode", mode="before")
     @classmethod
-    def _codigo_limpio(cls, value: Optional[str]) -> Optional[str]:
+    def _codigo_limpio(cls, value: Any) -> Optional[str]:
         if value is None:
             return None
+        if not isinstance(value, str):
+            value = str(value)
         value = value.strip()
         return value or None
 
@@ -290,7 +296,7 @@ class ProductoOut(BaseModel):
 
     id: str
     nombre: str
-    codigo_barras: Optional[str] = None
+    barcode: Optional[str] = None
     cantidad: float
     precio_venta: float
     categoria: str
@@ -318,7 +324,11 @@ class ProductoExpressRequest(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    codigo_barras: str = Field(alias="barcode", min_length=1, max_length=80)
+    barcode: str = Field(
+        min_length=1,
+        max_length=80,
+        validation_alias=AliasChoices("barcode", "codigo_barras"),
+    )
     nombre: str = Field(alias="name", min_length=1, max_length=160)
     client_tx_id: Optional[str] = Field(default=None, max_length=80)
     modulo: Optional[Literal["retail", "food", "livestock", "hardware"]] = None
@@ -327,9 +337,13 @@ class ProductoExpressRequest(BaseModel):
         default=None, alias="category", max_length=80
     )
 
-    @field_validator("codigo_barras")
+    @field_validator("barcode", mode="before")
     @classmethod
-    def _codigo_limpio(cls, value: str) -> str:
+    def _codigo_limpio(cls, value: Any) -> str:
+        if value is None:
+            raise ValueError("El código de barras no puede estar vacío")
+        if not isinstance(value, str):
+            value = str(value)
         value = value.strip()
         if not value:
             raise ValueError("El código de barras no puede estar vacío")
@@ -362,8 +376,10 @@ class ProductoUpdate(BaseModel):
     nombre: Optional[str] = Field(
         default=None, alias="name", min_length=1, max_length=160
     )
-    codigo_barras: Optional[str] = Field(
-        default=None, alias="barcode", max_length=80
+    barcode: Optional[str] = Field(
+        default=None,
+        max_length=80,
+        validation_alias=AliasChoices("barcode", "codigo_barras"),
     )
     precio_venta: Optional[float] = Field(
         default=None, alias="price", ge=0, le=100_000_000
@@ -401,11 +417,13 @@ class ProductoUpdate(BaseModel):
             raise ValueError("El nombre no puede estar vacío")
         return value
 
-    @field_validator("codigo_barras")
+    @field_validator("barcode", mode="before")
     @classmethod
-    def _codigo_limpio(cls, value: Optional[str]) -> Optional[str]:
+    def _codigo_limpio(cls, value: Any) -> Optional[str]:
         if value is None:
             return None
+        if not isinstance(value, str):
+            value = str(value)
         return value.strip() or None
 
     @field_validator("especificaciones", mode="before")
@@ -476,9 +494,20 @@ class FacturaItem(BaseModel):
     cantidad: int = Field(ge=1, le=10_000_000)
     precio_unitario: float = Field(ge=0, le=100_000_000)
 
-    codigo_barras: Optional[str] = Field(
-        default=None, alias="barcode", max_length=80
+    barcode: Optional[str] = Field(
+        default=None,
+        max_length=80,
+        validation_alias=AliasChoices("barcode", "codigo_barras"),
     )
+
+    @field_validator("barcode", mode="before")
+    @classmethod
+    def _codigo_limpio(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            value = str(value)
+        return value.strip() or None
 
     # Producto libre / a granel: no se descuenta inventario ni se exige código.
     is_free_item: bool = Field(

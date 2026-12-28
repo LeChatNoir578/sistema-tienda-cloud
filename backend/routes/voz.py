@@ -23,6 +23,7 @@ from pymongo.errors import DuplicateKeyError
 
 from .. import config
 from ..auditoria import registrar_auditoria
+from ..barcodes import normalizar_barcode
 from ..database import get_db
 from ..dependencies import (
     filtro_modo,
@@ -2358,7 +2359,7 @@ async def _preparar_producto_agente(
         "business_mode": modo,
         "modulo": modo,
         "nombre": nombre,
-        "codigo_barras": p.get("barcode") or p.get("codigo_barras"),
+        "barcode": normalizar_barcode(p.get("barcode") or p.get("codigo_barras")),
         "cantidad": cantidad,
         "precio_venta": precio,
         "categoria": categoria_texto,

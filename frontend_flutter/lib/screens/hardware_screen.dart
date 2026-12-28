@@ -342,7 +342,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
     if (!mounted || codigo == null || codigo.trim().isEmpty) return;
     try {
       final actualizado = await _api.actualizarProductoCampos(producto.id, {
-        'codigo_barras': codigo.trim(),
+        'barcode': codigo.trim(),
       });
       if (!mounted) return;
       setState(() {
@@ -1525,7 +1525,7 @@ class _ProductoHardwareCard extends StatelessWidget {
                         textColor: AppTheme.ivory,
                         fontSize: 9.5,
                       ),
-                    if ((producto.codigoBarras ?? '').trim().isEmpty)
+                    if ((producto.barcode ?? '').trim().isEmpty)
                       const GlassChip(
                         label: 'Sin código',
                         icon: Icons.qr_code_scanner_rounded,
@@ -1535,7 +1535,7 @@ class _ProductoHardwareCard extends StatelessWidget {
                       )
                     else
                       GlassChip(
-                        label: _recorte(producto.codigoBarras!.trim(), 22),
+                        label: _recorte(producto.barcode!.trim(), 22),
                         icon: Icons.qr_code_2_rounded,
                         color: AppTheme.mint,
                         fontSize: 9.5,
@@ -1549,10 +1549,10 @@ class _ProductoHardwareCard extends StatelessWidget {
                   icon: Icons.qr_code_scanner_rounded,
                   size: 32,
                   iconSize: 16,
-                  color: (producto.codigoBarras ?? '').trim().isEmpty
+                  color: (producto.barcode ?? '').trim().isEmpty
                       ? AppTheme.amber
                       : AppTheme.mint,
-                  tooltip: (producto.codigoBarras ?? '').trim().isEmpty
+                  tooltip: (producto.barcode ?? '').trim().isEmpty
                       ? 'Asignar código de barras'
                       : 'Cambiar código de barras',
                   onPressed: onAsignarCodigo,
@@ -2261,7 +2261,7 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
           : producto.precioVenta.toStringAsFixed(2);
       _cantidad.text = producto.cantidad.toString();
       _proveedor.text = producto.proveedor ?? '';
-      _codigo.text = producto.codigoBarras ?? '';
+      _codigo.text = producto.barcode ?? '';
       _minimo.text = producto.minimo == null
           ? ''
           : producto.minimo!.toStringAsFixed(1);
@@ -2314,7 +2314,7 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
     try {
       final actualizado = await widget.api.actualizarProductoCampos(
         producto.id,
-        {'codigo_barras': limpio},
+        {'barcode': limpio},
       );
       if (!mounted) return;
       Navigator.of(context).pop(
@@ -2420,13 +2420,12 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
             unidad: _unidad,
             proveedor: _texto(_proveedor),
             minimo: parseDecimal(_minimo.text),
-            codigoBarras: _texto(_codigo),
+            barcode: _texto(_codigo),
             modulo: 'hardware',
           ),
         );
       } else {
-        guardado = await widget.api
-            .actualizarProductoCampos(widget.producto!.id, {
+        final cambios = <String, dynamic>{
               'nombre': _nombre.text.trim(),
               'cantidad': cantidad,
               'precio_venta': precio,
@@ -2439,8 +2438,13 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
               'unit_type': _unidad,
               'supplier': _texto(_proveedor),
               'min_stock': parseDecimal(_minimo.text),
-              'codigo_barras': _texto(_codigo),
-            });
+            };
+        final codigoEditar = _texto(_codigo);
+        if (codigoEditar != null) {
+          cambios['barcode'] = codigoEditar;
+        }
+        guardado = await widget.api
+            .actualizarProductoCampos(widget.producto!.id, cambios);
       }
       if (!mounted) return;
       Navigator.of(context).pop(_ResultadoProductoHardware.updated(guardado));
@@ -2799,7 +2803,7 @@ class _NuevaCotizacionDialogState extends State<_NuevaCotizacionDialog> {
         .where(
           (p) =>
               p.nombre.toLowerCase().contains(term) ||
-              (p.codigoBarras ?? '').toLowerCase().contains(term) ||
+              (p.barcode ?? '').trim().toLowerCase().contains(term) ||
               (p.marca ?? '').toLowerCase().contains(term),
         )
         .take(20)

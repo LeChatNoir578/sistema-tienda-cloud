@@ -31,6 +31,7 @@ from pymongo import InsertOne, UpdateOne
 
 from .. import config
 from ..auditoria import registrar_auditoria
+from ..barcodes import get_barcode
 from ..database import get_db
 from ..dependencies import (
     get_current_modo,
@@ -157,7 +158,7 @@ def _codigo_normalizado(valor: Any) -> Optional[str]:
 def _coincide_codigo(codigo: Optional[str], producto: dict[str, Any]) -> bool:
     if not codigo:
         return False
-    candidato = _codigo_normalizado(producto.get("codigo_barras"))
+    candidato = _codigo_normalizado(get_barcode(producto))
     if not candidato:
         return False
     if candidato == codigo:
@@ -204,7 +205,7 @@ async def _productos(tienda_id: str, modo: str) -> list[dict[str, Any]]:
     return await (
         get_db()
         .productos.find(
-            _filtro_productos(tienda_id, modo), {"nombre": 1, "codigo_barras": 1}
+            _filtro_productos(tienda_id, modo), {"nombre": 1, "barcode": 1}
         )
         .limit(500)
         .to_list(None)
@@ -609,7 +610,7 @@ async def _buscar_producto_aplicar(
             if not valor:
                 continue
             actual = await db.productos.find_one(
-                {"tienda_id": tienda_id, "codigo_barras": valor}
+                {"tienda_id": tienda_id, "barcode": valor}
             )
             if actual is not None:
                 return actual
@@ -683,9 +684,9 @@ async def aplicar_nota(
                     cambios["precio_venta"] = precio_nuevo
                     cambios["needs_completion"] = False
                 if codigo and not str(
-                    actual.get("codigo_barras") or ""
+                    get_barcode(actual) or ""
                 ).strip():
-                    cambios["codigo_barras"] = codigo
+                    cambios["barcode"] = codigo
                 if categoria and not str(
                     actual.get("categoria") or ""
                 ).strip():
@@ -709,7 +710,7 @@ async def aplicar_nota(
             "store_id": tienda_id,
             "business_mode": modo,
             "nombre": nombre,
-            "codigo_barras": codigo,
+            "barcode": codigo,
             "cantidad": cantidad,
             "precio_venta": precio_nuevo,
             "categoria": categoria,
