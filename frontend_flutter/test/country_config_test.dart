@@ -31,6 +31,22 @@ void main() {
     expect(countryConfigs['PA']!.currencySymbol, r'$');
     expect(countryConfigs['NI']!.currencySymbol, r'C$');
 
+    expect(CountryConfig.of('MX').currencyName, 'Peso mexicano');
+    expect(CountryConfig.of('GT').currencyName, 'Quetzal');
+    expect(CountryConfig.of('SV').currencyName, 'Dólar estadounidense');
+    expect(CountryConfig.of('HN').currencyName, 'Lempira');
+    expect(CountryConfig.of('CR').currencyName, 'Colón costarricense');
+    expect(CountryConfig.of('PA').currencyName, 'Balboa / Dólar');
+    expect(CountryConfig.of('NI').currencyName, 'Córdoba');
+    expect(
+      CountryConfig.of('GT').monedaAutomatica,
+      'Moneda automática: Q (Quetzal)',
+    );
+    expect(
+      CountryConfig.of('NI').monedaAutomatica,
+      r'Moneda automática: C$ (Córdoba)',
+    );
+
     expect(CountryConfig.of('MX').labels.store, 'Tienda');
     expect(CountryConfig.of('MX').labels.food, 'Comida');
     expect(CountryConfig.of('CR').labels.store, 'Pulpería');

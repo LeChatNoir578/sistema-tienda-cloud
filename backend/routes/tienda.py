@@ -164,15 +164,6 @@ REGIONALES = (
     "timezone",
 )
 
-# Campos regionales que se sincronizan con los defaults del país elegido.
-CAMPOS_PAIS = (
-    "currency_code",
-    "currency_symbol",
-    "country_phone_code",
-    "timezone",
-)
-
-
 def _regionales(tienda: dict) -> dict:
     return regionales_de_tienda(tienda)
 
@@ -249,11 +240,14 @@ async def cambiar_settings(
     if not cambios:
         return await ver_settings(tienda_id=tienda_id)
 
-    # Al cambiar de país se aplican sus valores regionales, salvo que el
-    # mismo payload envíe explícitamente un valor distinto.
+    # Al cambiar de país, la moneda y su símbolo siempre se derivan del país
+    # para evitar inconsistencias. Lada y zona solo se reemplazan si no
+    # llegan explícitamente en el payload.
     if payload.country is not None:
         base = defaults_country(payload.country)
-        for campo in CAMPOS_PAIS:
+        cambios["currency_code"] = base["currency_code"]
+        cambios["currency_symbol"] = base["currency_symbol"]
+        for campo in ("country_phone_code", "timezone"):
             if getattr(payload, campo) is None:
                 cambios[campo] = base[campo]
 

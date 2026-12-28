@@ -1113,7 +1113,7 @@ class StoreSettingsUpdate(BaseModel):
     country: Optional[CountryCode] = None
     language: Optional[Literal["es", "en", "ur"]] = None
     currency_code: Optional[
-        Literal["MXN", "PKR", "USD", "GTQ", "HNL", "CRC", "PAB"]
+        Literal["MXN", "PKR", "USD", "GTQ", "HNL", "CRC", "PAB", "NIO"]
     ] = None
     currency_symbol: Optional[str] = Field(default=None, max_length=8)
     country_phone_code: Optional[str] = Field(default=None, max_length=6)

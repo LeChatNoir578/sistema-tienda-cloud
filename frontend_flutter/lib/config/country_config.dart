@@ -39,6 +39,7 @@ class CountryConfig {
     required this.code,
     required this.name,
     required this.currencyCode,
+    required this.currencyName,
     required this.currencySymbol,
     required this.phoneCode,
     required this.timezone,
@@ -55,8 +56,15 @@ class CountryConfig {
   /// Código ISO de la moneda (MXN, GTQ, USD, HNL, CRC...).
   final String currencyCode;
 
+  /// Nombre legible de la moneda (ej. Quetzal, Córdoba).
+  final String currencyName;
+
   /// Símbolo de moneda que se muestra en totales y cobros.
   final String currencySymbol;
+
+  /// Etiqueta informativa de la moneda derivada automáticamente del país.
+  String get monedaAutomatica =>
+      'Moneda automática: $currencySymbol ($currencyName)';
 
   /// Lada telefónica del país (sin `+`).
   final String phoneCode;
@@ -79,6 +87,7 @@ class CountryConfig {
       code: 'MX',
       name: 'México',
       currencyCode: 'MXN',
+      currencyName: 'Peso mexicano',
       currencySymbol: r'$',
       phoneCode: '52',
       timezone: 'America/Mexico_City',
@@ -89,6 +98,7 @@ class CountryConfig {
       code: 'GT',
       name: 'Guatemala',
       currencyCode: 'GTQ',
+      currencyName: 'Quetzal',
       currencySymbol: 'Q',
       phoneCode: '502',
       timezone: 'America/Guatemala',
@@ -103,6 +113,7 @@ class CountryConfig {
       code: 'SV',
       name: 'El Salvador',
       currencyCode: 'USD',
+      currencyName: 'Dólar estadounidense',
       currencySymbol: r'$',
       phoneCode: '503',
       timezone: 'America/El_Salvador',
@@ -117,6 +128,7 @@ class CountryConfig {
       code: 'HN',
       name: 'Honduras',
       currencyCode: 'HNL',
+      currencyName: 'Lempira',
       currencySymbol: 'L',
       phoneCode: '504',
       timezone: 'America/Tegucigalpa',
@@ -131,6 +143,7 @@ class CountryConfig {
       code: 'CR',
       name: 'Costa Rica',
       currencyCode: 'CRC',
+      currencyName: 'Colón costarricense',
       currencySymbol: '₡',
       phoneCode: '506',
       timezone: 'America/Costa_Rica',
@@ -145,6 +158,7 @@ class CountryConfig {
       code: 'PA',
       name: 'Panamá',
       currencyCode: 'USD',
+      currencyName: 'Balboa / Dólar',
       currencySymbol: r'$',
       phoneCode: '507',
       timezone: 'America/Panama',
@@ -155,6 +169,7 @@ class CountryConfig {
       code: 'NI',
       name: 'Nicaragua',
       currencyCode: 'NIO',
+      currencyName: 'Córdoba',
       currencySymbol: r'C$',
       phoneCode: '505',
       timezone: 'America/Managua',

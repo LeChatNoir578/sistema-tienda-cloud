@@ -9,6 +9,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
+import '../widgets/country_auto_currency.dart';
 
 /// Selector de idioma y región (moneda, lada de WhatsApp y zona horaria).
 ///
@@ -52,14 +53,15 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
     final api = widget.api;
     if (api != null) {
       try {
-        await api.actualizarSettings({
+        // Solo se envía el país: el backend deriva moneda, símbolo, lada y
+        // zona horaria para evitar inconsistencias.
+        final respuesta = await api.actualizarSettings({
           'language': AppSettings.language,
           'country': AppSettings.country,
-          'currency_code': AppSettings.currencyCode,
-          'currency_symbol': AppSettings.currencySymbol,
-          'country_phone_code': AppSettings.countryPhoneCode,
-          'timezone': AppSettings.timezone,
         });
+        if (respuesta.isNotEmpty) {
+          await AppSettings.aplicarDelServidor(respuesta);
+        }
       } catch (_) {
         // El cambio local queda; se reintenta al iniciar sesión.
       }
@@ -71,6 +73,8 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final configPais = CountryConfig.byCode(_pais);
+    final acentoPais = configPais.accentColor ?? AppTheme.sand;
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -94,7 +98,7 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
                       icon: Icons.language_rounded,
                       size: 52,
                       iconSize: 26,
-                      color: AppTheme.sand,
+                      color: acentoPais,
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -132,7 +136,7 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                _Titulo(texto: 'MONEDA / PAÍS'),
+                _Titulo(texto: 'PAÍS'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -140,26 +144,34 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
                   children: [
                     for (final config in CountryConfig.all)
                       _Chip(
-                        label:
-                            '${config.name} (${config.currencyCode} '
-                            '${config.currencySymbol} · +${config.phoneCode})',
+                        label: config.name,
                         selected: _pais == config.code,
+                        accentColor: config.accentColor,
                         onTap: () => setState(() => _pais = config.code),
                       ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                CountryAutoCurrencyNote(config: configPais),
+                const SizedBox(height: 10),
+                CountryPreviewBanner(config: configPais),
                 const SizedBox(height: 12),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.schedule_rounded,
-                      size: 15,
-                      color: AppTheme.mint,
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.schedule_rounded,
+                        size: 15,
+                        color: AppTheme.mint,
+                      ),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Zona horaria: ${AppSettings.timezone}',
+                        'Zona horaria: ${configPais.timezone} '
+                        '· Lada +${configPais.phoneCode}',
                         style: const TextStyle(
                           fontSize: 11.5,
                           color: AppTheme.roseMuted,
@@ -223,14 +235,17 @@ class _Chip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.accentColor,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final Color? accentColor;
 
   @override
   Widget build(BuildContext context) {
+    final acento = accentColor ?? AppTheme.sand;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -240,11 +255,11 @@ class _Chip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
             color: selected
-                ? AppTheme.sand.withValues(alpha: 0.92)
+                ? acento.withValues(alpha: 0.92)
                 : const Color(0xCC1C3D42),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: selected ? AppTheme.sand : AppTheme.glassBorder,
+              color: selected ? acento : AppTheme.glassBorder,
             ),
           ),
           child: Text(

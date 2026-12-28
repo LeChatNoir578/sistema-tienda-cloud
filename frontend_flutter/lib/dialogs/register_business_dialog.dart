@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import '../widgets/country_auto_currency.dart';
 
 /// Modal para crear un negocio nuevo con su propio usuario administrador.
 ///
@@ -109,6 +110,8 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final configPais = CountryConfig.byCode(_pais);
+    final acentoPais = configPais.accentColor ?? AppTheme.accent;
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -134,7 +137,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         icon: Icons.add_business_rounded,
                         size: 52,
                         iconSize: 25,
-                        color: AppTheme.accent,
+                        color: acentoPais,
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -171,7 +174,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   ),
                   const SizedBox(height: 18),
                   Divider(
-                    color: AppColors.cautiousBlue.withValues(alpha: 0.12),
+                    color: acentoPais.withValues(alpha: 0.16),
                     height: 1,
                   ),
                   const SizedBox(height: 18),
@@ -197,7 +200,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         width: 150,
                         child: _ModoOpcion(
                           icon: Icons.storefront_outlined,
-                          label: AppSettings.t('modo_tienda_abarrotes'),
+                          label: configPais.labels.store,
                           modo: 'retail',
                           selected: _modo == 'retail',
                           onTap: () => setState(() => _modo = 'retail'),
@@ -207,7 +210,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         width: 150,
                         child: _ModoOpcion(
                           icon: Icons.restaurant_outlined,
-                          label: AppSettings.t('modo_comida_restaurante'),
+                          label: configPais.labels.food,
                           modo: 'food',
                           selected: _modo == 'food',
                           onTap: () => setState(() => _modo = 'food'),
@@ -242,7 +245,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'PAÍS / REGIÓN',
+                    'PAÍS',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -263,6 +266,10 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  CountryAutoCurrencyNote(config: configPais),
+                  const SizedBox(height: 10),
+                  CountryPreviewBanner(config: configPais),
                   const SizedBox(height: 14),
                   GlassTextField(
                     controller: _negocio,
@@ -496,7 +503,7 @@ class _PaisChip extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                '${config.name} · ${config.currencySymbol}',
+                config.name,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w600,

@@ -84,6 +84,8 @@ class CountryDefaultsTest(unittest.TestCase):
     def test_settings_y_admin_validan_country(self):
         self.assertEqual(StoreSettingsUpdate(country="cr").country, "CR")
         self.assertEqual(AdminCountryUpdate(country="pa").country, "PA")
+        self.assertEqual(StoreSettingsUpdate(country="ni").country, "NI")
+        self.assertEqual(StoreSettingsUpdate(currency_code="NIO").currency_code, "NIO")
         with self.assertRaises(ValidationError):
             StoreSettingsUpdate(country="ZZ")
 
@@ -151,8 +153,57 @@ class CountryRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(negocios.cambios["currency_code"], "CRC")
         self.assertEqual(negocios.cambios["currency_symbol"], "₡")
         self.assertEqual(negocios.cambios["country_phone_code"], "506")
+        self.assertEqual(negocios.cambios["timezone"], "America/Costa_Rica")
         self.assertEqual(salida["country"], "CR")
+        self.assertEqual(salida["currency_code"], "CRC")
         self.assertEqual(salida["currency_symbol"], "₡")
+
+    async def test_settings_deriva_moneda_del_pais_aunque_llegue_otra(self):
+        oid = ObjectId()
+        doc = {"_id": oid, "nombre": "Tienda NI", "country": "MX"}
+        negocios = _Negocios(doc)
+        db = SimpleNamespace(
+            negocios=negocios,
+            productos=SimpleNamespace(
+                count_documents=AsyncMock(return_value=0),
+                find_one=AsyncMock(return_value=None),
+            ),
+            ventas_cuentas=SimpleNamespace(count_documents=AsyncMock(return_value=0)),
+            usuarios=SimpleNamespace(count_documents=AsyncMock(return_value=0)),
+        )
+        from backend.routes import tienda as tienda_routes
+
+        with (
+            patch.object(tienda_routes, "get_db", return_value=db),
+            patch.object(
+                tienda_routes,
+                "datos_suscripcion",
+                new=AsyncMock(
+                    return_value={
+                        "subscription_status": "lifetime",
+                        "free_item_limit": 10,
+                        "subscription_expires_at": None,
+                        "subscription_record_count": 0,
+                    }
+                ),
+            ),
+        ):
+            salida = await tienda_routes.cambiar_settings(
+                StoreSettingsUpdate(
+                    country="NI",
+                    currency_code="USD",
+                    currency_symbol="Q",
+                ),
+                tienda_id=str(oid),
+                usuario={"role": "owner"},
+            )
+        self.assertEqual(negocios.cambios["country"], "NI")
+        self.assertEqual(negocios.cambios["currency_code"], "NIO")
+        self.assertEqual(negocios.cambios["currency_symbol"], "C$")
+        self.assertEqual(negocios.cambios["country_phone_code"], "505")
+        self.assertEqual(negocios.cambios["timezone"], "America/Managua")
+        self.assertEqual(salida["currency_code"], "NIO")
+        self.assertEqual(salida["currency_symbol"], "C$")
 
     async def test_admin_cambia_pais_y_registra_auditoria(self):
         oid = ObjectId()
@@ -183,6 +234,7 @@ class CountryRoutesTest(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIsInstance(salida, AdminTiendaOut)
         self.assertEqual(salida.country, "GT")
+        self.assertEqual(negocios.cambios["currency_code"], "GTQ")
         self.assertEqual(negocios.cambios["currency_symbol"], "Q")
         audit.assert_awaited_once()
         self.assertEqual(audit.await_args.args[0], "country_changed")
@@ -215,10 +267,12 @@ class CountryRoutesTest(unittest.IsolatedAsyncioTestCase):
             )
         doc = db.negocios.insert_one.await_args.args[0]
         self.assertEqual(doc["country"], "CR")
+        self.assertEqual(doc["currency_code"], "CRC")
         self.assertEqual(doc["currency_symbol"], "₡")
         self.assertEqual(doc["country_phone_code"], "506")
         self.assertEqual(doc["timezone"], "America/Costa_Rica")
         self.assertEqual(salida.country, "CR")
+        self.assertEqual(salida.currency_code, "CRC")
         self.assertEqual(salida.currency_symbol, "₡")
 
 
