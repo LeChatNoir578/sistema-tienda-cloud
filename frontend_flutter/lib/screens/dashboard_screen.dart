@@ -36,6 +36,7 @@ import '../utils/formatters.dart';
 import '../utils/importar_nota_malife.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/category_dropdown.dart';
+import '../widgets/country_ambient_animation.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/marca_icono.dart';
@@ -970,11 +971,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildTopBar() {
     final acentoPais = AppTheme.countryAccent;
     return GlassContainer(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: EdgeInsets.zero,
       borderRadius: 20,
       blur: 0,
-      child: Row(
+      child: Stack(
         children: [
+          const Positioned.fill(
+            child: ClipRRect(
+              borderRadius: BorderRadius.all(Radius.circular(20)),
+              child: CountryAmbientAnimation(),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
           Expanded(
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1068,6 +1079,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
           const SizedBox(width: 8),
           _buildAjustesMenu(),
+              ],
+            ),
+          ),
         ],
       ),
     );
