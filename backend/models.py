@@ -20,7 +20,7 @@ Especificaciones = Union[str, Dict[str, str]]
 CATEGORIA_GENERAL = "General / Otros"
 
 # Códigos ISO soportados para configurar la tienda por país.
-CountryCode = Literal["MX", "GT", "SV", "HN", "CR", "PA"]
+CountryCode = Literal["MX", "GT", "SV", "HN", "CR", "PA", "NI"]
 
 
 def _normalizar_pais(value: Any) -> Any:

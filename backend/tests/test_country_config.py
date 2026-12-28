@@ -29,6 +29,7 @@ class CountryDefaultsTest(unittest.TestCase):
             "HN": ("HNL", "L", "504", "America/Tegucigalpa"),
             "CR": ("CRC", "₡", "506", "America/Costa_Rica"),
             "PA": ("USD", "$", "507", "America/Panama"),
+            "NI": ("NIO", "C$", "505", "America/Managua"),
         }
         self.assertEqual(set(countries.COUNTRY_CODES), set(esperado))
         for codigo, (moneda, simbolo, lada, zona) in esperado.items():

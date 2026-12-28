@@ -46,7 +46,7 @@ class CountryConfig {
     this.accentColor,
   });
 
-  /// Código ISO de dos letras (`MX`, `GT`, `SV`, `HN`, `CR`, `PA`).
+  /// Código ISO de dos letras (`MX`, `GT`, `SV`, `HN`, `CR`, `PA`, `NI`).
   final String code;
 
   /// Nombre visible del país.
@@ -150,6 +150,20 @@ class CountryConfig {
       timezone: 'America/Panama',
       labels: CountryLabels(store: 'Tienda', food: 'Fonda', credit: 'Fiado'),
       accentColor: Color(0xFFFBBF24),
+    ),
+    'NI': CountryConfig(
+      code: 'NI',
+      name: 'Nicaragua',
+      currencyCode: 'NIO',
+      currencySymbol: r'C$',
+      phoneCode: '505',
+      timezone: 'America/Managua',
+      labels: CountryLabels(
+        store: 'Pulpería',
+        food: 'Comedor',
+        credit: 'Fiado',
+      ),
+      accentColor: Color(0xFF818CF8),
     ),
   };
 

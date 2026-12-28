@@ -21,14 +21,15 @@ void main() {
     );
   });
 
-  test('mapa central contiene los 6 países con moneda y etiquetas', () {
-    expect(CountryConfig.codes, ['MX', 'GT', 'SV', 'HN', 'CR', 'PA']);
+  test('mapa central contiene los países soportados con moneda y etiquetas', () {
+    expect(CountryConfig.codes, ['MX', 'GT', 'SV', 'HN', 'CR', 'PA', 'NI']);
     expect(countryConfigs['MX']!.currencySymbol, r'$');
     expect(countryConfigs['GT']!.currencySymbol, 'Q');
     expect(countryConfigs['SV']!.currencySymbol, r'$');
     expect(countryConfigs['HN']!.currencySymbol, 'L');
     expect(countryConfigs['CR']!.currencySymbol, '₡');
     expect(countryConfigs['PA']!.currencySymbol, r'$');
+    expect(countryConfigs['NI']!.currencySymbol, r'C$');
 
     expect(CountryConfig.of('MX').labels.store, 'Tienda');
     expect(CountryConfig.of('MX').labels.food, 'Comida');
@@ -41,6 +42,9 @@ void main() {
     expect(CountryConfig.of('HN').labels.food, 'Comedor');
     expect(CountryConfig.of('PA').labels.store, 'Tienda');
     expect(CountryConfig.of('PA').labels.food, 'Fonda');
+    expect(CountryConfig.of('NI').name, 'Nicaragua');
+    expect(CountryConfig.of('NI').labels.store, 'Pulpería');
+    expect(CountryConfig.of('NI').labels.food, 'Comedor');
     for (final config in CountryConfig.all) {
       expect(config.labels.credit, 'Fiado');
     }
@@ -50,6 +54,7 @@ void main() {
     expect(CountryConfig.of('HN').accentColor, const Color(0xFF2DD4BF));
     expect(CountryConfig.of('CR').accentColor, const Color(0xFFFB7185));
     expect(CountryConfig.of('PA').accentColor, const Color(0xFFFBBF24));
+    expect(CountryConfig.of('NI').accentColor, const Color(0xFF818CF8));
   });
 
   test('MX conserva apariencia, moneda y etiquetas por defecto', () async {
@@ -101,6 +106,17 @@ void main() {
     expect(modoNombre('retail'), 'Tienda');
     expect(modoNombre('food'), 'Fonda');
     expect(AppTheme.sand, const Color(0xFFFBBF24));
+
+    await AppSettings.aplicarPais('NI');
+    expect(AppSettings.country, 'NI');
+    expect(AppSettings.currencyCode, 'NIO');
+    expect(AppSettings.currencySymbol, r'C$');
+    expect(AppSettings.countryPhoneCode, '505');
+    expect(AppSettings.timezone, 'America/Managua');
+    expect(formatMoney(100), r'C$ 100.00');
+    expect(modoNombre('retail'), 'Pulpería');
+    expect(modoNombre('food'), 'Comedor');
+    expect(AppTheme.sand, const Color(0xFF818CF8));
   });
 
   test('configuración del servidor aplica country y persiste', () async {

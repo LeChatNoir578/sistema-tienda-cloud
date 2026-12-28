@@ -11,7 +11,7 @@ from typing import Any, Final
 
 DEFAULT_COUNTRY: Final = "MX"
 
-COUNTRY_CODES: Final = ("MX", "GT", "SV", "HN", "CR", "PA")
+COUNTRY_CODES: Final = ("MX", "GT", "SV", "HN", "CR", "PA", "NI")
 
 COUNTRY_DEFAULTS: Final[dict[str, dict[str, str]]] = {
     "MX": {
@@ -49,6 +49,12 @@ COUNTRY_DEFAULTS: Final[dict[str, dict[str, str]]] = {
         "currency_symbol": "$",
         "country_phone_code": "507",
         "timezone": "America/Panama",
+    },
+    "NI": {
+        "currency_code": "NIO",
+        "currency_symbol": "C$",
+        "country_phone_code": "505",
+        "timezone": "America/Managua",
     },
 }
 
