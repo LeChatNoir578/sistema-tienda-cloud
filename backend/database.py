@@ -238,6 +238,10 @@ async def _create_indexes(db: AsyncIOMotorDatabase) -> None:
         [("tienda_id", ASCENDING), ("father_id", ASCENDING)],
         name="ix_livestock_tienda_padre",
     )
+    await db.livestock.create_index(
+        [("tienda_id", ASCENDING), ("next_step_date", ASCENDING)],
+        name="ix_livestock_tienda_siguiente_paso",
+    )
     await db.ranch_supplies.create_index(
         [("tienda_id", ASCENDING), ("name", ASCENDING)],
         name="ix_ranch_supplies_tienda_nombre",

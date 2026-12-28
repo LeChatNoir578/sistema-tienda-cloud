@@ -1691,6 +1691,21 @@ class ApiService {
     return Lineaje.fromJson(Map<String, dynamic>.from(data));
   }
 
+  /// Árbol de descendencia completo (raíz → crías → nietos).
+  Future<ArbolAnimal> getArbolAnimal(String id) async {
+    final data = await _request('GET', '/livestock/$id/tree');
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida del árbol genealógico.');
+    }
+    try {
+      return ArbolGanadoRespuesta.fromJson(
+        Map<String, dynamic>.from(data),
+      ).raiz;
+    } on FormatException catch (error) {
+      throw ApiException(500, error.message);
+    }
+  }
+
   /// Crías (hijos) registradas de un animal.
   Future<(int, List<Cria>)> getCrias(String id) async {
     final data = await _request('GET', '/livestock/$id/offspring');

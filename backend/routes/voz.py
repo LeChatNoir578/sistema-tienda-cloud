@@ -2854,6 +2854,9 @@ async def _crear_animal_agente(
         "sex": sexo,
         "mother_id": None,
         "father_id": None,
+        "next_step": None,
+        "next_step_note": None,
+        "next_step_date": None,
         "created_at": ahora,
         "updated_at": ahora,
     }

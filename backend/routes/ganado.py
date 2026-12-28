@@ -21,6 +21,8 @@ from ..dependencies import (
 )
 from ..models import (
     AnimalCreate,
+    AnimalTreeOut,
+    AnimalTreeNodeOut,
     LineageOut,
     LineageParentOut,
     FacturaItem,
@@ -104,9 +106,54 @@ def _animal_out(doc: dict[str, Any], crias: int = 0) -> AnimalOut:
         sex=data.get("sex", "unknown"),
         mother_id=data.get("mother_id"),
         father_id=data.get("father_id"),
+        next_step=data.get("next_step"),
+        next_step_note=data.get("next_step_note"),
+        next_step_date=data.get("next_step_date"),
         offspring_count=crias,
         created_at=data.get("created_at"),
         updated_at=data.get("updated_at"),
+    )
+
+
+def _cria_out(doc: dict[str, Any]) -> CriaOut:
+    """Resumen de cría con foto y siguiente paso para el árbol/ficha."""
+    return CriaOut(
+        id=str(doc.get("_id", "")),
+        tag_id=doc.get("tag_id"),
+        species=doc.get("species", ""),
+        breed=doc.get("breed", ""),
+        sex=doc.get("sex", "unknown"),
+        birth_date=doc.get("birth_date"),
+        weight_kg=_r(doc.get("weight_kg", 0)),
+        photo_base64=doc.get("photo_base64"),
+        status=doc.get("status", "active"),
+        sale_price=(
+            _r(doc["sale_price"])
+            if doc.get("sale_price") is not None
+            else None
+        ),
+        next_step=doc.get("next_step"),
+        next_step_note=doc.get("next_step_note"),
+        next_step_date=doc.get("next_step_date"),
+    )
+
+
+def _nodo_arbol_out(doc: dict[str, Any], hijos: list[AnimalTreeNodeOut]) -> AnimalTreeNodeOut:
+    return AnimalTreeNodeOut(
+        id=str(doc.get("_id", "")),
+        tag_id=doc.get("tag_id"),
+        species=doc.get("species", "Borrego"),
+        breed=doc.get("breed", ""),
+        weight_kg=_r(doc.get("weight_kg", 0)),
+        birth_date=doc.get("birth_date"),
+        photo_base64=doc.get("photo_base64"),
+        status=doc.get("status", "active"),
+        sex=doc.get("sex", "unknown"),
+        next_step=doc.get("next_step"),
+        next_step_note=doc.get("next_step_note"),
+        next_step_date=doc.get("next_step_date"),
+        offspring_count=len(hijos),
+        children=hijos,
     )
 
 
@@ -273,24 +320,7 @@ async def crias_de_animal(
     )
     return CriasOut(
         total=len(documentos),
-        crias=[
-            CriaOut(
-                id=str(doc["_id"]),
-                tag_id=doc.get("tag_id"),
-                species=doc.get("species", ""),
-                breed=doc.get("breed", ""),
-                sex=doc.get("sex", "unknown"),
-                birth_date=doc.get("birth_date"),
-                weight_kg=_r(doc.get("weight_kg", 0)),
-                status=doc.get("status", "active"),
-                sale_price=(
-                    _r(doc["sale_price"])
-                    if doc.get("sale_price") is not None
-                    else None
-                ),
-            )
-            for doc in documentos
-        ],
+        crias=[_cria_out(doc) for doc in documentos],
     )
 
 
@@ -301,7 +331,12 @@ def _parent_out(doc: dict[str, Any]) -> LineageParentOut:
         species=doc.get("species", ""),
         breed=doc.get("breed", ""),
         sex=doc.get("sex", "unknown"),
+        birth_date=doc.get("birth_date"),
+        photo_base64=doc.get("photo_base64"),
         status=doc.get("status", "active"),
+        next_step=doc.get("next_step"),
+        next_step_note=doc.get("next_step_note"),
+        next_step_date=doc.get("next_step_date"),
     )
 
 
@@ -341,30 +376,70 @@ async def linaje_de_animal(
         .to_list(None)
     )
 
-    crias_out = [
-        CriaOut(
-            id=str(doc["_id"]),
-            tag_id=doc.get("tag_id"),
-            species=doc.get("species", ""),
-            breed=doc.get("breed", ""),
-            sex=doc.get("sex", "unknown"),
-            birth_date=doc.get("birth_date"),
-            weight_kg=_r(doc.get("weight_kg", 0)),
-            status=doc.get("status", "active"),
-            sale_price=(
-                _r(doc["sale_price"]) if doc.get("sale_price") is not None else None
-            ),
-        )
-        for doc in crias
-    ]
-
     crias_conteo = await _conteo_crias(tienda_id)
     return LineageOut(
         animal=_animal_out(animal, crias_conteo.get(animal_id, 0)),
         mother=_parent_out(madre) if madre else None,
         father=_parent_out(padre) if padre else None,
-        offspring=crias_out,
+        offspring=[_cria_out(doc) for doc in crias],
     )
+
+
+def _orden_arbol(doc: dict[str, Any]) -> tuple[str, str, str]:
+    nacimiento = doc.get("birth_date")
+    return (
+        nacimiento.isoformat() if nacimiento else "9999",
+        (doc.get("tag_id") or "").lower(),
+        str(doc.get("_id", "")),
+    )
+
+
+@_animales.get("/{animal_id}/tree", response_model=AnimalTreeOut)
+async def arbol_de_animal(
+    animal_id: str,
+    tienda_id: str = Depends(get_current_tienda),
+) -> AnimalTreeOut:
+    """Árbol de descendencia completo (raíz → crías → nietos) por ramas.
+
+    Usa una sola lectura del rancho y las relaciones existentes
+    ``mother_id`` / ``father_id`` para evitar N+1 consultas.
+    """
+    oid = object_id_or_400(animal_id)
+    db = get_db()
+    documentos = await db.livestock.find(_filtro_animales(tienda_id)).to_list(None)
+    por_id = {str(doc.get("_id")): doc for doc in documentos}
+    if str(oid) not in por_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Animal no encontrado"
+        )
+
+    hijos_por_padre: dict[str, list[str]] = {}
+    for doc in documentos:
+        hijo_id = str(doc.get("_id"))
+        for campo in ("mother_id", "father_id"):
+            padre_id = doc.get(campo)
+            if not padre_id:
+                continue
+            padre_id = str(padre_id)
+            if padre_id == hijo_id or padre_id not in por_id:
+                continue
+            lista = hijos_por_padre.setdefault(padre_id, [])
+            if hijo_id not in lista:
+                lista.append(hijo_id)
+    for lista in hijos_por_padre.values():
+        lista.sort(key=lambda hijo_id: _orden_arbol(por_id[hijo_id]))
+
+    def construir(doc: dict[str, Any], camino: frozenset[str]) -> AnimalTreeNodeOut:
+        nodo_id = str(doc.get("_id"))
+        hijos = [
+            construir(por_id[hijo_id], camino | {hijo_id})
+            for hijo_id in hijos_por_padre.get(nodo_id, [])
+            if hijo_id not in camino
+        ]
+        return _nodo_arbol_out(doc, hijos)
+
+    raiz_id = str(oid)
+    return AnimalTreeOut(root=construir(por_id[raiz_id], frozenset({raiz_id})))
 
 
 @_animales.post(
@@ -393,6 +468,9 @@ async def crear_animal(
         "sex": payload.sex,
         "mother_id": madre,
         "father_id": padre,
+        "next_step": payload.next_step,
+        "next_step_note": payload.next_step_note if payload.next_step else None,
+        "next_step_date": payload.next_step_date if payload.next_step else None,
         "created_at": ahora,
         "updated_at": ahora,
     }
@@ -442,6 +520,21 @@ async def actualizar_animal(
         cambios["father_id"] = await _validar_padre(
             "Padre", payload.father_id, tienda_id, propio=animal_id
         )
+    if any(
+        campo in campos
+        for campo in ("next_step", "next_step_note", "next_step_date")
+    ):
+        if "next_step" in campos:
+            cambios["next_step"] = payload.next_step
+        if "next_step_note" in campos:
+            cambios["next_step_note"] = payload.next_step_note
+        if "next_step_date" in campos:
+            cambios["next_step_date"] = payload.next_step_date
+        paso_final = cambios.get("next_step", actual.get("next_step"))
+        if not paso_final:
+            cambios["next_step"] = None
+            cambios["next_step_note"] = None
+            cambios["next_step_date"] = None
 
     if not cambios:
         crias = await _conteo_crias(tienda_id)

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -22,6 +21,8 @@ import '../utils/edad.dart';
 import '../utils/foto_picker.dart';
 import '../utils/formatters.dart';
 import '../utils/navigation.dart';
+import '../widgets/animal_foto.dart';
+import '../widgets/arbol_ganado.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
@@ -1226,47 +1227,6 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// Foto cuadrada desde el data URL base64 (o ícono si no hay).
-class AnimalFoto extends StatelessWidget {
-  const AnimalFoto({super.key, required this.foto, this.tamano = 64});
-
-  final String? foto;
-  final double tamano;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget contenido;
-    final data = foto ?? '';
-    if (data.contains(',')) {
-      try {
-        contenido = Image.memory(
-          base64Decode(data.split(',').last),
-          width: tamano,
-          height: tamano,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => _icono(),
-        );
-      } catch (_) {
-        contenido = _icono();
-      }
-    } else {
-      contenido = _icono();
-    }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: SizedBox(width: tamano, height: tamano, child: contenido),
-    );
-  }
-
-  Widget _icono() => Container(
-    width: tamano,
-    height: tamano,
-    color: const Color(0xCC1F3B40),
-    child: Icon(Icons.pets_rounded, color: AppTheme.sand, size: 30),
-  );
-}
-
 class _AnimalCard extends StatelessWidget {
   const _AnimalCard({
     required this.animal,
@@ -2074,6 +2034,7 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
   final _anios = TextEditingController();
   final _meses = TextEditingController();
   final _notas = TextEditingController();
+  final _nextStepNote = TextEditingController();
 
   late String _especie = 'Borrego';
   String _sexo = 'unknown';
@@ -2082,6 +2043,8 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
   DateTime? _nacimiento;
   bool _usarFecha = true;
   String? _foto;
+  String? _nextStep;
+  DateTime? _nextStepDate;
 
   bool _guardando = false;
   String? _error;
@@ -2101,6 +2064,9 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
       _padreId = animal.padreId;
       _nacimiento = animal.nacimiento;
       _foto = animal.fotoBase64;
+      _nextStep = animal.nextStep;
+      _nextStepNote.text = animal.nextStepNote ?? '';
+      _nextStepDate = animal.nextStepDate;
       _usarFecha = true;
     } else {
       final borrador = widget.borrador ?? const <String, dynamic>{};
@@ -2152,12 +2118,88 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
     _anios.dispose();
     _meses.dispose();
     _notas.dispose();
+    _nextStepNote.dispose();
     super.dispose();
   }
 
-  Future<void> _elegirFoto() async {
-    final foto = await elegirFotoComprimida();
+  Future<void> _mostrarSelectorFoto() async {
+    final usarCamara = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: GlassContainer(
+              padding: const EdgeInsets.all(16),
+              borderRadius: 22,
+              blur: 0,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Elegir foto',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.ivory,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Toma una foto ahora o elige una de tu galería.',
+                    style: TextStyle(fontSize: 11.5, color: AppTheme.mint),
+                  ),
+                  const SizedBox(height: 12),
+                  GlassButton(
+                    label: 'Tomar foto',
+                    icon: Icons.photo_camera_outlined,
+                    filled: true,
+                    tint: AppTheme.acentoLivestock,
+                    foreground: AppTheme.onAccentForMode('livestock'),
+                    fontSize: 14,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    onPressed: () => Navigator.of(sheetContext).pop(true),
+                  ),
+                  const SizedBox(height: 8),
+                  GlassButton(
+                    label: 'Elegir de galería',
+                    icon: Icons.photo_library_outlined,
+                    fontSize: 14,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    onPressed: () => Navigator.of(sheetContext).pop(false),
+                  ),
+                  const SizedBox(height: 8),
+                  GlassButton(
+                    label: 'Cancelar',
+                    fontSize: 13,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (usarCamara == null || !mounted) return;
+    final foto = await elegirFotoComprimida(usarCamara: usarCamara);
     if (foto != null && mounted) setState(() => _foto = foto);
+  }
+
+  Future<void> _elegirFechaSiguientePaso() async {
+    final hoy = DateTime.now();
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: _nextStepDate ?? hoy.add(const Duration(days: 7)),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(hoy.year + 10, 12, 31),
+    );
+    if (elegida != null) setState(() => _nextStepDate = elegida);
   }
 
   Future<void> _elegirFecha() async {
@@ -2188,6 +2230,15 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
         'father_id': _padreId,
         'notes': _notas.text.trim(),
         'photo_base64': _foto,
+        'next_step': _nextStep,
+        'next_step_note': _nextStep == null
+            ? null
+            : (_nextStepNote.text.trim().isEmpty
+                  ? null
+                  : _nextStepNote.text.trim()),
+        'next_step_date': _nextStep == null || _nextStepDate == null
+            ? null
+            : formatoFechaApi(_nextStepDate),
       };
       if (_usarFecha) {
         if (_nacimiento != null) {
@@ -2277,7 +2328,7 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
                           icon: Icons.photo_camera_outlined,
                           fontSize: 13,
                           padding: const EdgeInsets.symmetric(vertical: 12),
-                          onPressed: _elegirFoto,
+                          onPressed: _mostrarSelectorFoto,
                         ),
                       ),
                     ],
@@ -2433,6 +2484,71 @@ class _AnimalFormDialogState extends State<_AnimalFormDialog> {
                     minLines: 2,
                     keyboardType: TextInputType.multiline,
                   ),
+                  const SizedBox(height: 10),
+                  _etiqueta('SIGUIENTE MOVIMIENTO'),
+                  const SizedBox(height: 4),
+                  Text(
+                    _nextStep == null
+                        ? 'Sin siguiente paso. Elige una acción para la familia.'
+                        : formatearSiguientePaso(
+                            paso: _nextStep,
+                            fecha: _nextStepDate,
+                            nota: _nextStepNote.text,
+                          ),
+                    style: const TextStyle(fontSize: 11, color: AppTheme.mint),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final paso in kNextStepsGanado)
+                        _Chip(
+                          label: paso,
+                          selected: _nextStep == paso,
+                          onTap: () => setState(
+                            () => _nextStep = _nextStep == paso ? null : paso,
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (_nextStep != null) ...[
+                    const SizedBox(height: 8),
+                    GlassTextField(
+                      controller: _nextStepNote,
+                      hint: 'Detalle corto (ej. a las crías)',
+                      icon: Icons.notes_rounded,
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GlassButton(
+                            label: _nextStepDate == null
+                                ? 'Fecha opcional'
+                                : 'Fecha: ${formatoFechaDia(_nextStepDate)}',
+                            icon: Icons.event_outlined,
+                            fontSize: 13,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            onPressed: _elegirFechaSiguientePaso,
+                          ),
+                        ),
+                        if (_nextStepDate != null) ...[
+                          const SizedBox(width: 8),
+                          GlassIconButton(
+                            icon: Icons.close_rounded,
+                            tooltip: 'Quitar fecha',
+                            size: 38,
+                            iconSize: 17,
+                            onPressed: () =>
+                                setState(() => _nextStepDate = null),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   GlassButton(
                     label: 'Guardar animal',
@@ -2505,6 +2621,7 @@ class _FamiliaDialog extends StatefulWidget {
 
 class _FamiliaDialogState extends State<_FamiliaDialog> {
   Lineaje? _linaje;
+  ArbolAnimal? _arbol;
   bool _cargando = true;
   String? _error;
 
@@ -2514,16 +2631,34 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
     _cargar();
   }
 
+  ArbolAnimal _arbolDesdeLinaje(Lineaje linaje) {
+    return ArbolAnimal.fromAnimal(
+      linaje.animal,
+      hijos: linaje.crias.map(ArbolAnimal.fromCria).toList(),
+    );
+  }
+
   Future<void> _cargar() async {
-    setState(() {
-      _cargando = true;
-      _error = null;
-    });
+    if (mounted) {
+      setState(() {
+        _cargando = true;
+        _error = null;
+      });
+    }
     try {
+      ArbolAnimal? arbol;
+      try {
+        arbol = await widget.api.getArbolAnimal(widget.animal.id);
+      } on ApiException {
+        // Compatibilidad con backends/entornos que aún no exponen /tree.
+        arbol = null;
+      }
+      if (!mounted) return;
       final linaje = await widget.api.getLinaje(widget.animal.id);
       if (!mounted) return;
       setState(() {
         _linaje = linaje;
+        _arbol = arbol ?? _arbolDesdeLinaje(linaje);
         _cargando = false;
       });
     } on ApiException catch (error) {
@@ -2549,6 +2684,11 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
       raza: r.raza,
       sexo: r.sexo,
       estado: r.estado,
+      nacimiento: r.nacimiento,
+      fotoBase64: r.fotoBase64,
+      nextStep: r.nextStep,
+      nextStepNote: r.nextStepNote,
+      nextStepDate: r.nextStepDate,
     );
   }
 
@@ -2561,8 +2701,12 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
       sexo: c.sexo,
       nacimiento: c.nacimiento,
       pesoKg: c.pesoKg,
+      fotoBase64: c.fotoBase64,
       estado: c.estado,
       precioVenta: c.precioVenta,
+      nextStep: c.nextStep,
+      nextStepNote: c.nextStepNote,
+      nextStepDate: c.nextStepDate,
     );
   }
 
@@ -2577,12 +2721,49 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
     if (mounted) await _cargar();
   }
 
+  Future<void> _registrarCriaDesde(ArbolAnimal nodo) async {
+    final animal = nodo.toAnimal();
+    await widget.onRegistrarCria(
+      animal.sexo == 'female' ? animal : null,
+      animal.sexo == 'male' ? animal : null,
+    );
+    if (mounted) await _cargar();
+  }
+
+  Future<void> _editarSiguientePaso(ArbolAnimal nodo) async {
+    final actualizado = await _SiguientePasoDialog.show(
+      context,
+      api: widget.api,
+      animalId: nodo.id,
+      nombre: nodo.nombreCorto,
+      pasoActual: nodo.nextStep,
+      notaActual: nodo.nextStepNote,
+      fechaActual: nodo.nextStepDate,
+    );
+    if (!mounted) return;
+    if (actualizado != null) {
+      final linaje = _linaje;
+      if (linaje != null && linaje.animal.id == actualizado.id) {
+        setState(() {
+          _linaje = Lineaje(
+            animal: actualizado,
+            madre: linaje.madre,
+            padre: linaje.padre,
+            crias: linaje.crias,
+          );
+        });
+      }
+      await _cargar();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final animal = _linaje?.animal ?? widget.animal;
     final madre = _linaje?.madre;
     final padre = _linaje?.padre;
     final crias = _linaje?.crias ?? const <Cria>[];
+    final arbol = _arbol ?? (_linaje == null ? null : _arbolDesdeLinaje(_linaje!));
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -2650,6 +2831,41 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
                           child: GlassLoading(message: 'Cargando familia...'),
                         )
                       else ...[
+                        if (arbol != null) ...[
+                          _titulo('ÁRBOL GENEALÓGICO'),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.pinch_outlined,
+                                size: 13,
+                                color: AppTheme.mint,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  'Arrastra y pellizca para explorar las ramas',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: AppTheme.mint.withValues(
+                                      alpha: 0.9,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ArbolGanado(
+                            raiz: arbol,
+                            onAbrirFicha: (nodo) =>
+                                unawaited(_abrirFicha(nodo.toAnimal())),
+                            onAgregarCria: (nodo) =>
+                                unawaited(_registrarCriaDesde(nodo)),
+                            onEditarSiguientePaso: (nodo) =>
+                                unawaited(_editarSiguientePaso(nodo)),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         _titulo('PADRES'),
                         _ParentRow(
                           etiqueta: 'Madre',
@@ -2790,6 +3006,251 @@ class _FamiliaDialogState extends State<_FamiliaDialog> {
           fontWeight: FontWeight.w700,
           letterSpacing: 1.1,
           color: AppTheme.mint.withValues(alpha: 0.85),
+        ),
+      ),
+    );
+  }
+}
+
+/// Asigna/actualiza el siguiente movimiento de una familia o rama.
+class _SiguientePasoDialog extends StatefulWidget {
+  const _SiguientePasoDialog({
+    required this.api,
+    required this.animalId,
+    required this.nombre,
+    this.pasoActual,
+    this.notaActual,
+    this.fechaActual,
+  });
+
+  final ApiService api;
+  final String animalId;
+  final String nombre;
+  final String? pasoActual;
+  final String? notaActual;
+  final DateTime? fechaActual;
+
+  static Future<Animal?> show(
+    BuildContext context, {
+    required ApiService api,
+    required String animalId,
+    required String nombre,
+    String? pasoActual,
+    String? notaActual,
+    DateTime? fechaActual,
+  }) {
+    return showDialog<Animal>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => _SiguientePasoDialog(
+        api: api,
+        animalId: animalId,
+        nombre: nombre,
+        pasoActual: pasoActual,
+        notaActual: notaActual,
+        fechaActual: fechaActual,
+      ),
+    );
+  }
+
+  @override
+  State<_SiguientePasoDialog> createState() => _SiguientePasoDialogState();
+}
+
+class _SiguientePasoDialogState extends State<_SiguientePasoDialog> {
+  final _nota = TextEditingController();
+  String? _paso;
+  DateTime? _fecha;
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _paso = widget.pasoActual;
+    _fecha = widget.fechaActual;
+    _nota.text = widget.notaActual ?? '';
+  }
+
+  @override
+  void dispose() {
+    _nota.dispose();
+    super.dispose();
+  }
+
+  Future<void> _elegirFecha() async {
+    final hoy = DateTime.now();
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: _fecha ?? hoy.add(const Duration(days: 7)),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(hoy.year + 10, 12, 31),
+    );
+    if (elegida != null) setState(() => _fecha = elegida);
+  }
+
+  Future<void> _guardar() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final nota = _nota.text.trim();
+      final datos = <String, dynamic>{
+        'next_step': _paso,
+        'next_step_note': _paso == null || nota.isEmpty ? null : nota,
+        'next_step_date': _paso == null || _fecha == null
+            ? null
+            : formatoFechaApi(_fecha),
+      };
+      final actualizado = await widget.api.actualizarAnimal(
+        widget.animalId,
+        datos,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(actualizado);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'No se pudo guardar el siguiente paso.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 460,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+        ),
+        child: SingleChildScrollView(
+          child: GlassContainer(
+            padding: const EdgeInsets.all(20),
+            borderRadius: 24,
+            blur: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Siguiente paso',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.ivory,
+                        ),
+                      ),
+                    ),
+                    GlassIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Cerrar',
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                Text(
+                  widget.nombre,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, color: AppTheme.mint),
+                ),
+                const SizedBox(height: 12),
+                if (_error != null) ...[
+                  GlassErrorBox(message: _error!),
+                  const SizedBox(height: 10),
+                ],
+                Text(
+                  'TIPO DE ACCIÓN',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                    color: AppTheme.mint.withValues(alpha: 0.85),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final paso in kNextStepsGanado)
+                      _Chip(
+                        label: paso,
+                        selected: _paso == paso,
+                        onTap: () => setState(
+                          () => _paso = _paso == paso ? null : paso,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (_paso == null)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      'Sin siguiente paso seleccionado: se limpiará al guardar.',
+                      style: TextStyle(fontSize: 11.5, color: AppTheme.mint),
+                    ),
+                  )
+                else ...[
+                  GlassTextField(
+                    controller: _nota,
+                    hint: 'Detalle corto (opcional)',
+                    icon: Icons.notes_rounded,
+                    textInputAction: TextInputAction.done,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GlassButton(
+                          label: _fecha == null
+                              ? 'Fecha opcional'
+                              : 'Fecha: ${formatoFechaDia(_fecha)}',
+                          icon: Icons.event_outlined,
+                          fontSize: 13,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          onPressed: _elegirFecha,
+                        ),
+                      ),
+                      if (_fecha != null) ...[
+                        const SizedBox(width: 8),
+                        GlassIconButton(
+                          icon: Icons.close_rounded,
+                          tooltip: 'Quitar fecha',
+                          size: 38,
+                          iconSize: 17,
+                          onPressed: () => setState(() => _fecha = null),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 14),
+                GlassButton(
+                  label: 'Guardar',
+                  icon: Icons.save_outlined,
+                  primary: true,
+                  fontSize: 15,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  loading: _guardando,
+                  onPressed: _guardando ? null : _guardar,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

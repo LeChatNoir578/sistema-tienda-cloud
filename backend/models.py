@@ -1616,6 +1616,47 @@ class VoiceAgentConfirmOut(BaseModel):
 # ---------------------------------------------------------------------------
 # Modo Ganado / Rancho
 # ---------------------------------------------------------------------------
+NextStepTipo = Literal[
+    "Destete",
+    "Vacunación",
+    "Empadre",
+    "Engorda",
+    "Venta",
+    "Otro",
+]
+
+_NEXT_STEP_ALIASES = {
+    "destete": "Destete",
+    "vacunacion": "Vacunación",
+    "vacunación": "Vacunación",
+    "empadre": "Empadre",
+    "engorda": "Engorda",
+    "venta": "Venta",
+    "otro": "Otro",
+}
+
+
+def _limpiar_next_step(value: Any) -> Any:
+    """Normaliza el tipo de siguiente movimiento (acepta sin acento)."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        limpio = " ".join(value.split())
+        if not limpio:
+            return None
+        return _NEXT_STEP_ALIASES.get(limpio.lower(), limpio)
+    return value
+
+
+def _limpiar_next_step_note(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        limpio = " ".join(value.split())
+        return limpio or None
+    return value
+
+
 class AnimalCreate(BaseModel):
     tag_id: Optional[str] = Field(default=None, max_length=60)
     species: str = Field(default="Borrego", max_length=60)
@@ -1629,6 +1670,19 @@ class AnimalCreate(BaseModel):
     sex: Literal["female", "male", "unknown"] = "unknown"
     mother_id: Optional[str] = None
     father_id: Optional[str] = None
+    next_step: Optional[NextStepTipo] = None
+    next_step_note: Optional[str] = Field(default=None, max_length=240)
+    next_step_date: Optional[datetime] = None
+
+    @field_validator("next_step", mode="before")
+    @classmethod
+    def _validar_next_step(cls, value: Any) -> Any:
+        return _limpiar_next_step(value)
+
+    @field_validator("next_step_note", mode="before")
+    @classmethod
+    def _validar_next_step_note(cls, value: Any) -> Any:
+        return _limpiar_next_step_note(value)
 
 
 class AnimalUpdate(BaseModel):
@@ -1642,6 +1696,19 @@ class AnimalUpdate(BaseModel):
     sex: Optional[Literal["female", "male", "unknown"]] = None
     mother_id: Optional[str] = None
     father_id: Optional[str] = None
+    next_step: Optional[NextStepTipo] = None
+    next_step_note: Optional[str] = Field(default=None, max_length=240)
+    next_step_date: Optional[datetime] = None
+
+    @field_validator("next_step", mode="before")
+    @classmethod
+    def _validar_next_step(cls, value: Any) -> Any:
+        return _limpiar_next_step(value)
+
+    @field_validator("next_step_note", mode="before")
+    @classmethod
+    def _validar_next_step_note(cls, value: Any) -> Any:
+        return _limpiar_next_step_note(value)
 
 
 class AnimalSell(BaseModel):
@@ -1668,6 +1735,9 @@ class AnimalOut(BaseModel):
     sex: str = "unknown"
     mother_id: Optional[str] = None
     father_id: Optional[str] = None
+    next_step: Optional[str] = None
+    next_step_note: Optional[str] = None
+    next_step_date: Optional[datetime] = None
     offspring_count: int = 0
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -1681,8 +1751,12 @@ class CriaOut(BaseModel):
     sex: str = "unknown"
     birth_date: Optional[datetime] = None
     weight_kg: float = 0
+    photo_base64: Optional[str] = None
     status: str = "active"
     sale_price: Optional[float] = None
+    next_step: Optional[str] = None
+    next_step_note: Optional[str] = None
+    next_step_date: Optional[datetime] = None
 
 
 class LineageParentOut(BaseModel):
@@ -1691,7 +1765,12 @@ class LineageParentOut(BaseModel):
     species: str = ""
     breed: str = ""
     sex: str = "unknown"
+    birth_date: Optional[datetime] = None
+    photo_base64: Optional[str] = None
     status: str = "active"
+    next_step: Optional[str] = None
+    next_step_note: Optional[str] = None
+    next_step_date: Optional[datetime] = None
 
 
 class LineageOut(BaseModel):
@@ -1704,6 +1783,33 @@ class LineageOut(BaseModel):
 class CriasOut(BaseModel):
     total: int = 0
     crias: list[CriaOut] = Field(default_factory=list)
+
+
+class AnimalTreeNodeOut(BaseModel):
+    """Nodo del árbol de descendencia (raíz → crías → nietos)."""
+
+    id: str
+    tag_id: Optional[str] = None
+    species: str = "Borrego"
+    breed: str = ""
+    weight_kg: float = 0
+    birth_date: Optional[datetime] = None
+    photo_base64: Optional[str] = None
+    status: str = "active"
+    sex: str = "unknown"
+    next_step: Optional[str] = None
+    next_step_note: Optional[str] = None
+    next_step_date: Optional[datetime] = None
+    offspring_count: int = 0
+    children: list["AnimalTreeNodeOut"] = Field(default_factory=list)
+
+
+class AnimalTreeOut(BaseModel):
+    root: AnimalTreeNodeOut
+
+
+AnimalTreeNodeOut.model_rebuild()
+AnimalTreeOut.model_rebuild()
 
 
 class InsumoCreate(BaseModel):

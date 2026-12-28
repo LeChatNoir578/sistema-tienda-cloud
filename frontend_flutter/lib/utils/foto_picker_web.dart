@@ -3,18 +3,23 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
-/// Abre cámara/galería y devuelve la foto comprimida (JPEG 0.65, máx 600 px).
+/// Abre cámara o galería y devuelve la foto comprimida (JPEG 0.65, máx 600 px).
 ///
 /// La compresión ocurre en el navegador con `canvas`, así no se envía una
-/// imagen pesada al backend ni se gasta cuota de MongoDB Atlas.
+/// imagen pesada al backend ni se gasta cuota de MongoDB Atlas. En web la
+/// cámara usa `capture="environment"` y la galería permite elegir cualquier
+/// imagen del dispositivo.
 Future<String?> elegirFotoComprimida({
+  bool usarCamara = false,
   int maxLado = 600,
   double calidad = 0.65,
 }) async {
   final input = web.HTMLInputElement()
     ..type = 'file'
     ..accept = 'image/*';
-  input.setAttribute('capture', 'environment');
+  if (usarCamara) {
+    input.setAttribute('capture', 'environment');
+  }
   web.document.body?.appendChild(input);
 
   final listo = Completer<String?>();
