@@ -437,34 +437,35 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
   }
 
   Widget _buildTopBar() {
+    final etiquetaFiado = AppSettings.countryConfig.labels.credit;
     return GlassContainer(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       borderRadius: 20,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.people_alt_outlined,
             size: 44,
             iconSize: 22,
-            color: AppTheme.sand,
+            color: AppTheme.countryAccent,
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Fiado / Deudores',
-                  style: TextStyle(
+                  '$etiquetaFiado / Deudores',
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.4,
                     color: AppTheme.ivory,
                   ),
                 ),
-                SizedBox(height: 2),
-                Text(
+                const SizedBox(height: 2),
+                const Text(
                   'Deudores, envases y encargos',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
 import '../config/app_settings.dart';
+import '../config/country_config.dart';
 import '../config/screen_theme.dart';
 import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
@@ -40,9 +41,7 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
   bool _guardando = false;
 
   static String _paisActual() {
-    if (AppSettings.countryPhoneCode == '92') return 'PK';
-    if (AppSettings.currencyCode == 'USD') return 'US';
-    return 'MX';
+    return CountryConfig.byCode(AppSettings.country).code;
   }
 
   Future<void> _guardar() async {
@@ -55,6 +54,7 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
       try {
         await api.actualizarSettings({
           'language': AppSettings.language,
+          'country': AppSettings.country,
           'currency_code': AppSettings.currencyCode,
           'currency_symbol': AppSettings.currencySymbol,
           'country_phone_code': AppSettings.countryPhoneCode,
@@ -138,21 +138,14 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    _Chip(
-                      label: AppStrings.of('pais_mexico', _idioma),
-                      selected: _pais == 'MX',
-                      onTap: () => setState(() => _pais = 'MX'),
-                    ),
-                    _Chip(
-                      label: AppStrings.of('pais_pakistan', _idioma),
-                      selected: _pais == 'PK',
-                      onTap: () => setState(() => _pais = 'PK'),
-                    ),
-                    _Chip(
-                      label: AppStrings.of('pais_internacional', _idioma),
-                      selected: _pais == 'US',
-                      onTap: () => setState(() => _pais = 'US'),
-                    ),
+                    for (final config in CountryConfig.all)
+                      _Chip(
+                        label:
+                            '${config.name} (${config.currencyCode} '
+                            '${config.currencySymbol} · +${config.phoneCode})',
+                        selected: _pais == config.code,
+                        onTap: () => setState(() => _pais = config.code),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 12),

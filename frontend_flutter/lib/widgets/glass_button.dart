@@ -16,6 +16,7 @@ class GlassButton extends StatelessWidget {
     this.onPressed,
     this.loading = false,
     this.primary = false,
+    this.primaryColor,
     this.tint,
     this.filled = false,
     this.expanded = true,
@@ -29,6 +30,9 @@ class GlassButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool loading;
   final bool primary;
+
+  /// Color del botón principal (por defecto el acento neutral de la app).
+  final Color? primaryColor;
   final Color? tint;
   final bool filled;
   final bool expanded;
@@ -41,7 +45,8 @@ class GlassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final solid = filled && tint != null;
-    final base = tint ?? (primary ? AppTheme.sand : AppTheme.borderMuted);
+    final primaryBase = primaryColor ?? AppTheme.sand;
+    final base = tint ?? (primary ? primaryBase : AppTheme.borderMuted);
     // Principal: arena `#D8BCA8` + texto `#0D0E15`. Secundario `#404457` +
     // arena. Restar/Eliminar (tint): `#92827F`/`#7D7477` + arena sutil.
     final Color textColorResolved =
@@ -56,10 +61,10 @@ class GlassButton extends StatelessWidget {
         colors: [tint!, tint!.withValues(alpha: 0.82)],
       );
     } else if (primary) {
-      gradient = const LinearGradient(
+      gradient = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [AppTheme.sand, AppTheme.sand],
+        colors: [primaryBase, primaryBase],
       );
     } else if (tint != null) {
       gradient = LinearGradient(

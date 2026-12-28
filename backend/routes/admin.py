@@ -11,10 +11,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo import ReturnDocument
 
 from ..auditoria import registrar_auditoria
+from ..countries import defaults_country, normalizar_country
 from ..database import get_db
 from ..dependencies import object_id_or_400, require_superadmin
 from ..models import (
     AdminAuditoriaOut,
+    AdminCountryUpdate,
     AdminModoUpdate,
     AdminDetalleTiendaOut,
     AdminErrorOut,
@@ -72,6 +74,7 @@ async def _tienda_out(
         ),
         "usuarios": await db.usuarios.count_documents({"tienda_id": store_id}),
         "business_mode": doc.get("business_mode", "retail"),
+        "country": normalizar_country(doc.get("country")),
         "creado_en": doc.get("creado_en"),
     }
     if not detalle:
@@ -321,6 +324,40 @@ async def cambiar_estado(
         store_id=store_id,
         store_name=tienda.get("nombre"),
         details={"status": payload.status},
+    )
+    return await _tienda_out(tienda)
+
+
+@router.patch("/stores/{store_id}/country", response_model=AdminTiendaOut)
+async def cambiar_pais(
+    store_id: str,
+    payload: AdminCountryUpdate,
+    admin: dict = Depends(require_superadmin),
+) -> AdminTiendaOut:
+    """Cambia el país de la tienda y sincroniza sus valores regionales."""
+    oid: ObjectId = object_id_or_400(store_id)
+    regionales = defaults_country(payload.country)
+    tienda = await get_db().negocios.find_one_and_update(
+        {"_id": oid},
+        {
+            "$set": {
+                "country": payload.country,
+                **regionales,
+                "actualizado_en": datetime.now(timezone.utc),
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if tienda is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tienda no encontrada"
+        )
+    await registrar_auditoria(
+        "country_changed",
+        actor=admin,
+        store_id=store_id,
+        store_name=tienda.get("nombre"),
+        details={"country": payload.country},
     )
     return await _tienda_out(tienda)
 

@@ -123,6 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
       'currency_symbol': resultado.currencySymbol,
       'country_phone_code': resultado.countryPhoneCode,
       'timezone': resultado.timezone,
+      'country': resultado.country,
     });
     await ApiConfig.saveSession(
       token: resultado.accessToken,
@@ -190,6 +191,7 @@ class _LoginScreenState extends State<LoginScreen> {
         'currency_symbol': resultado.currencySymbol,
         'country_phone_code': resultado.countryPhoneCode,
         'timezone': resultado.timezone,
+        'country': resultado.country,
       });
       await ApiConfig.saveSession(
         token: resultado.accessToken,

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../config/api_config.dart';
+import '../config/country_config.dart';
 import '../config/screen_theme.dart';
 import '../models/admin.dart';
 import '../services/api_service.dart';
@@ -50,6 +51,7 @@ const Map<String, String> _accionesLegibles = <String, String>{
   'store_read_only': 'Puso en solo lectura',
   'plan_changed': 'Cambió plan',
   'mode_changed': 'Cambió tipo de negocio',
+  'country_changed': 'Cambió país de la tienda',
   'subscription_activated': 'Activó / renovó suscripción',
   'subscription_expired': 'Venció suscripción',
   'voice_burst_create': 'Registró lote por IA',
@@ -363,12 +365,9 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   Future<void> _abrirModo(AdminStore tienda) async {
-    String etiqueta(String modo) => switch (modo) {
-      'food' => 'Comida',
-      'livestock' => 'Ganado / Rancho',
-      'hardware' => 'Ferretería',
-      _ => 'Tienda',
-    };
+    final countryConfig = CountryConfig.byCode(tienda.country);
+    String etiqueta(String modo) =>
+        countryConfig.labels.forBusinessMode(modo);
     IconData icono(String modo) => switch (modo) {
       'food' => Icons.restaurant_outlined,
       'livestock' => Icons.pets_outlined,
@@ -470,6 +469,128 @@ class _AdminScreenState extends State<AdminScreen> {
       if (!mounted) return;
       _snack(
         '${tienda.nombre}: tipo de negocio ${etiqueta(actualizada.businessMode)}.',
+      );
+    } on ApiException catch (error) {
+      _snack(error.message);
+    } finally {
+      if (mounted) setState(() => _ocupados.remove(tienda.id));
+    }
+  }
+
+  Future<void> _abrirPais(AdminStore tienda) async {
+    final actual = CountryConfig.byCode(tienda.country).code;
+    final elegido = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.glassSurface,
+        title: const Text('País de la tienda'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final config in CountryConfig.all)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.of(context).pop(config.code),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: actual == config.code
+                              ? config.accentColor ??
+                                    AppTheme.accentForMode('retail')
+                              : const Color(0xCC1C3D42),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: actual == config.code
+                                ? config.accentColor ??
+                                      AppTheme.accentForMode('retail')
+                                : AppTheme.glassBorder,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.public_rounded,
+                              size: 20,
+                              color: actual == config.code
+                                  ? AppTheme.velvetBlack
+                                  : AppTheme.sand,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    config.name,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: actual == config.code
+                                          ? AppTheme.velvetBlack
+                                          : AppTheme.ivory,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${config.code} · ${config.currencyCode} '
+                                    '${config.currencySymbol} · +${config.phoneCode}',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: actual == config.code
+                                          ? AppTheme.velvetBlack.withValues(
+                                              alpha: 0.72,
+                                            )
+                                          : AppTheme.mint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (actual == config.code)
+                              const Icon(
+                                Icons.check_rounded,
+                                size: 18,
+                                color: AppTheme.velvetBlack,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (elegido == null || elegido == actual) return;
+    if (_ocupados.contains(tienda.id)) return;
+    setState(() => _ocupados.add(tienda.id));
+    try {
+      final actualizada = await _api.cambiarPaisAdmin(tienda.id, elegido);
+      if (!mounted) return;
+      setState(() {
+        final index = _tiendas.indexWhere((t) => t.id == tienda.id);
+        if (index >= 0) _tiendas[index] = actualizada;
+      });
+      if (!mounted) return;
+      _snack(
+        '${tienda.nombre}: país ${CountryConfig.byCode(actualizada.country).name}.',
       );
     } on ApiException catch (error) {
       _snack(error.message);
@@ -899,6 +1020,7 @@ class _AdminScreenState extends State<AdminScreen> {
             onEstado: (estado) => _cambiarEstado(tienda, estado),
             onPlan: () => _abrirPlan(tienda),
             onModo: () => _abrirModo(tienda),
+            onPais: () => _abrirPais(tienda),
             onReset: () => _abrirReset(tienda),
           ),
         );
@@ -1384,6 +1506,7 @@ class _TiendaCard extends StatelessWidget {
     required this.onEstado,
     required this.onPlan,
     required this.onModo,
+    required this.onPais,
     required this.onReset,
   });
 
@@ -1392,6 +1515,7 @@ class _TiendaCard extends StatelessWidget {
   final ValueChanged<String> onEstado;
   final VoidCallback onPlan;
   final VoidCallback onModo;
+  final VoidCallback onPais;
   final VoidCallback onReset;
 
   @override
@@ -1460,14 +1584,17 @@ class _TiendaCard extends StatelessWidget {
                 icon: Icons.workspace_premium_outlined,
               ),
               _Badge(
-                label: switch (tienda.businessMode) {
-                  'food' => 'Comida',
-                  'livestock' => 'Ganado',
-                  'hardware' => 'Ferretería',
-                  _ => 'Tienda',
-                },
+                label: CountryConfig.byCode(
+                  tienda.country,
+                ).labels.forBusinessMode(tienda.businessMode),
                 color: AppTheme.accentForMode(tienda.businessMode),
                 icon: Icons.swap_horiz_rounded,
+              ),
+              _Badge(
+                label: '${CountryConfig.byCode(tienda.country).name} '
+                    '(${tienda.country})',
+                color: AppTheme.sand,
+                icon: Icons.public_rounded,
               ),
             ],
           ),
@@ -1523,6 +1650,11 @@ class _TiendaCard extends StatelessWidget {
                 label: 'Tipo de negocio',
                 icon: Icons.swap_horiz_rounded,
                 onTap: ocupada ? null : onModo,
+              ),
+              _MiniAccion(
+                label: 'País',
+                icon: Icons.public_rounded,
+                onTap: ocupada ? null : onPais,
               ),
               _MiniAccion(
                 label: 'Extender piloto / Plan',

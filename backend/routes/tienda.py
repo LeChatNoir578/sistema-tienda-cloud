@@ -6,6 +6,7 @@ from bson import ObjectId
 from pymongo import ReturnDocument
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from ..countries import defaults_country, regionales_de_tienda
 from ..database import get_db
 from ..dependencies import (
     get_current_tienda,
@@ -155,6 +156,7 @@ async def ver_modo_tienda(tienda_id: str = Depends(get_current_tienda)) -> dict:
 
 
 REGIONALES = (
+    "country",
     "language",
     "currency_code",
     "currency_symbol",
@@ -162,19 +164,17 @@ REGIONALES = (
     "timezone",
 )
 
-DEFAULTS = {
-    "language": "es",
-    "currency_code": "MXN",
-    "currency_symbol": "$",
-    "country_phone_code": "52",
-    "timezone": "America/Mexico_City",
-}
+# Campos regionales que se sincronizan con los defaults del país elegido.
+CAMPOS_PAIS = (
+    "currency_code",
+    "currency_symbol",
+    "country_phone_code",
+    "timezone",
+)
 
 
 def _regionales(tienda: dict) -> dict:
-    return {
-        campo: tienda.get(campo) or DEFAULTS[campo] for campo in REGIONALES
-    }
+    return regionales_de_tienda(tienda)
 
 
 def _precios(tienda: dict) -> dict:
@@ -249,13 +249,30 @@ async def cambiar_settings(
     if not cambios:
         return await ver_settings(tienda_id=tienda_id)
 
+    # Al cambiar de país se aplican sus valores regionales, salvo que el
+    # mismo payload envíe explícitamente un valor distinto.
+    if payload.country is not None:
+        base = defaults_country(payload.country)
+        for campo in CAMPOS_PAIS:
+            if getattr(payload, campo) is None:
+                cambios[campo] = base[campo]
+
     if "currency_symbol" in cambios:
-        cambios["currency_symbol"] = cambios["currency_symbol"].strip() or "$"
+        simbolo = str(cambios["currency_symbol"] or "").strip()
+        predeterminado = "$"
+        if payload.country is not None:
+            predeterminado = defaults_country(payload.country)["currency_symbol"]
+        cambios["currency_symbol"] = simbolo or predeterminado
     if "country_phone_code" in cambios:
         solo_digitos = "".join(
-            ch for ch in cambios["country_phone_code"] if ch.isdigit()
+            ch for ch in str(cambios["country_phone_code"] or "") if ch.isdigit()
         )
-        cambios["country_phone_code"] = solo_digitos or "52"
+        predeterminado = "52"
+        if payload.country is not None:
+            predeterminado = defaults_country(payload.country)[
+                "country_phone_code"
+            ]
+        cambios["country_phone_code"] = solo_digitos or predeterminado
 
     tienda = await get_db().negocios.find_one_and_update(
         {"_id": ObjectId(tienda_id)},

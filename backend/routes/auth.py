@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 from .. import config
+from ..countries import defaults_country, regionales_de_tienda
 from ..database import DEFAULT_TENANT_ID, get_db
 from ..dependencies import (
     get_current_user,
@@ -69,10 +70,14 @@ async def register(payload: RegisterRequest) -> TokenResponse:
 
     ahora = datetime.now(timezone.utc)
     tienda_oid = ObjectId()
+    regionales = defaults_country(payload.country)
     negocio_doc = {
         "_id": tienda_oid,
         "nombre": payload.nombre_tienda,
         "business_mode": payload.business_mode,
+        "country": payload.country,
+        "language": "es",
+        **regionales,
         "status": "active",
         "plan": "pilot",
         "payment_status": "pending",
@@ -133,6 +138,12 @@ async def register(payload: RegisterRequest) -> TokenResponse:
         free_item_limit=10,
         subscription_expires_at=None,
         subscription_record_count=0,
+        language="es",
+        currency_code=regionales["currency_code"],
+        currency_symbol=regionales["currency_symbol"],
+        country_phone_code=regionales["country_phone_code"],
+        timezone=regionales["timezone"],
+        country=payload.country,
     )
 
 
@@ -189,6 +200,7 @@ async def login(credentials: LoginRequest) -> TokenResponse:
                 {
                     "status": 1,
                     "business_mode": 1,
+                    "country": 1,
                     "language": 1,
                     "currency_code": 1,
                     "currency_symbol": 1,
@@ -228,6 +240,9 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         employee_name=employee_name,
         business_mode=modo_sesion,
     )
+    regionales = (
+        regionales_de_tienda(tienda_doc) if role != "superadmin" else {}
+    )
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -241,21 +256,12 @@ async def login(credentials: LoginRequest) -> TokenResponse:
         free_item_limit=sub["free_item_limit"],
         subscription_expires_at=sub["subscription_expires_at"],
         subscription_record_count=sub["subscription_record_count"],
-        language=(tienda_doc or {}).get("language", "es")
-        if role != "superadmin"
-        else None,
-        currency_code=(tienda_doc or {}).get("currency_code", "MXN")
-        if role != "superadmin"
-        else None,
-        currency_symbol=(tienda_doc or {}).get("currency_symbol", "$")
-        if role != "superadmin"
-        else None,
-        country_phone_code=(tienda_doc or {}).get("country_phone_code", "52")
-        if role != "superadmin"
-        else None,
-        timezone=(tienda_doc or {}).get("timezone", "America/Mexico_City")
-        if role != "superadmin"
-        else None,
+        language=regionales.get("language"),
+        currency_code=regionales.get("currency_code"),
+        currency_symbol=regionales.get("currency_symbol"),
+        country_phone_code=regionales.get("country_phone_code"),
+        timezone=regionales.get("timezone"),
+        country=regionales.get("country"),
     )
 
 
@@ -283,22 +289,17 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
             tienda = (
                 await get_db().negocios.find_one(
                     {"_id": ObjectId(tienda_id)},
-                    {"business_mode": 1, "language": 1, "currency_code": 1,
-                     "currency_symbol": 1, "country_phone_code": 1,
-                     "timezone": 1, "subscription_status": 1,
-                     "free_item_limit": 1, "subscription_expires_at": 1},
+                    {"business_mode": 1, "country": 1, "language": 1,
+                     "currency_code": 1, "currency_symbol": 1,
+                     "country_phone_code": 1, "timezone": 1,
+                     "subscription_status": 1, "free_item_limit": 1,
+                     "subscription_expires_at": 1},
                 )
                 or {}
             )
         sub = await datos_suscripcion(tienda, tienda_id)
         business_mode = _modo_sesion(usuario, role, tienda)
-        regional = {
-            "language": tienda.get("language", "es"),
-            "currency_code": tienda.get("currency_code", "MXN"),
-            "currency_symbol": tienda.get("currency_symbol", "$"),
-            "country_phone_code": tienda.get("country_phone_code", "52"),
-            "timezone": tienda.get("timezone", "America/Mexico_City"),
-        }
+        regional = regionales_de_tienda(tienda)
     return UsuarioOut(
         id=data["id"],
         username=data["username"],
@@ -318,5 +319,6 @@ async def me(usuario: dict = Depends(get_current_user)) -> UsuarioOut:
         currency_symbol=regional.get("currency_symbol"),
         country_phone_code=regional.get("country_phone_code"),
         timezone=regional.get("timezone"),
+        country=regional.get("country"),
         creado_en=data.get("creado_en"),
     )

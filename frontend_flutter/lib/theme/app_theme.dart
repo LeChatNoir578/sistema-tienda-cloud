@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
+import '../config/app_settings.dart';
 import 'app_colors.dart';
 
 /// Tema global del Sistema de Tienda Cloud.
@@ -68,6 +69,13 @@ class AppTheme {
     'livestock' => const Color(0xFFFFFFFF),
     _ => AppColors.onLight,
   };
+
+  /// Acento sutil del país configurado en la tienda.
+  ///
+  /// México conserva el acento neutral actual; los demás países aplican un
+  /// matiz ligero sobre la misma base oscura crystal-glass.
+  static Color get countryAccent =>
+      AppSettings.countryConfig.accentColor ?? AppColors.cautiousBlue;
 
   /// Acento del modo activo ahora mismo (incluye la vista previa).
   static Color get accentActual =>

@@ -3,6 +3,7 @@ import '../theme/app_colors.dart';
 
 import '../config/screen_theme.dart';
 import '../config/app_settings.dart';
+import '../config/country_config.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
@@ -46,6 +47,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
   final _usuario = TextEditingController();
   final _password = TextEditingController();
   String _modo = 'retail';
+  String _pais = CountryConfig.defaultCode;
   final _confirmar = TextEditingController();
 
   bool _verPassword = false;
@@ -82,6 +84,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
         username: _usuario.text.trim(),
         password: _password.text,
         businessMode: _modo,
+        country: _pais,
       );
       if (!mounted) {
         return;
@@ -236,6 +239,29 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                   Text(
                     AppSettings.t('aviso_giro'),
                     style: const TextStyle(fontSize: 11, color: AppTheme.mint),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'PAÍS / REGIÓN',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                      color: AppTheme.mint.withValues(alpha: 0.85),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final config in CountryConfig.all)
+                        _PaisChip(
+                          config: config,
+                          selected: _pais == config.code,
+                          onTap: () => setState(() => _pais = config.code),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 14),
                   GlassTextField(
@@ -415,6 +441,66 @@ class _ModoOpcion extends StatelessWidget {
                   color: selected
                       ? AppTheme.onAccentForMode(modo)
                       : AppTheme.ivory,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Chip de selección de país para el alta de negocio.
+class _PaisChip extends StatelessWidget {
+  const _PaisChip({
+    required this.config,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final CountryConfig config;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final acento = selected
+        ? (config.accentColor ?? AppTheme.sand)
+        : AppTheme.glassBorder;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? acento.withValues(alpha: 0.22)
+                : const Color(0xCC1C3D42),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: acento,
+              width: selected ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.public_rounded,
+                size: 14,
+                color: selected ? acento : AppTheme.mint,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${config.name} · ${config.currencySymbol}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? AppTheme.ivory : AppTheme.mint,
                 ),
               ),
             ],

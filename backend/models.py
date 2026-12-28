@@ -19,6 +19,19 @@ Especificaciones = Union[str, Dict[str, str]]
 
 CATEGORIA_GENERAL = "General / Otros"
 
+# Códigos ISO soportados para configurar la tienda por país.
+CountryCode = Literal["MX", "GT", "SV", "HN", "CR", "PA"]
+
+
+def _normalizar_pais(value: Any) -> Any:
+    """Normaliza el código de país antes de validarlo contra ``CountryCode``."""
+    if value is None:
+        return "MX"
+    if isinstance(value, str):
+        limpio = value.strip().upper()
+        return limpio or "MX"
+    return value
+
 
 class CategoriaCreate(BaseModel):
     """Nueva categoría creada desde la app."""
@@ -72,6 +85,13 @@ class RegisterRequest(BaseModel):
     nombre_tienda: str = Field(min_length=2, max_length=120)
     # Obligatorio al registrar: el giro define el módulo de la tienda.
     business_mode: Literal["retail", "food", "livestock", "hardware"]
+    # País de la tienda: define moneda, lada, zona y etiquetas. Por defecto MX.
+    country: CountryCode = "MX"
+
+    @field_validator("country", mode="before")
+    @classmethod
+    def _pais_limpio(cls, value: Any) -> Any:
+        return _normalizar_pais(value)
 
     @field_validator("username")
     @classmethod
@@ -108,6 +128,7 @@ class TokenResponse(BaseModel):
     currency_symbol: Optional[str] = None
     country_phone_code: Optional[str] = None
     timezone: Optional[str] = None
+    country: Optional[str] = None
 
 
 class UsuarioOut(BaseModel):
@@ -129,6 +150,7 @@ class UsuarioOut(BaseModel):
     currency_symbol: Optional[str] = None
     country_phone_code: Optional[str] = None
     timezone: Optional[str] = None
+    country: Optional[str] = None
     creado_en: Optional[datetime] = None
 
 
@@ -852,6 +874,7 @@ class AdminTiendaOut(BaseModel):
     ventas: int = 0
     usuarios: int = 0
     business_mode: str = "retail"
+    country: str = "MX"
     creado_en: Optional[datetime] = None
 
 
@@ -895,6 +918,15 @@ class AdminEstadoUpdate(BaseModel):
 
 class AdminModoUpdate(BaseModel):
     business_mode: Literal["retail", "food", "livestock", "hardware"]
+
+
+class AdminCountryUpdate(BaseModel):
+    country: CountryCode
+
+    @field_validator("country", mode="before")
+    @classmethod
+    def _pais_limpio(cls, value: Any) -> Any:
+        return _normalizar_pais(value)
 
 
 class AdminPlanUpdate(BaseModel):
@@ -1078,8 +1110,11 @@ class StoreSettingsUpdate(BaseModel):
     business_mode: Optional[
         Literal["retail", "food", "livestock", "hardware"]
     ] = None
+    country: Optional[CountryCode] = None
     language: Optional[Literal["es", "en", "ur"]] = None
-    currency_code: Optional[Literal["MXN", "PKR", "USD"]] = None
+    currency_code: Optional[
+        Literal["MXN", "PKR", "USD", "GTQ", "HNL", "CRC", "PAB"]
+    ] = None
     currency_symbol: Optional[str] = Field(default=None, max_length=8)
     country_phone_code: Optional[str] = Field(default=None, max_length=6)
     timezone: Optional[str] = Field(default=None, max_length=60)
@@ -1087,6 +1122,13 @@ class StoreSettingsUpdate(BaseModel):
         default=None, gt=0, le=100
     )
     round_sale_price: Optional[bool] = None
+
+    @field_validator("country", mode="before")
+    @classmethod
+    def _pais_limpio(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        return _normalizar_pais(value)
 
 
 # ---------------------------------------------------------------------------

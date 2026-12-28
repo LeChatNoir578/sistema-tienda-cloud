@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../theme/app_colors.dart';
 import '../utils/navigation.dart';
 import '../utils/file_picker.dart';
 
@@ -969,6 +968,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildTopBar() {
+    final acentoPais = AppTheme.countryAccent;
     return GlassContainer(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       borderRadius: 20,
@@ -1013,19 +1013,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: AppTheme.sand.withValues(alpha: 0.14),
+                                color: acentoPais.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                  color: AppTheme.sand.withValues(alpha: 0.40),
+                                  color: acentoPais.withValues(alpha: 0.40),
                                 ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.badge_outlined,
                                     size: 10,
-                                    color: AppTheme.sand,
+                                    color: acentoPais,
                                   ),
                                   const SizedBox(width: 3),
                                   Flexible(
@@ -1035,10 +1035,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           : 'Cajero: ${ApiConfig.employeeName}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w700,
-                                        color: AppTheme.sand,
+                                        color: acentoPais,
                                       ),
                                     ),
                                   ),
@@ -1259,7 +1259,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildCuentaChipBody({bool compact = false}) {
     final vacia = _cuenta.vacia;
-    final color = vacia ? AppTheme.mint : AppTheme.emeraldGlow;
+    final color = vacia ? AppTheme.mint : AppTheme.countryAccent;
     return GlassContainer(
       onTap: _abrirCobrar,
       padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 13, vertical: 8),
@@ -1313,6 +1313,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  /// Etiqueta del módulo de fiado adaptada al país (y al idioma cuando aplica).
+  String _etiquetaFiado() {
+    final base = AppSettings.t('fiado_libreta');
+    if (AppSettings.language != 'es') return base;
+    final etiqueta = AppSettings.countryConfig.labels.credit.toUpperCase();
+    return '$etiqueta / LIBRETA';
+  }
+
   Widget _buildActionPanel({bool horizontal = false, bool dense = false}) {
     // Regla de 3 toques: sólo las 3 acciones del día a día.
     return GlassContainer(
@@ -1338,7 +1346,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 child: _BotonGigante(
                   icon: Icons.menu_book_rounded,
-                  label: AppSettings.t('fiado_libreta'),
+                  label: _etiquetaFiado(),
                   detalle: 'Deudores · envases',
                   onTap: _abrirDeudores,
                 ),
@@ -1926,7 +1934,7 @@ class _BotonGigante extends StatelessWidget {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: primary
-            ? const [AppColors.cautiousBlue, AppColors.cautiousBlue]
+            ? [AppTheme.countryAccent, AppTheme.countryAccent]
             : const [Color(0xCC334B51), Color(0xB31F3B40)],
       ),
       child: ConstrainedBox(

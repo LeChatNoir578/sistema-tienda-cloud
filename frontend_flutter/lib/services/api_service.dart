@@ -57,6 +57,7 @@ class LoginResult {
     this.currencySymbol,
     this.countryPhoneCode,
     this.timezone,
+    this.country,
   });
 
   final String accessToken;
@@ -76,6 +77,7 @@ class LoginResult {
   final String? currencySymbol;
   final String? countryPhoneCode;
   final String? timezone;
+  final String? country;
 }
 
 /// Cliente HTTP de la API del Sistema de Tienda Cloud.
@@ -401,6 +403,7 @@ class ApiService {
           currencySymbol: data['currency_symbol']?.toString(),
           countryPhoneCode: data['country_phone_code']?.toString(),
           timezone: data['timezone']?.toString(),
+          country: data['country']?.toString(),
         );
       } on ApiException catch (error) {
         final reintentable = error.statusCode == 408 || error.statusCode == 503;
@@ -424,6 +427,7 @@ class ApiService {
     required String username,
     required String password,
     String businessMode = 'retail',
+    String country = 'MX',
   }) async {
     final data = await _request(
       'POST',
@@ -434,6 +438,7 @@ class ApiService {
         'username': username.trim(),
         'password': password,
         'business_mode': businessMode,
+        'country': country.trim().toUpperCase(),
       },
     );
     if (data is! Map) {
@@ -463,6 +468,7 @@ class ApiService {
       currencySymbol: data['currency_symbol']?.toString(),
       countryPhoneCode: data['country_phone_code']?.toString(),
       timezone: data['timezone']?.toString(),
+      country: data['country']?.toString(),
     );
   }
 
@@ -2072,6 +2078,7 @@ class ApiService {
   /// como modo exploración/solo lectura sin esperar otra petición.
   Future<Map<String, dynamic>> refrescarSuscripcion() async {
     final data = await getStoreSettings();
+    await AppSettings.aplicarDelServidor(data);
     final modo = (data['business_mode'] ?? '').toString().trim();
     if (modo.isNotEmpty &&
         const {'retail', 'food', 'livestock', 'hardware'}.contains(modo)) {
@@ -2134,6 +2141,19 @@ class ApiService {
     );
     if (data is! Map) {
       throw ApiException(500, 'Respuesta inválida al cambiar el modo.');
+    }
+    return AdminStore.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Cambia el país de una tienda desde el panel de Super Admin.
+  Future<AdminStore> cambiarPaisAdmin(String id, String country) async {
+    final data = await _request(
+      'PATCH',
+      '/admin/stores/$id/country',
+      body: {'country': country.trim().toUpperCase()},
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al cambiar el país.');
     }
     return AdminStore.fromJson(Map<String, dynamic>.from(data));
   }

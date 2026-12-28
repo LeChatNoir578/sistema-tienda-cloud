@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
+import 'country_config.dart';
 
 /// Preferencias del dispositivo: idioma y región (moneda, lada, zona horaria).
 ///
@@ -17,10 +18,14 @@ class AppSettings {
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static String language = 'es';
+  static String country = CountryConfig.defaultCode;
   static String currencyCode = 'MXN';
   static String currencySymbol = r'$';
   static String countryPhoneCode = '52';
   static String timezone = 'America/Mexico_City';
+
+  /// Configuración activa del país (México por defecto).
+  static CountryConfig get countryConfig => CountryConfig.byCode(country);
 
   static bool get esRtl => language == 'ur';
 
@@ -53,10 +58,15 @@ class AppSettings {
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      country = CountryConfig.defaultCode;
       final raw = prefs.getString(_prefsKey);
       if (raw != null && raw.isNotEmpty) {
         final data = jsonDecode(raw) as Map<String, dynamic>;
         language = (data['language'] ?? language).toString();
+        final paisGuardado = (data['country'] ?? '').toString().trim().toUpperCase();
+        if (CountryConfig.isSupported(paisGuardado)) {
+          country = paisGuardado;
+        }
         currencyCode = (data['currency_code'] ?? currencyCode).toString();
         currencySymbol = (data['currency_symbol'] ?? currencySymbol).toString();
         countryPhoneCode = (data['country_phone_code'] ?? countryPhoneCode)
@@ -71,12 +81,16 @@ class AppSettings {
 
   static Future<void> configure({
     String? language,
+    String? country,
     String? currencyCode,
     String? currencySymbol,
     String? countryPhoneCode,
     String? timezone,
   }) async {
     if (language != null) AppSettings.language = language;
+    if (country != null && country.trim().isNotEmpty) {
+      AppSettings.country = country.trim().toUpperCase();
+    }
     if (currencyCode != null) AppSettings.currencyCode = currencyCode;
     if (currencySymbol != null) AppSettings.currencySymbol = currencySymbol;
     if (countryPhoneCode != null) {
@@ -88,35 +102,46 @@ class AppSettings {
   }
 
   /// Aplica un preset de país (no cambia el idioma elegido).
+  ///
+  /// Los países configurables toman sus valores de [CountryConfig]. Se
+  /// conservan PK/US como presets legados para dispositivos ya guardados.
   static Future<void> aplicarPais(String pais) async {
-    switch (pais) {
-      case 'PK':
-        await configure(
-          currencyCode: 'PKR',
-          currencySymbol: 'Rs',
-          countryPhoneCode: '92',
-          timezone: 'Asia/Karachi',
-        );
-      case 'US':
-        await configure(
-          currencyCode: 'USD',
-          currencySymbol: r'$',
-          countryPhoneCode: '1',
-        );
-      default:
-        await configure(
-          currencyCode: 'MXN',
-          currencySymbol: r'$',
-          countryPhoneCode: '52',
-          timezone: 'America/Mexico_City',
-        );
+    final codigo = pais.trim().toUpperCase();
+    if (codigo == 'PK') {
+      await configure(
+        country: 'PK',
+        currencyCode: 'PKR',
+        currencySymbol: 'Rs',
+        countryPhoneCode: '92',
+        timezone: 'Asia/Karachi',
+      );
+      return;
     }
+    if (codigo == 'US') {
+      await configure(
+        country: 'US',
+        currencyCode: 'USD',
+        currencySymbol: r'$',
+        countryPhoneCode: '1',
+      );
+      return;
+    }
+    final config = CountryConfig.byCode(codigo);
+    await configure(
+      country: config.code,
+      currencyCode: config.currencyCode,
+      currencySymbol: config.currencySymbol,
+      countryPhoneCode: config.phoneCode,
+      timezone: config.timezone,
+    );
   }
 
   /// Sincroniza con el backend al iniciar sesión o reanudarla.
   static Future<void> aplicarDelServidor(Map<String, dynamic> data) async {
+    final pais = data['country']?.toString().trim().toUpperCase();
     await configure(
       language: data['language']?.toString(),
+      country: (pais != null && pais.isNotEmpty) ? pais : null,
       currencyCode: data['currency_code']?.toString(),
       currencySymbol: data['currency_symbol']?.toString(),
       countryPhoneCode: data['country_phone_code']?.toString(),
@@ -150,6 +175,7 @@ class AppSettings {
         _prefsKey,
         jsonEncode({
           'language': language,
+          'country': country,
           'currency_code': currencyCode,
           'currency_symbol': currencySymbol,
           'country_phone_code': countryPhoneCode,

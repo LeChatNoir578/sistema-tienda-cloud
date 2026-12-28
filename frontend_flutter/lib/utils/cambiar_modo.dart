@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
+import '../config/app_settings.dart';
+import '../config/country_config.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
@@ -34,7 +36,7 @@ Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
           _ModoOpcion(
             modo: 'retail',
             icon: Icons.storefront_outlined,
-            label: 'Modo Tienda (Abarrotes)',
+            label: 'Modo ${modoNombre('retail')} (Abarrotes)',
             selected: actual == 'retail',
             onTap: () => Navigator.of(context).pop('retail'),
           ),
@@ -42,7 +44,7 @@ Future<String?> cambiarModoNegocio(BuildContext context, ApiService api) async {
           _ModoOpcion(
             modo: 'food',
             icon: Icons.restaurant_outlined,
-            label: 'Modo Comida (Restaurante)',
+            label: 'Modo ${modoNombre('food')} (Restaurante)',
             selected: actual == 'food',
             onTap: () => Navigator.of(context).pop('food'),
           ),
@@ -167,10 +169,6 @@ class _ModoOpcion extends StatelessWidget {
   }
 }
 
-/// Texto del modo para encabezados.
-String modoNombre(String modo) => switch (modo) {
-  'food' => 'Comida',
-  'livestock' => 'Ganado / Rancho',
-  'hardware' => 'Ferretería',
-  _ => 'Tienda',
-};
+/// Texto del modo para encabezados, adaptado al país de la tienda.
+String modoNombre(String modo) =>
+    CountryConfig.byCode(AppSettings.country).labels.forBusinessMode(modo);

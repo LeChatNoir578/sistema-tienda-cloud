@@ -974,6 +974,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             : 'COBRAR ${formatMoney(_cuenta.total)}',
         icon: Icons.payments_rounded,
         primary: true,
+        primaryColor: AppTheme.countryAccent,
         fontSize: 18,
         padding: const EdgeInsets.symmetric(vertical: 20),
         loading: _cobrando,
@@ -992,7 +993,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               : Icons.point_of_sale_rounded,
           size: 50,
           iconSize: 24,
-          color: exito ? AppTheme.success : AppTheme.accent,
+          color: exito ? AppTheme.success : AppTheme.countryAccent,
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -1029,10 +1030,12 @@ class _CheckoutDialogState extends State<CheckoutDialog>
             child: GlassChip(
               label: '${_cuenta.unidades} u.',
               icon: Icons.shopping_cart_outlined,
-              color: _cuenta.vacia ? AppColors.cautiousBlue : AppTheme.accent,
+              color: _cuenta.vacia
+                  ? AppColors.cautiousBlue
+                  : AppTheme.countryAccent,
               textColor: _cuenta.vacia
                   ? AppColors.calmingSpace
-                  : AppTheme.accent,
+                  : AppTheme.countryAccent,
               fontSize: 12,
             ),
           ),
@@ -1335,12 +1338,12 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               ),
               Text(
                 formatMoney(_cuenta.total),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 30,
                   fontWeight: FontWeight.w800,
                   height: 1,
                   letterSpacing: -0.8,
-                  color: AppTheme.ivory,
+                  color: AppTheme.countryAccent,
                 ),
               ),
             ],
@@ -1727,11 +1730,12 @@ class _CheckoutDialogState extends State<CheckoutDialog>
               const SizedBox(height: 2),
               Text(
                 formatMoney(factura.total),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 40,
                   fontWeight: FontWeight.w800,
                   height: 1.05,
                   letterSpacing: -1.2,
+                  color: AppTheme.countryAccent,
                 ),
               ),
               const SizedBox(height: 10),
@@ -1788,6 +1792,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                 label: 'Nueva venta',
                 icon: Icons.add_shopping_cart_rounded,
                 primary: true,
+                primaryColor: AppTheme.countryAccent,
                 onPressed: _nuevaVenta,
               ),
               const SizedBox(height: 10),

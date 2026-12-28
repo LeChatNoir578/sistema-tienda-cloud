@@ -706,7 +706,8 @@ class _FoodScreenState extends State<FoodScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${ApiConfig.nombreVisible} · Comida',
+                  '${ApiConfig.nombreVisible} · '
+                  '${AppSettings.countryConfig.labels.food}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
