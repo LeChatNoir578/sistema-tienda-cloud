@@ -86,7 +86,7 @@ class _AssignBarcodeDialogState extends State<AssignBarcodeDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.qr_code_scanner_rounded,
+                  Icon(Icons.qr_code_scanner_rounded,
                       color: AppTheme.sand, size: 22),
                   const SizedBox(width: 8),
                   Expanded(

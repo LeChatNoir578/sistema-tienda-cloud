@@ -787,7 +787,7 @@ class _PriceScanDialogState extends State<PriceScanDialog>
                       ),
                     ),
                     const SizedBox(width: 6),
-                    const Icon(
+                    Icon(
                       Icons.edit_rounded,
                       size: 14,
                       color: AppTheme.sand,

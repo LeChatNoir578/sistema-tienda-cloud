@@ -297,7 +297,7 @@ class _OpcionSugerida extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.add_circle_outline_rounded,
             size: 20,
             color: AppTheme.sand,
@@ -330,7 +330,7 @@ class _OpcionSugerida extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             formatMoney(producto.precioVenta),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w800,
               color: AppTheme.sand,

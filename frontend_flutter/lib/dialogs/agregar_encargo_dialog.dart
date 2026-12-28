@@ -129,7 +129,7 @@ class _AgregarEncargoDialogState extends State<AgregarEncargoDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.receipt_long_outlined,
                         size: 52,
                         iconSize: 26,

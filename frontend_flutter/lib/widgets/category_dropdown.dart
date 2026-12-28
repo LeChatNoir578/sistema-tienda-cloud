@@ -270,7 +270,7 @@ class _OptionTile extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
               if (destacado)
-                const Icon(
+                Icon(
                   Icons.add_circle_outline_rounded,
                   size: 18,
                   color: AppTheme.sand,

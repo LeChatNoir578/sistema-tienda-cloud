@@ -1174,7 +1174,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                 ),
-                const Icon(
+                Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
                   color: AppTheme.sand,
@@ -1236,7 +1236,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         item('salir', Icons.logout_rounded, AppSettings.t('cerrar_sesion')),
         appVersionMenuItem(),
       ],
-      child: const GlassIcon(
+      child: GlassIcon(
         icon: Icons.settings_outlined,
         size: 46,
         iconSize: 23,
@@ -1532,7 +1532,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.cloud_off_rounded,
                   size: 16,
                   color: AppTheme.sand,
@@ -1545,7 +1545,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ).replaceAll('{n}', '$pendientes'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.sandLight,
@@ -1599,7 +1599,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           if (!dense) ...[
             Row(
               children: [
-                const GlassIcon(
+                GlassIcon(
                   icon: Icons.grid_view_rounded,
                   size: 38,
                   iconSize: 18,

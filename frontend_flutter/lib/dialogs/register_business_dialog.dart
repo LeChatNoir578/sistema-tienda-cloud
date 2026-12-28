@@ -130,7 +130,7 @@ class _RegisterBusinessDialogState extends State<RegisterBusinessDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.add_business_rounded,
                         size: 52,
                         iconSize: 25,

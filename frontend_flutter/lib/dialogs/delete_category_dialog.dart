@@ -182,7 +182,7 @@ class _DeleteCategoryDialogState extends State<DeleteCategoryDialog> {
                     Expanded(
                       child: Text(
                         _resumen,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           height: 1.35,
                           color: AppTheme.sandLight,

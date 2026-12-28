@@ -151,7 +151,7 @@ class _AgregarImporteDialogState extends State<AgregarImporteDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.local_drink_outlined,
                         size: 52,
                         iconSize: 26,
@@ -301,7 +301,7 @@ class _AgregarImporteDialogState extends State<AgregarImporteDialog> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: AppTheme.glassBorder),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
                           Icon(
                             Icons.swap_horiz_rounded,

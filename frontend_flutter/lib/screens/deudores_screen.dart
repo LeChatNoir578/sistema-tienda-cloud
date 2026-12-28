@@ -886,7 +886,7 @@ class _ResumenZona extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   valor,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 36,
                     height: 1.05,
                     fontWeight: FontWeight.w800,
@@ -1108,7 +1108,7 @@ class _DeudorCard extends StatelessWidget {
               ),
               Text(
                 formatMoney(deudor.totalDeuda),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 26,
                   height: 1,
                   fontWeight: FontWeight.w800,
@@ -1245,7 +1245,7 @@ class _ImporteCard extends StatelessWidget {
                 ),
                 Text(
                   formatMoney(deposito.dineroARegresar),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.4,

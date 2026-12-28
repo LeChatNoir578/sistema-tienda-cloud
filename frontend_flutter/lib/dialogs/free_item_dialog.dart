@@ -186,7 +186,7 @@ class _FreeItemDialogState extends State<FreeItemDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.shopping_bag_outlined,
                         size: 52,
                         iconSize: 26,
@@ -323,7 +323,7 @@ class _FreeItemDialogState extends State<FreeItemDialog> {
                           fontWeight: FontWeight.w800,
                         ),
                         prefixText: '\$ ',
-                        prefixStyle: const TextStyle(
+                        prefixStyle: TextStyle(
                           color: AppTheme.emeraldGlow,
                           fontSize: 28,
                           fontWeight: FontWeight.w800,

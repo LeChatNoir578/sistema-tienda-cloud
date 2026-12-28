@@ -111,7 +111,7 @@ class _CreateCategoryDialogState extends State<CreateCategoryDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.new_label_outlined,
                         size: 52,
                         iconSize: 26,

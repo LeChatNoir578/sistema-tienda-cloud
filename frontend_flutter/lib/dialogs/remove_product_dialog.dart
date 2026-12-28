@@ -324,7 +324,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
                       children: [
                         Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.check_circle_outline,
                               size: 17,
                               color: AppTheme.accent,
@@ -601,7 +601,7 @@ class _RemoveProductDialogState extends State<RemoveProductDialog> {
               ),
               if (selected) ...[
                 const SizedBox(width: 8),
-                const GlassIcon(
+                GlassIcon(
                   icon: Icons.check_rounded,
                   size: 28,
                   iconSize: 16,

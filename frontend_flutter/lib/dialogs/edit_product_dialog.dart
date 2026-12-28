@@ -402,7 +402,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.edit_note_rounded,
                         size: 52,
                         iconSize: 26,

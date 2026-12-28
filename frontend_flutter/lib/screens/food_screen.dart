@@ -693,7 +693,7 @@ class _FoodScreenState extends State<FoodScreen> {
       blur: 0,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.restaurant_rounded,
             size: 44,
             iconSize: 22,
@@ -827,7 +827,7 @@ class _FoodScreenState extends State<FoodScreen> {
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
                         color: AppTheme.sand,
@@ -905,7 +905,7 @@ class _FoodScreenState extends State<FoodScreen> {
               _ajusteItem('salir', Icons.logout_rounded, 'Cerrar sesión'),
               appVersionMenuItem(),
             ],
-            child: const GlassIcon(
+            child: GlassIcon(
               icon: Icons.settings_outlined,
               size: 46,
               iconSize: 23,
@@ -1610,7 +1610,7 @@ class _CuentaCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   formatMoney(pedido.total),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.sand,
@@ -1753,7 +1753,7 @@ class _CocinaCard extends StatelessWidget {
                         ),
                         child: Text(
                           mod,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: AppTheme.sand,
@@ -1880,7 +1880,7 @@ class _ModificadoresDialogState extends State<_ModificadoresDialog> {
                 ),
                 Text(
                   formatMoney(item.precio + _extra),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.sand,
@@ -2343,7 +2343,7 @@ class _PagoPedidoDialogState extends State<_PagoPedidoDialog> {
                 const SizedBox(height: 8),
                 Text(
                   formatMoney(_total),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 38,
                     height: 1.05,
                     fontWeight: FontWeight.w800,

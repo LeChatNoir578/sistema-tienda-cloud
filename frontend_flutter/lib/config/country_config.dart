@@ -97,7 +97,7 @@ class CountryConfig {
         food: 'Comedor',
         credit: 'Fiado',
       ),
-      accentColor: Color(0xFFDDD5C4),
+      accentColor: Color(0xFF38BDF8),
     ),
     'SV': CountryConfig(
       code: 'SV',
@@ -111,7 +111,7 @@ class CountryConfig {
         food: 'Comedor',
         credit: 'Fiado',
       ),
-      accentColor: Color(0xFFD2DEE6),
+      accentColor: Color(0xFF60A5FA),
     ),
     'HN': CountryConfig(
       code: 'HN',
@@ -125,7 +125,7 @@ class CountryConfig {
         food: 'Comedor',
         credit: 'Fiado',
       ),
-      accentColor: Color(0xFFD2DDD5),
+      accentColor: Color(0xFF2DD4BF),
     ),
     'CR': CountryConfig(
       code: 'CR',
@@ -139,7 +139,7 @@ class CountryConfig {
         food: 'Soda',
         credit: 'Fiado',
       ),
-      accentColor: Color(0xFFD3E0E3),
+      accentColor: Color(0xFFFB7185),
     ),
     'PA': CountryConfig(
       code: 'PA',
@@ -148,8 +148,8 @@ class CountryConfig {
       currencySymbol: r'$',
       phoneCode: '507',
       timezone: 'America/Panama',
-      labels: CountryLabels(store: 'Tienda', food: 'Comida', credit: 'Fiado'),
-      accentColor: Color(0xFFD6DCE9),
+      labels: CountryLabels(store: 'Tienda', food: 'Fonda', credit: 'Fiado'),
+      accentColor: Color(0xFFFBBF24),
     ),
   };
 

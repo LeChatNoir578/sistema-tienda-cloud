@@ -282,7 +282,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
       borderRadius: 20,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.badge_outlined,
             size: 44,
             iconSize: 22,
@@ -390,7 +390,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
           showShadow: false,
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.cloud_off_rounded,
                 size: 17,
                 color: AppTheme.sand,
@@ -401,7 +401,7 @@ class _EmpleadosScreenState extends State<EmpleadosScreen> {
                   AppSettings.traducirLibre(
                     'Sin conexión · mostrando empleados guardados de este giro.',
                   ),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.sand,
@@ -452,7 +452,7 @@ class _EmpleadoCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.person_outline_rounded,
                 size: 30,
                 color: AppTheme.sand,
@@ -484,7 +484,7 @@ class _EmpleadoCard extends StatelessWidget {
                 ),
               ),
               if (empleado.esDueno)
-                const GlassChip(
+                GlassChip(
                   label: 'Dueño',
                   icon: Icons.shield_outlined,
                   color: AppTheme.sand,
@@ -641,7 +641,7 @@ class _EmpleadoFormDialogState extends State<_EmpleadoFormDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.person_add_alt_1_rounded,
                         size: 52,
                         iconSize: 26,

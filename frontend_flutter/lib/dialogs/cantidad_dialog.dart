@@ -141,7 +141,7 @@ class _CantidadDialogState extends State<CantidadDialog> {
               children: [
                 Row(
                   children: [
-                    const GlassIcon(
+                    GlassIcon(
                       icon: Icons.numbers_rounded,
                       size: 52,
                       iconSize: 26,
@@ -351,7 +351,7 @@ class _AtajoChip extends StatelessWidget {
               ],
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
                   color: AppTheme.sand,

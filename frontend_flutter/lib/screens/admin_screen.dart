@@ -708,7 +708,7 @@ class _AdminScreenState extends State<AdminScreen> {
       borderRadius: 20,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.admin_panel_settings_outlined,
             size: 44,
             iconSize: 22,
@@ -926,7 +926,7 @@ class _AdminScreenState extends State<AdminScreen> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.visibility_outlined,
                 size: 16,
                 color: AppTheme.sand,
@@ -1520,6 +1520,11 @@ class _TiendaCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final countryConfig = CountryConfig.byCode(tienda.country);
+    final acentoPais = countryConfig.accentColor ?? AppTheme.sand;
+    final acentoModo = tienda.businessMode == 'retail'
+        ? acentoPais
+        : AppTheme.accentForMode(tienda.businessMode);
     return GlassContainer(
       padding: const EdgeInsets.all(14),
       borderRadius: 18,
@@ -1537,10 +1542,10 @@ class _TiendaCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.storefront_rounded,
                 size: 28,
-                color: AppTheme.sand,
+                color: acentoPais,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1584,16 +1589,15 @@ class _TiendaCard extends StatelessWidget {
                 icon: Icons.workspace_premium_outlined,
               ),
               _Badge(
-                label: CountryConfig.byCode(
-                  tienda.country,
-                ).labels.forBusinessMode(tienda.businessMode),
-                color: AppTheme.accentForMode(tienda.businessMode),
+                label: countryConfig.labels.forBusinessMode(
+                  tienda.businessMode,
+                ),
+                color: acentoModo,
                 icon: Icons.swap_horiz_rounded,
               ),
               _Badge(
-                label: '${CountryConfig.byCode(tienda.country).name} '
-                    '(${tienda.country})',
-                color: AppTheme.sand,
+                label: '${countryConfig.name} (${tienda.country})',
+                color: acentoPais,
                 icon: Icons.public_rounded,
               ),
             ],
@@ -1748,7 +1752,7 @@ class _ActividadCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.history_rounded, size: 18, color: AppTheme.sand),
+              Icon(Icons.history_rounded, size: 18, color: AppTheme.sand),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -1965,7 +1969,7 @@ class _PlanDialogState extends State<_PlanDialog> {
               children: [
                 Row(
                   children: [
-                    const GlassIcon(
+                    GlassIcon(
                       icon: Icons.workspace_premium_outlined,
                       size: 52,
                       iconSize: 26,
@@ -2188,7 +2192,7 @@ class _ResetDialogState extends State<_ResetDialog> {
               children: [
                 Row(
                   children: [
-                    const GlassIcon(
+                    GlassIcon(
                       icon: Icons.key_rounded,
                       size: 52,
                       iconSize: 26,

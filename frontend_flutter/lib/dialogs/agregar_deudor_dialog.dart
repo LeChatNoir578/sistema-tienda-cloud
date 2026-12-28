@@ -226,7 +226,7 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.account_balance_wallet_outlined,
                         size: 52,
                         iconSize: 26,
@@ -304,7 +304,7 @@ class _AgregarDeudorDialogState extends State<AgregarDeudorDialog> {
                       blur: 0,
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.person_outline_rounded,
                             size: 18,
                             color: AppTheme.sand,

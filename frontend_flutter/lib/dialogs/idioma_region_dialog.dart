@@ -90,7 +90,7 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
               children: [
                 Row(
                   children: [
-                    const GlassIcon(
+                    GlassIcon(
                       icon: Icons.language_rounded,
                       size: 52,
                       iconSize: 26,

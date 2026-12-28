@@ -575,7 +575,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
   Widget _buildEncabezado() {
     return Row(
       children: [
-        const GlassIcon(
+        GlassIcon(
           icon: Icons.bolt_rounded,
           size: 50,
           iconSize: 25,
@@ -792,7 +792,7 @@ class _ExpressScanDialogState extends State<ExpressScanDialog>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [AppTheme.emerald, AppTheme.emeraldGlow],

@@ -633,14 +633,14 @@ class _Tecla extends StatelessWidget {
             border: Border.all(color: AppTheme.glassBorder),
           ),
           child: esBorrar
-              ? const Icon(
+              ? Icon(
                   Icons.backspace_outlined,
                   size: 22,
                   color: AppTheme.sand,
                 )
               : Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.sandLight,

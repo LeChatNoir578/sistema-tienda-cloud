@@ -22,8 +22,8 @@ class AppTheme {
   static const Color glassBorder = AppColors.jablon;
 
   // Acentos.
-  static const Color sand = AppColors.cautiousBlue;
-  static const Color sandLight = AppColors.cautiousBlue;
+  static Color get sand => countryAccent;
+  static Color get sandLight => countryAccent;
   static const Color slateSecondary = AppColors.pallasiteLight;
   static const Color borderMuted = AppColors.jablon;
   static const Color silverMuted = AppColors.calmingSpace;
@@ -34,10 +34,10 @@ class AppTheme {
   static const Color debtorText = AppColors.cautiousBlue;
 
   // Alias usados por el resto de la app.
-  static const Color emerald = AppColors.cautiousBlue;
-  static const Color emeraldGlow = AppColors.cautiousBlue;
-  static const Color accent = AppColors.cautiousBlue;
-  static const Color accentBlue = AppColors.cautiousBlue;
+  static Color get emerald => countryAccent;
+  static Color get emeraldGlow => countryAccent;
+  static Color get accent => countryAccent;
+  static Color get accentBlue => countryAccent;
   static const Color ivory = AppColors.cautiousBlue;
   static const Color mint = AppColors.calmingSpace;
   static const Color amber = AppColors.weatheredPebble;
@@ -61,7 +61,8 @@ class AppTheme {
     'food' => acentoFood,
     'livestock' => acentoLivestock,
     'hardware' => acentoHardware,
-    _ => acentoRetail,
+    // En tienda/abarrotes el acento de identidad es el del país.
+    _ => countryAccent,
   };
 
   /// Color de texto/ícono sobre el acento del módulo.

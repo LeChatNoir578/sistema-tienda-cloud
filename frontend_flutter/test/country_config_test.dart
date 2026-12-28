@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sistema_tienda_cloud/config/app_settings.dart';
 import 'package:sistema_tienda_cloud/config/country_config.dart';
+import 'package:sistema_tienda_cloud/theme/app_theme.dart';
 import 'package:sistema_tienda_cloud/utils/cambiar_modo.dart';
 import 'package:sistema_tienda_cloud/utils/formatters.dart';
 
@@ -38,14 +39,17 @@ void main() {
     expect(CountryConfig.of('SV').labels.food, 'Comedor');
     expect(CountryConfig.of('HN').labels.store, 'Pulpería');
     expect(CountryConfig.of('HN').labels.food, 'Comedor');
+    expect(CountryConfig.of('PA').labels.store, 'Tienda');
+    expect(CountryConfig.of('PA').labels.food, 'Fonda');
     for (final config in CountryConfig.all) {
       expect(config.labels.credit, 'Fiado');
-      expect(config.accentColor, isNotNull);
     }
-    expect(
-      CountryConfig.of('MX').accentColor,
-      const Color(0xFFD6DEE5),
-    );
+    expect(CountryConfig.of('MX').accentColor, const Color(0xFFD6DEE5));
+    expect(CountryConfig.of('GT').accentColor, const Color(0xFF38BDF8));
+    expect(CountryConfig.of('SV').accentColor, const Color(0xFF60A5FA));
+    expect(CountryConfig.of('HN').accentColor, const Color(0xFF2DD4BF));
+    expect(CountryConfig.of('CR').accentColor, const Color(0xFFFB7185));
+    expect(CountryConfig.of('PA').accentColor, const Color(0xFFFBBF24));
   });
 
   test('MX conserva apariencia, moneda y etiquetas por defecto', () async {
@@ -55,6 +59,11 @@ void main() {
     expect(modoNombre('food'), 'Comida');
     expect(modoNombre('livestock'), 'Ganado / Rancho');
     expect(modoNombre('hardware'), 'Ferretería');
+    // MX conserva exactamente el acento neutral actual en toda la UI.
+    expect(AppTheme.countryAccent, const Color(0xFFD6DEE5));
+    expect(AppTheme.sand, const Color(0xFFD6DEE5));
+    expect(AppTheme.accent, const Color(0xFFD6DEE5));
+    expect(AppTheme.sandLight, const Color(0xFFD6DEE5));
   });
 
   test('cambiar país actualiza moneda, lada, zona y etiquetas', () async {
@@ -67,16 +76,31 @@ void main() {
     expect(formatMoney(1250), '₡1,250.00');
     expect(modoNombre('retail'), 'Pulpería');
     expect(modoNombre('food'), 'Soda');
+    expect(AppTheme.sand, const Color(0xFFFB7185));
+    expect(AppTheme.accent, const Color(0xFFFB7185));
 
     await AppSettings.aplicarPais('GT');
     expect(formatMoney(100), 'Q100.00');
     expect(modoNombre('retail'), 'Abarrotería');
     expect(modoNombre('food'), 'Comedor');
+    expect(AppTheme.sand, const Color(0xFF38BDF8));
+
+    await AppSettings.aplicarPais('SV');
+    expect(modoNombre('retail'), 'Tienda');
+    expect(modoNombre('food'), 'Comedor');
+    expect(AppTheme.sand, const Color(0xFF60A5FA));
 
     await AppSettings.aplicarPais('HN');
     expect(formatMoney(100), 'L100.00');
     expect(modoNombre('retail'), 'Pulpería');
     expect(modoNombre('food'), 'Comedor');
+    expect(AppTheme.sand, const Color(0xFF2DD4BF));
+
+    await AppSettings.aplicarPais('PA');
+    expect(formatMoney(100), r'$100.00');
+    expect(modoNombre('retail'), 'Tienda');
+    expect(modoNombre('food'), 'Fonda');
+    expect(AppTheme.sand, const Color(0xFFFBBF24));
   });
 
   test('configuración del servidor aplica country y persiste', () async {

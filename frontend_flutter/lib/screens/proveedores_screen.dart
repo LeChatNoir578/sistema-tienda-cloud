@@ -249,7 +249,7 @@ class _ProveedoresScreenState extends State<ProveedoresScreen> {
       blur: 0,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.local_shipping_outlined,
             size: 44,
             iconSize: 22,

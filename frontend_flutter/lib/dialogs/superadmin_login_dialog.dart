@@ -137,7 +137,7 @@ class _SuperadminLoginDialogState extends State<SuperadminLoginDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.admin_panel_settings_outlined,
                         size: 52,
                         iconSize: 26,

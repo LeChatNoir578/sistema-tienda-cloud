@@ -140,7 +140,7 @@ class _PagarDeudorDialogState extends State<PagarDeudorDialog> {
               children: [
                 Row(
                   children: [
-                    const GlassIcon(
+                    GlassIcon(
                       icon: Icons.payments_outlined,
                       size: 52,
                       iconSize: 26,
@@ -201,7 +201,7 @@ class _PagarDeudorDialogState extends State<PagarDeudorDialog> {
                 const SizedBox(height: 2),
                 Text(
                   formatMoney(_deuda),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 40,
                     height: 1.05,
                     fontWeight: FontWeight.w800,

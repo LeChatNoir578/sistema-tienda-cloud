@@ -168,7 +168,7 @@ class _BackupDialogState extends State<BackupDialog> {
               children: [
                 Row(
                   children: [
-                    const GlassIcon(
+                    GlassIcon(
                       icon: Icons.backup_outlined,
                       size: 52,
                       iconSize: 26,
@@ -339,14 +339,14 @@ class _BotonLigero extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppTheme.sandLight,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-            const Icon(Icons.download_rounded, size: 18, color: AppTheme.sand),
+            Icon(Icons.download_rounded, size: 18, color: AppTheme.sand),
           ],
         ),
       ),

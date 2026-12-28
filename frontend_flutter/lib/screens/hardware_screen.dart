@@ -697,7 +697,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
       blur: 0,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.handyman_rounded,
             size: 44,
             iconSize: 22,
@@ -817,7 +817,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
                         color: AppTheme.sand,
@@ -878,7 +878,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
               _ajuste('salir', Icons.logout_rounded, 'Cerrar sesión'),
               appVersionMenuItem(),
             ],
-            child: const GlassIcon(
+            child: GlassIcon(
               icon: Icons.settings_outlined,
               size: 44,
               iconSize: 22,
@@ -1352,7 +1352,7 @@ class _CotizacionCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   formatMoney(cotizacion.total),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.sand,
@@ -1467,7 +1467,7 @@ class _ProductoHardwareCard extends StatelessWidget {
               ),
               Text(
                 formatMoney(producto.precioVenta),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
                   color: AppTheme.sand,
@@ -2988,7 +2988,7 @@ class _NuevaCotizacionDialogState extends State<_NuevaCotizacionDialog> {
                           showShadow: false,
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.add_circle_outline_rounded,
                                 size: 17,
                                 color: AppTheme.sand,
@@ -3008,7 +3008,7 @@ class _NuevaCotizacionDialogState extends State<_NuevaCotizacionDialog> {
                               ),
                               Text(
                                 formatMoney(producto.precioVenta),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: AppTheme.sand,
@@ -3070,7 +3070,7 @@ class _NuevaCotizacionDialogState extends State<_NuevaCotizacionDialog> {
                             child: Text(
                               formatMoney(item.importe),
                               textAlign: TextAlign.right,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
                                 color: AppTheme.sand,
@@ -3084,7 +3084,7 @@ class _NuevaCotizacionDialogState extends State<_NuevaCotizacionDialog> {
                   Text(
                     'Total: ${formatMoney(_total)}',
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       color: AppTheme.sand,

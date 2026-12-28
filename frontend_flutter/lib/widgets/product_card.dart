@@ -345,7 +345,7 @@ class _CategoryBadge extends StatelessWidget {
                 SizedBox(
                   width: 18,
                   child: opcion == categoria
-                      ? const Icon(
+                      ? Icon(
                           Icons.check_rounded,
                           size: 16,
                           color: AppTheme.sand,
@@ -373,7 +373,7 @@ class _CategoryBadge extends StatelessWidget {
             ),
           ),
         const PopupMenuDivider(),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: '__crear__',
           height: 44,
           child: Row(
@@ -421,7 +421,7 @@ class _CategoryBadge extends StatelessWidget {
                 categoria,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppTheme.sandLight,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -429,7 +429,7 @@ class _CategoryBadge extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 2),
-            const Icon(
+            Icon(
               Icons.keyboard_arrow_down_rounded, // ⌄
               size: 15,
               color: AppTheme.sand,

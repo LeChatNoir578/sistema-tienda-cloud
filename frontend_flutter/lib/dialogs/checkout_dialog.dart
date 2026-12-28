@@ -1134,7 +1134,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         children: [
           Row(
             children: [
-              const GlassIcon(
+              GlassIcon(
                 icon: Icons.qr_code_scanner_rounded,
                 size: 34,
                 iconSize: 17,
@@ -1274,7 +1274,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         children: [
           Row(
             children: [
-              const GlassIcon(
+              GlassIcon(
                 icon: Icons.receipt_long_rounded,
                 size: 34,
                 iconSize: 17,
@@ -1583,7 +1583,7 @@ class _CheckoutDialogState extends State<CheckoutDialog>
                     ),
                     if (item.isFreeItem) ...[
                       const SizedBox(height: 3),
-                      const GlassChip(
+                      GlassChip(
                         label: 'Libre',
                         icon: Icons.shopping_bag_outlined,
                         color: AppTheme.emeraldGlow,

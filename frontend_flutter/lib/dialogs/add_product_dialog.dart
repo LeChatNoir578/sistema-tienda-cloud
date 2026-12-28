@@ -219,7 +219,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.add_rounded,
                         size: 52,
                         iconSize: 26,
@@ -364,7 +364,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                     const SizedBox(height: 7),
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.qr_code_scanner_rounded,
                           size: 15,
                           color: AppTheme.accentBlue,

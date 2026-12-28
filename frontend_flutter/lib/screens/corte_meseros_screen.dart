@@ -190,7 +190,7 @@ class _CorteMeserosScreenState extends State<CorteMeserosScreen> {
       blur: 0,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.insights_rounded,
             size: 44,
             iconSize: 22,
@@ -396,7 +396,7 @@ class _CorteMeserosScreenState extends State<CorteMeserosScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               formatMoney(corte.totalVentas),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 40,
                 height: 1.05,
                 fontWeight: FontWeight.w800,
@@ -535,7 +535,7 @@ class _Fila extends StatelessWidget {
             ),
             Text(
               valor,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14.5,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.sand,

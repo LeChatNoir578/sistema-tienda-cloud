@@ -230,7 +230,7 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
         children: [
           Row(
             children: [
-              const GlassIcon(
+              GlassIcon(
                 icon: Icons.manage_search_rounded,
                 size: 34,
                 iconSize: 17,
@@ -464,7 +464,7 @@ class _ResultadoCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 3),
-                        const Icon(
+                        Icon(
                           Icons.edit_rounded,
                           size: 12,
                           color: AppTheme.sand,

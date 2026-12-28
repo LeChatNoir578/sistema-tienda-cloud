@@ -539,7 +539,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
       blur: 0,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.pets_rounded,
             size: 44,
             iconSize: 22,
@@ -653,7 +653,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
                         color: AppTheme.sand,
@@ -714,7 +714,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
               _ajuste('salir', Icons.logout_rounded, 'Cerrar sesión'),
               appVersionMenuItem(),
             ],
-            child: const GlassIcon(
+            child: GlassIcon(
               icon: Icons.settings_outlined,
               size: 44,
               iconSize: 22,
@@ -937,7 +937,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
               ),
               Text(
                 formatMoney(total),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 30,
                   height: 1.05,
                   fontWeight: FontWeight.w800,
@@ -990,7 +990,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
                         borderColor: AppTheme.glassBorder,
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.sell_outlined,
                               size: 22,
                               color: AppTheme.sand,
@@ -1032,7 +1032,7 @@ class _RanchoScreenState extends State<RanchoScreen> {
                             ),
                             Text(
                               formatMoney(animal.precioVenta ?? 0),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800,
                                 color: AppTheme.sand,
@@ -1263,7 +1263,7 @@ class AnimalFoto extends StatelessWidget {
     width: tamano,
     height: tamano,
     color: const Color(0xCC1F3B40),
-    child: const Icon(Icons.pets_rounded, color: AppTheme.sand, size: 30),
+    child: Icon(Icons.pets_rounded, color: AppTheme.sand, size: 30),
   );
 }
 
@@ -1423,7 +1423,7 @@ class _AnimalCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'Vendido en ${formatMoney(animal.precioVenta!)}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.sand,
@@ -2866,7 +2866,7 @@ class _CriaRow extends StatelessWidget {
       showShadow: false,
       child: Row(
         children: [
-          const Icon(Icons.child_care_rounded, size: 18, color: AppTheme.sand),
+          Icon(Icons.child_care_rounded, size: 18, color: AppTheme.sand),
           const SizedBox(width: 8),
           Expanded(
             child: Column(

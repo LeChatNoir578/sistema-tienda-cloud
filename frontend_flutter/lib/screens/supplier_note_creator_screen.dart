@@ -357,7 +357,7 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
       blur: 0,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.note_add_outlined,
             size: 44,
             iconSize: 22,
@@ -550,7 +550,7 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
                   child: Text(
                     formatMoney(fila.subtotal),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.sand,
@@ -590,7 +590,7 @@ class _SupplierNoteCreatorScreenState extends State<SupplierNoteCreatorScreen> {
               alignment: Alignment.centerRight,
               child: Text(
                 'Total: ${formatMoney(_total)}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                   color: AppTheme.sand,
@@ -681,7 +681,7 @@ class _CampoCreador extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppTheme.sand),
+          borderSide: BorderSide(color: AppTheme.sand),
         ),
       ),
     );

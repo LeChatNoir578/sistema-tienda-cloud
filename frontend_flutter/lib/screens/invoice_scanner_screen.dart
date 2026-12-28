@@ -272,7 +272,7 @@ class _InvoiceScannerScreenState extends State<InvoiceScannerScreen> {
       blur: 0,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.document_scanner_outlined,
             size: 44,
             iconSize: 22,

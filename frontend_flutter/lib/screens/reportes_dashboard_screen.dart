@@ -444,7 +444,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
         children: [
           Row(
             children: [
-              const GlassIcon(
+              GlassIcon(
                 icon: Icons.bar_chart_rounded,
                 size: 44,
                 iconSize: 22,
@@ -505,7 +505,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
         children: [
           Row(
             children: [
-              const GlassIcon(
+              GlassIcon(
                 icon: Icons.receipt_long_rounded,
                 size: 44,
                 iconSize: 22,
@@ -597,7 +597,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
                 children: [
                   Row(
                     children: [
-                      const GlassIcon(
+                      GlassIcon(
                         icon: Icons.receipt_long_rounded,
                         size: 48,
                         iconSize: 24,
@@ -941,7 +941,7 @@ class _CuentaTile extends StatelessWidget {
       showShadow: false,
       child: Row(
         children: [
-          const GlassIcon(
+          GlassIcon(
             icon: Icons.receipt_long_rounded,
             size: 42,
             iconSize: 20,
@@ -1020,7 +1020,7 @@ class _ItemDetalle extends StatelessWidget {
             ),
             child: Text(
               '${item.cantidad}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.accentBlue,
