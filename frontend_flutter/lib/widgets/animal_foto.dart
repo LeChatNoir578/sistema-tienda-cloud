@@ -15,12 +15,17 @@ class AnimalFoto extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget contenido;
     final data = foto ?? '';
+    // Limita la decodificación en RAM: nunca más de 2x el tamaño visible.
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.0);
+    final pixeles = (tamano * dpr).round();
     if (data.contains(',')) {
       try {
         contenido = Image.memory(
           base64Decode(data.split(',').last),
           width: tamano,
           height: tamano,
+          cacheWidth: pixeles,
+          cacheHeight: pixeles,
           fit: BoxFit.cover,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => _icono(),
@@ -41,6 +46,6 @@ class AnimalFoto extends StatelessWidget {
     width: tamano,
     height: tamano,
     color: const Color(0xCC1F3B40),
-    child: Icon(Icons.pets_rounded, color: AppTheme.sand, size: 30),
+    child: Icon(Icons.pets_rounded, color: AppTheme.sand, size: tamano * 0.46),
   );
 }

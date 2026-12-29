@@ -5,9 +5,11 @@ import '../config/app_settings.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../config/api_config.dart';
 import '../models/cuenta.dart';
 import '../models/producto.dart';
 import '../services/api_service.dart';
+import '../services/productos_cache.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
@@ -77,6 +79,43 @@ class _SearchAddPanelState extends State<SearchAddPanel> {
   Future<void> _buscar(String termino) async {
     final requestId = ++_requestId;
     final term = termino.trim();
+
+    // Búsqueda instantánea sobre el catálogo cacheado (sin viaje de red).
+    final cache = await ProductosCache.leer(
+      storeId: ApiConfig.storeId ?? 'anon',
+      businessMode: ApiConfig.effectiveBusinessMode,
+      modulo: widget.modulo ?? 'retail',
+    );
+    if (!mounted || requestId != _requestId) return;
+    if (cache != null && cache.isNotEmpty) {
+      const ilimitado = 20;
+      final terminoMin = term.toLowerCase();
+      final filtrados = cache
+          .where(
+            (producto) =>
+                terminoMin.isEmpty ||
+                producto.nombre.toLowerCase().contains(terminoMin) ||
+                (producto.barcode ?? '').toLowerCase().contains(terminoMin) ||
+                producto.categoria.toLowerCase().contains(terminoMin) ||
+                producto.especificacionesTexto.toLowerCase().contains(
+                  terminoMin,
+                ),
+          )
+          .take(ilimitado)
+          .toList();
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _resultados = filtrados;
+        _cargando = false;
+        _buscando = false;
+        _error = null;
+        for (final producto in _resultados) {
+          _cantidad.putIfAbsent(producto.id, () => 1);
+        }
+      });
+      return;
+    }
+
     setState(() {
       if (_resultados.isEmpty) {
         _cargando = true;

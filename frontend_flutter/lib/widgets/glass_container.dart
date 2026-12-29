@@ -1,4 +1,3 @@
-import 'dart:ui';
 import '../theme/app_colors.dart';
 
 import 'package:flutter/material.dart';
@@ -7,7 +6,13 @@ import 'package:flutter/services.dart';
 import '../config/screen_theme.dart';
 import '../theme/app_theme.dart';
 
-/// Contenedor Crystal Glass reutilizable: blur, gradiente, borde y sombra.
+/// Contenedor Crystal Glass optimizado para equipos de 2 GB de RAM.
+///
+/// El efecto se logra con un fondo oscuro translúcido sólido y un borde sutil
+/// de 1 px, sin [BackdropFilter] ni `ImageFilter.blur` (cada pase de desenfoque
+/// cuesta un render target completo en GPU y satura la memoria en móviles).
+/// Los parámetros `blur`/`blurSigmaY` se conservan por compatibilidad con los
+/// temas existentes, pero ya no crean filtros de desenfoque.
 /// Lee la calibración del [GlassThemeScope] activo; los parámetros explícitos
 /// tienen prioridad para casos especiales.
 class GlassContainer extends StatelessWidget {
@@ -43,23 +48,24 @@ class GlassContainer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = GlassThemeScope.of(context);
-    final sigmaX = blur ?? theme.blurSigmaX;
-    final sigmaY = blurSigmaY ?? blur ?? theme.blurSigmaY;
+    // Sin BackdropFilter: fondo translúcido oscuro (~0.88) + borde de 1 px.
     final effectiveBorderColor = borderColor ?? theme.borderColor;
-    final effectiveBorderWidth = borderWidth ?? theme.borderWidth;
+    final effectiveBorderWidth = borderWidth ?? 1.0;
+    final inicio = theme.glassOpacityStart.clamp(0.82, 0.94);
+    final fin = theme.glassOpacityEnd.clamp(0.80, 0.92);
     final effectiveGradient =
         gradient ??
         LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            theme.glassTintColor.withValues(alpha: theme.glassOpacityStart),
-            theme.glassTintColor.withValues(alpha: theme.glassOpacityEnd),
+            theme.glassTintColor.withValues(alpha: inicio),
+            theme.glassTintColor.withValues(alpha: fin),
           ],
         );
     final radius = BorderRadius.circular(borderRadius);
 
-    final contenido = Container(
+    Widget glass = Container(
       width: width,
       height: height,
       padding: padding,
@@ -74,23 +80,10 @@ class GlassContainer extends StatelessWidget {
       child: child,
     );
 
-    // Sin blur no se crea BackdropFilter: en listas repetidas es la principal
-    // causa de lag en móvil. La estética se mantiene con el gradiente translúcido.
-    Widget glass = ClipRRect(
-      borderRadius: radius,
-      child: sigmaX <= 0
-          ? contenido
-          : BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY),
-              child: contenido,
-            ),
-    );
-
     if (onTap != null) {
       glass = Material(
         color: Colors.transparent,
         borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           borderRadius: radius,
           onTap: onTap,
@@ -108,8 +101,8 @@ class GlassContainer extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.10),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
@@ -143,39 +136,32 @@ class GlassIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = GlassThemeScope.of(context);
-    // Los íconos no aplican blur: cada BackdropFilter extra cuesta un pase de
-    // GPU completo y hay decenas en pantalla. El bloque translúcido basta.
-    final sigmaX = blur ?? 0;
-    final sigmaY = blurSigmaY ?? blur ?? 0;
+    // Sin BackdropFilter: decenas de íconos en pantalla multiplicarían el
+    // coste de GPU. Fondo translúcido oscuro + borde sutil de 1 px.
     final iconColor = color ?? theme.textPrimary;
     final radius = BorderRadius.circular(size * 0.36);
-    final contenido = Container(
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            theme.glassTintColor.withValues(alpha: theme.glassOpacityStart),
-            theme.glassTintColor.withValues(alpha: theme.glassOpacityEnd),
-          ],
-        ),
-        border: Border.all(color: theme.borderColor, width: theme.borderWidth),
-      ),
-      child: Icon(icon, size: iconSize ?? size * 0.46, color: iconColor),
-    );
     return SizedBox(
       width: size,
       height: size,
-      child: ClipRRect(
-        borderRadius: radius,
-        child: sigmaX <= 0
-            ? contenido
-            : BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY),
-                child: contenido,
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              theme.glassTintColor.withValues(
+                alpha: theme.glassOpacityStart.clamp(0.82, 0.94),
               ),
+              theme.glassTintColor.withValues(
+                alpha: theme.glassOpacityEnd.clamp(0.80, 0.92),
+              ),
+            ],
+          ),
+          border: Border.all(color: theme.borderColor, width: 1.0),
+        ),
+        child: Icon(icon, size: iconSize ?? size * 0.46, color: iconColor),
       ),
     );
   }

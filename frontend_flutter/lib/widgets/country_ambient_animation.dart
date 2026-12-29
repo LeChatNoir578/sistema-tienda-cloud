@@ -14,7 +14,12 @@ import '../theme/app_theme.dart';
 ///
 /// No intercepta eventos: envuelve su contenido en [IgnorePointer].
 class CountryAmbientAnimation extends StatefulWidget {
-  const CountryAmbientAnimation({super.key, this.country, this.opacity = 0.18});
+  const CountryAmbientAnimation({
+    super.key,
+    this.country,
+    this.opacity = 0.18,
+    this.activa = true,
+  });
 
   /// Código ISO del país. Si es `null` usa el país configurado en la tienda.
   final String? country;
@@ -22,14 +27,25 @@ class CountryAmbientAnimation extends StatefulWidget {
   /// Opacidad general del trazo (se limita al rango `0.12`–`0.22`).
   final double opacity;
 
+  /// Si es `false` detiene el [AnimationController]: útil mientras se cobra o
+  /// se recorren listas largas para no consumir CPU en teléfonos de 2 GB.
+  final bool activa;
+
   @override
   State<CountryAmbientAnimation> createState() =>
-      _CountryAmbientAnimationState();
+      CountryAmbientAnimationState();
 }
 
-class _CountryAmbientAnimationState extends State<CountryAmbientAnimation>
+class CountryAmbientAnimationState extends State<CountryAmbientAnimation>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+
+  /// Ruta modal actual; cuando otra ventana (p. ej. el cobro) se abre encima,
+  /// el bucle se detiene automáticamente.
+  ModalRoute<dynamic>? _ruta;
+
+  /// Expone si el bucle está corriendo (para pruebas y diagnóstico).
+  bool get isAnimating => _controller.isAnimating;
 
   String get _countryCode =>
       CountryConfig.byCode(widget.country ?? AppSettings.country).code;
@@ -65,6 +81,12 @@ class _CountryAmbientAnimationState extends State<CountryAmbientAnimation>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final ruta = ModalRoute.of(context);
+    if (!identical(ruta, _ruta)) {
+      _ruta?.secondaryAnimation?.removeListener(_syncAnimation);
+      _ruta = ruta;
+      _ruta?.secondaryAnimation?.addListener(_syncAnimation);
+    }
     _syncAnimation();
   }
 
@@ -78,12 +100,17 @@ class _CountryAmbientAnimationState extends State<CountryAmbientAnimation>
     _syncAnimation();
   }
 
-  /// Inicia o pausa el bucle según el movimiento reducido y el [TickerMode].
+  /// Inicia o pausa el bucle según movimiento reducido, [TickerMode],
+  /// [activa] y si esta ruta sigue siendo la visible (sin cobro encima).
   void _syncAnimation() {
     final sinMovimiento =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final tickerActivo = TickerMode.valuesOf(context).enabled;
-    final debeAnimar = !sinMovimiento && tickerActivo;
+    final rutaVisible =
+        _ruta == null ||
+        (_ruta!.isCurrent && (_ruta!.secondaryAnimation?.value ?? 0.0) == 0.0);
+    final debeAnimar =
+        widget.activa && !sinMovimiento && tickerActivo && rutaVisible;
     if (debeAnimar) {
       if (!_controller.isAnimating) {
         _controller.repeat();
@@ -95,6 +122,7 @@ class _CountryAmbientAnimationState extends State<CountryAmbientAnimation>
 
   @override
   void dispose() {
+    _ruta?.secondaryAnimation?.removeListener(_syncAnimation);
     AppSettings.revision.removeListener(_onSettingsChanged);
     _controller.dispose();
     super.dispose();
@@ -102,9 +130,7 @@ class _CountryAmbientAnimationState extends State<CountryAmbientAnimation>
 
   @override
   Widget build(BuildContext context) {
-    final config = CountryConfig.byCode(
-      widget.country ?? AppSettings.country,
-    );
+    final config = CountryConfig.byCode(widget.country ?? AppSettings.country);
     final acento = config.accentColor ?? AppTheme.countryAccent;
     final opacidad = widget.opacity.clamp(0.12, 0.22).toDouble();
 
@@ -199,8 +225,7 @@ class _CountryAmbientPainter extends CustomPainter {
       final t = i / steps;
       final x = startX + (right - startX) * t;
       final y =
-          baseline +
-          math.sin(t * cycles * math.pi * 2 + phase) * amplitude;
+          baseline + math.sin(t * cycles * math.pi * 2 + phase) * amplitude;
       if (i == 0) {
         path.moveTo(x, y);
       } else {
@@ -254,21 +279,14 @@ class _CountryAmbientPainter extends CustomPainter {
   }
 
   // GT: silueta minimalista de quetzal planeando suavemente.
-  void _paintGuatemala(
-    Canvas canvas,
-    Size size,
-    double phase,
-    double scale,
-  ) {
+  void _paintGuatemala(Canvas canvas, Size size, double phase, double scale) {
     final w = size.width;
     final h = size.height;
     final aleteo = math.sin(phase * 2);
     final centroX = w * 0.58 + math.sin(phase) * 6 * scale;
     final centroY = h * 0.42 + math.sin(phase * 2) * 2.5 * scale;
-    Offset p(double x, double y) => Offset(
-      centroX + x * scale,
-      centroY + y * scale,
-    );
+    Offset p(double x, double y) =>
+        Offset(centroX + x * scale, centroY + y * scale);
     final grosor = 1.35 * scale;
     final suave = _stroke(color, 0.85, grosor);
     final tenue = _stroke(color, 0.45, grosor * 0.85);
@@ -291,11 +309,7 @@ class _CountryAmbientPainter extends CustomPainter {
     canvas.drawPath(cuerpo, suave);
 
     // Cabeza y cresta.
-    canvas.drawCircle(
-      p(17, -4),
-      2.4 * scale,
-      _fill(color, 0.8),
-    );
+    canvas.drawCircle(p(17, -4), 2.4 * scale, _fill(color, 0.8));
     canvas.drawLine(p(17, -6), p(22, -9), suave);
 
     // Ala superior que se eleva y baja muy despacio.
@@ -370,12 +384,7 @@ class _CountryAmbientPainter extends CustomPainter {
   }
 
   // HN: ondas de brisa y una hoja flotando suavemente.
-  void _paintHonduras(
-    Canvas canvas,
-    Size size,
-    double phase,
-    double scale,
-  ) {
+  void _paintHonduras(Canvas canvas, Size size, double phase, double scale) {
     final w = size.width;
     final h = size.height;
     for (var i = 0; i < 3; i++) {
@@ -388,10 +397,7 @@ class _CountryAmbientPainter extends CustomPainter {
         startX: w * (0.04 + i * 0.05),
         endX: w * (0.96 - i * 0.04),
       );
-      canvas.drawPath(
-        brisa,
-        _stroke(color, 0.68 - i * 0.17, 1.25 - i * 0.12),
-      );
+      canvas.drawPath(brisa, _stroke(color, 0.68 - i * 0.17, 1.25 - i * 0.12));
     }
 
     // Hoja flotante mecida por la brisa.
@@ -418,12 +424,7 @@ class _CountryAmbientPainter extends CustomPainter {
   }
 
   // CR: ola tropical minimalista con sol tenue.
-  void _paintCostaRica(
-    Canvas canvas,
-    Size size,
-    double phase,
-    double scale,
-  ) {
+  void _paintCostaRica(Canvas canvas, Size size, double phase, double scale) {
     final w = size.width;
     final h = size.height;
     final ola = _wave(
@@ -523,12 +524,7 @@ class _CountryAmbientPainter extends CustomPainter {
   }
 
   // NI: silueta sutil de volcán con una onda de lago en la base.
-  void _paintNicaragua(
-    Canvas canvas,
-    Size size,
-    double phase,
-    double scale,
-  ) {
+  void _paintNicaragua(Canvas canvas, Size size, double phase, double scale) {
     final w = size.width;
     final h = size.height;
     final centroX = w * 0.54;

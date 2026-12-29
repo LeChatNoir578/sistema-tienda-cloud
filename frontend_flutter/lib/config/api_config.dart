@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/anaqueles_cache.dart';
 import '../services/category_service.dart';
 import '../services/empleados_cache.dart';
+import '../services/productos_cache.dart';
 import 'app_settings.dart';
 import 'country_config.dart';
 
@@ -42,6 +43,7 @@ class ApiConfig {
 
   static Future<void> _limpiarCachesContexto() async {
     await CategoryService.instance.limpiarTodo();
+    ProductosCache.limpiarMemoria();
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys().toList()) {
@@ -244,10 +246,9 @@ class ApiConfig {
   static String get effectiveBusinessMode =>
       _previewBusinessMode ?? _businessMode;
 
-  static String get previewModeLabel =>
-      CountryConfig.byCode(
-        AppSettings.country,
-      ).labels.forBusinessMode(_previewBusinessMode ?? _businessMode);
+  static String get previewModeLabel => CountryConfig.byCode(
+    AppSettings.country,
+  ).labels.forBusinessMode(_previewBusinessMode ?? _businessMode);
 
   static bool get esModoComida => effectiveBusinessMode == 'food';
 

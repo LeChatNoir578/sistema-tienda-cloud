@@ -18,6 +18,7 @@ import '../models/cuenta.dart';
 import '../models/producto.dart';
 import '../services/anaqueles_cache.dart';
 import '../services/api_service.dart';
+import '../services/productos_cache.dart';
 import '../services/assistant_bridge.dart';
 import '../theme/app_theme.dart';
 import '../utils/cambiar_modo.dart';
@@ -70,6 +71,14 @@ class _HardwareScreenState extends State<HardwareScreen> {
   void initState() {
     super.initState();
     _api = widget.api ?? ApiService();
+    _productos =
+        ProductosCache.memoria(
+          storeId: _cacheStoreId,
+          businessMode: 'hardware',
+          modulo: 'hardware',
+        )?.toList() ??
+        <Producto>[];
+    if (_productos.isNotEmpty) _cargando = false;
     unawaited(_api.refrescarSuscripcionEnSilencio());
     _cargarAnaquelesCache();
     _cargar();
@@ -143,7 +152,34 @@ class _HardwareScreenState extends State<HardwareScreen> {
     }
   }
 
-  Future<void> _cargar() async {
+  Future<void> _guardarCacheProductos(List<Producto> productos) =>
+      ProductosCache.guardar(
+        storeId: _cacheStoreId,
+        businessMode: 'hardware',
+        modulo: 'hardware',
+        productos: productos,
+      );
+
+  Future<void> _cargar({bool forzarRed = false}) async {
+    if (!forzarRed) {
+      final cache = await ProductosCache.leer(
+        storeId: _cacheStoreId,
+        businessMode: 'hardware',
+        modulo: 'hardware',
+      );
+      if (!mounted) return;
+      if (cache != null && cache.isNotEmpty) {
+        // Catálogo al instante: sólo se vuelve a consultar al editar/agregar.
+        if (_productos.isEmpty) {
+          setState(() {
+            _productos = cache;
+            _cargando = false;
+            _error = null;
+          });
+        }
+        return;
+      }
+    }
     if (mounted) {
       setState(() {
         if (_productos.isEmpty && _cotizaciones.isEmpty) _cargando = true;
@@ -151,7 +187,10 @@ class _HardwareScreenState extends State<HardwareScreen> {
       });
     }
     try {
-      final productos = await _api.getProductos(limit: 500, modulo: 'hardware');
+      final productos = await _api.getProductos(
+        limit: ProductosCache.maximoProductos,
+        modulo: 'hardware',
+      );
       final cotizaciones = await _api.getCotizaciones();
       List<Anaquel>? anaqueles;
       try {
@@ -177,6 +216,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
         }
         _cargando = false;
       });
+      unawaited(_guardarCacheProductos(productos));
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -252,9 +292,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
   }
 
   Future<void> _importarNotaPdf() async {
-    final bytes = await elegirArchivoBytes(
-      accept: '.pdf,.json',
-    );
+    final bytes = await elegirArchivoBytes(accept: '.pdf,.json');
     if (bytes == null || !mounted) return;
     final filename = 'nota.pdf';
     final nota = await importarNotaPdf(context, _api, filename, bytes);
@@ -292,6 +330,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
         _productos.insert(0, guardado);
       }
     });
+    unawaited(_guardarCacheProductos(_productos));
     _snack(
       producto == null
           ? '${guardado.nombre} agregado al inventario.'
@@ -307,6 +346,14 @@ class _HardwareScreenState extends State<HardwareScreen> {
     setState(() {
       _productos.removeWhere((p) => p.id == producto.id);
     });
+    unawaited(
+      ProductosCache.eliminarProducto(
+        storeId: _cacheStoreId,
+        businessMode: 'hardware',
+        modulo: 'hardware',
+        productoId: producto.id,
+      ),
+    );
     final enCuenta = _cuenta.itemDe(producto.id);
     if (enCuenta != null) _cuenta.quitar(enCuenta);
   }
@@ -349,6 +396,14 @@ class _HardwareScreenState extends State<HardwareScreen> {
         final i = _productos.indexWhere((p) => p.id == actualizado.id);
         if (i >= 0) _productos[i] = actualizado;
       });
+      unawaited(
+        ProductosCache.actualizarProducto(
+          storeId: _cacheStoreId,
+          businessMode: 'hardware',
+          modulo: 'hardware',
+          producto: actualizado,
+        ),
+      );
       _snack('Código guardado en ${actualizado.nombre}');
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -394,6 +449,14 @@ class _HardwareScreenState extends State<HardwareScreen> {
         final i = _productos.indexWhere((p) => p.id == actualizado.id);
         if (i >= 0) _productos[i] = actualizado;
       });
+      unawaited(
+        ProductosCache.actualizarProducto(
+          storeId: _cacheStoreId,
+          businessMode: 'hardware',
+          modulo: 'hardware',
+          producto: actualizado,
+        ),
+      );
       _snack(
         nuevo == null
             ? '${producto.nombre} quedó sin anaquel.'
@@ -600,6 +663,40 @@ class _HardwareScreenState extends State<HardwareScreen> {
     return resultado ?? false;
   }
 
+  /// Surtir +1 al instante en memoria y sincronizar con FastAPI en segundo plano.
+  Future<void> _surtirOptimista(Producto producto) async {
+    final i = _productos.indexWhere((p) => p.id == producto.id);
+    if (i < 0) return;
+    final optimista = producto.copyWith(cantidad: producto.cantidad + 1);
+    setState(() => _productos[i] = optimista);
+    unawaited(_guardarCacheProductos(_productos));
+    try {
+      final actualizado = await _api.ajustarStock(producto.id, 1);
+      if (!mounted) return;
+      final actual = _productos.indexWhere((p) => p.id == actualizado.id);
+      if (actual >= 0) {
+        setState(() => _productos[actual] = actualizado);
+        unawaited(_guardarCacheProductos(_productos));
+      }
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      final actual = _productos.indexWhere((p) => p.id == producto.id);
+      if (actual >= 0) {
+        setState(() => _productos[actual] = producto);
+        unawaited(_guardarCacheProductos(_productos));
+      }
+      _snack(error.message);
+    } catch (_) {
+      if (!mounted) return;
+      final actual = _productos.indexWhere((p) => p.id == producto.id);
+      if (actual >= 0) {
+        setState(() => _productos[actual] = producto);
+        unawaited(_guardarCacheProductos(_productos));
+      }
+      _snack('No se pudo surtir el producto.');
+    }
+  }
+
   Future<void> _abrirCobro() async {
     final resultado = await CheckoutDialog.show(
       context,
@@ -611,8 +708,9 @@ class _HardwareScreenState extends State<HardwareScreen> {
     );
     if (!mounted) return;
     setState(() {});
-    if ((resultado?.factura) != null) {
-      await _cargar();
+    if ((resultado?.factura) != null ||
+        (resultado?.inventarioCambiado ?? false)) {
+      await _cargar(forzarRed: true);
     }
   }
 
@@ -1125,23 +1223,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
                         onAsignarCodigo: () => _asignarCodigoHardware(producto),
                         onEliminar: () => _eliminarProductoHardware(producto),
                         onAsignarAnaquel: () => _asignarAnaquel(producto),
-                        onSurtir: () async {
-                          try {
-                            final actualizado = await _api.ajustarStock(
-                              producto.id,
-                              1,
-                            );
-                            if (!mounted) return;
-                            setState(() {
-                              final i = _productos.indexWhere(
-                                (p) => p.id == actualizado.id,
-                              );
-                              if (i >= 0) _productos[i] = actualizado;
-                            });
-                          } on ApiException catch (error) {
-                            _snack(error.message);
-                          }
-                        },
+                        onSurtir: () => _surtirOptimista(producto),
                         onAgregar: () {
                           _cuenta.agregar(producto);
                           setState(() {});
@@ -2183,10 +2265,10 @@ class _ResultadoProductoHardware {
   const _ResultadoProductoHardware.updated(
     this.producto, {
     this.soloCodigo = false,
-  })  : eliminado = false;
+  }) : eliminado = false;
   const _ResultadoProductoHardware.deleted(this.producto)
-      : eliminado = true,
-        soloCodigo = false;
+    : eliminado = true,
+      soloCodigo = false;
 
   final Producto producto;
   final bool eliminado;
@@ -2317,9 +2399,9 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
         {'barcode': limpio},
       );
       if (!mounted) return;
-      Navigator.of(context).pop(
-        _ResultadoProductoHardware.updated(actualizado, soloCodigo: true),
-      );
+      Navigator.of(
+        context,
+      ).pop(_ResultadoProductoHardware.updated(actualizado, soloCodigo: true));
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _error = error.message);
@@ -2356,7 +2438,9 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
       setState(() => _error = error.message);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'No se pudo eliminar el producto. Intenta de nuevo.');
+      setState(
+        () => _error = 'No se pudo eliminar el producto. Intenta de nuevo.',
+      );
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
@@ -2426,25 +2510,27 @@ class _ProductoHardwareDialogState extends State<_ProductoHardwareDialog> {
         );
       } else {
         final cambios = <String, dynamic>{
-              'nombre': _nombre.text.trim(),
-              'cantidad': cantidad,
-              'precio_venta': precio,
-              'categoria': 'Ferretería',
-              'modulo': 'hardware',
-              'brand': _texto(_marca),
-              'size_spec': _texto(_medida),
-              'location': _texto(_ubicacion),
-              'shelf_id': _shelfId,
-              'unit_type': _unidad,
-              'supplier': _texto(_proveedor),
-              'min_stock': parseDecimal(_minimo.text),
-            };
+          'nombre': _nombre.text.trim(),
+          'cantidad': cantidad,
+          'precio_venta': precio,
+          'categoria': 'Ferretería',
+          'modulo': 'hardware',
+          'brand': _texto(_marca),
+          'size_spec': _texto(_medida),
+          'location': _texto(_ubicacion),
+          'shelf_id': _shelfId,
+          'unit_type': _unidad,
+          'supplier': _texto(_proveedor),
+          'min_stock': parseDecimal(_minimo.text),
+        };
         final codigoEditar = _texto(_codigo);
         if (codigoEditar != null) {
           cambios['barcode'] = codigoEditar;
         }
-        guardado = await widget.api
-            .actualizarProductoCampos(widget.producto!.id, cambios);
+        guardado = await widget.api.actualizarProductoCampos(
+          widget.producto!.id,
+          cambios,
+        );
       }
       if (!mounted) return;
       Navigator.of(context).pop(_ResultadoProductoHardware.updated(guardado));

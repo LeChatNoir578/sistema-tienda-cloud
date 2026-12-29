@@ -83,6 +83,29 @@ class Producto {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'nombre': nombre,
+    'barcode': barcode,
+    'cantidad': cantidad,
+    'precio_venta': precioVenta,
+    'categoria': categoria,
+    'especificaciones': especificaciones,
+    'needs_completion': needsCompletion,
+    'is_free_item': isFreeItem,
+    'sku': sku,
+    'brand': marca,
+    'size_spec': medida,
+    'location': ubicacion,
+    'shelf_id': shelfId,
+    'unit_type': unidad,
+    'bulk_pack_size': empaque,
+    'supplier': proveedor,
+    'min_stock': minimo,
+    'modulo': modulo,
+    'actualizado_en': actualizadoEn?.toIso8601String(),
+  };
+
   Producto copyWith({
     int? cantidad,
     double? precioVenta,
@@ -276,8 +299,7 @@ class FacturaItem {
       nombre: (json['nombre'] ?? '').toString(),
       cantidad: (json['cantidad'] as num?)?.toInt() ?? 0,
       precioUnitario: (json['precio_unitario'] as num?)?.toDouble() ?? 0,
-      isFreeItem:
-          (json['is_free_item'] ?? json['isFreeItem'] ?? false) as bool,
+      isFreeItem: (json['is_free_item'] ?? json['isFreeItem'] ?? false) as bool,
       pesoKg:
           (json['peso_kg'] as num?)?.toDouble() ??
           (json['pesoKg'] as num?)?.toDouble(),
@@ -293,8 +315,7 @@ class FacturaItem {
       'nombre': nombre,
       'cantidad': cantidad,
       'precio_unitario': precioUnitario,
-      if (barcode != null && barcode!.isNotEmpty)
-        'barcode': barcode,
+      if (barcode != null && barcode!.isNotEmpty) 'barcode': barcode,
       'is_free_item': isFreeItem,
       if (pesoKg != null) 'peso_kg': pesoKg,
     };

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+
 import '../utils/navigation.dart';
 import '../utils/file_picker.dart';
 
@@ -30,6 +32,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../services/category_service.dart';
 import '../services/offline_queue.dart';
+import '../services/productos_cache.dart';
 import '../services/assistant_bridge.dart';
 import '../utils/cambiar_modo.dart';
 import '../utils/formatters.dart';
@@ -75,11 +78,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   late final ApiService _api;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  final Set<String> _ajustando = <String>{};
   final Cuenta _cuenta = Cuenta();
 
   /// Conserva la posición del inventario entre rebuilds y navegación.
   final ScrollController _inventoryScroll = ScrollController();
+
+  /// Secuencia por producto para no aplicar respuestas desordenadas del
+  /// ajuste optimista de stock.
+  final Map<String, int> _ajustesEnCurso = <String, int>{};
 
   List<Producto> _productos = [];
   Timer? _debounce;
@@ -93,17 +99,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _soloSinCodigo = false;
   String? _categoriaFiltro;
   int _pendientesCount = 0;
-  int _limite = 50;
   bool _hayMas = false;
+  bool _catalogoCacheado = false;
+  bool _checkoutAbierto = false;
+  bool _scrollEnCurso = false;
   String? _error;
   late String _tienda;
   ScreenTheme _theme = ScreenTheme.dashboardFallback;
+
+  String get _cacheStoreId => ApiConfig.storeId ?? 'anon';
+  String get _cacheBusinessMode => ApiConfig.effectiveBusinessMode;
+  static const String _cacheModulo = 'retail';
 
   @override
   void initState() {
     super.initState();
     _api = widget.api ?? ApiService();
     _tienda = ApiConfig.nombreVisible;
+    // Catálogo en memoria desde el primer frame (sin spinner al abrir).
+    _productos =
+        ProductosCache.memoria(
+          storeId: _cacheStoreId,
+          businessMode: _cacheBusinessMode,
+          modulo: _cacheModulo,
+        )?.toList() ??
+        [];
+    if (_productos.isNotEmpty) {
+      _cargando = false;
+      _catalogoCacheado = true;
+    }
     unawaited(_api.refrescarSuscripcionEnSilencio());
 
     // El asistente flotante usa la cuenta y el catálogo de esta pantalla.
@@ -169,12 +193,78 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int get _totalUnidades =>
       _productos.fold<int>(0, (total, producto) => total + producto.cantidad);
 
-  Future<void> _cargar({String? q}) async {
+  Future<void> _guardarCache(List<Producto> productos) =>
+      ProductosCache.guardar(
+        storeId: _cacheStoreId,
+        businessMode: _cacheBusinessMode,
+        modulo: _cacheModulo,
+        productos: productos,
+      );
+
+  Future<void> _cacheActualizar(Producto producto) =>
+      ProductosCache.actualizarProducto(
+        storeId: _cacheStoreId,
+        businessMode: _cacheBusinessMode,
+        modulo: _cacheModulo,
+        producto: producto,
+      );
+
+  Future<void> _cacheEliminar(String id) => ProductosCache.eliminarProducto(
+    storeId: _cacheStoreId,
+    businessMode: _cacheBusinessMode,
+    modulo: _cacheModulo,
+    productoId: id,
+  );
+
+  /// Filtra el catálogo localmente: búsqueda y filtros sin red.
+  List<Producto> _aplicarFiltrosLocales(
+    List<Producto> catalogo,
+    String termino,
+  ) {
+    final term = termino.trim().toLowerCase();
+    return catalogo.where((producto) {
+      if (_categoriaFiltro != null && producto.categoria != _categoriaFiltro) {
+        return false;
+      }
+      if (_soloPendientes && !producto.faltaPrecio) return false;
+      if (_soloSinCodigo && (producto.barcode ?? '').trim().isNotEmpty) {
+        return false;
+      }
+      if (term.isEmpty) return true;
+      return producto.nombre.toLowerCase().contains(term) ||
+          (producto.barcode ?? '').toLowerCase().contains(term) ||
+          producto.categoria.toLowerCase().contains(term) ||
+          producto.especificacionesTexto.toLowerCase().contains(term);
+    }).toList();
+  }
+
+  Future<void> _cargar({String? q, bool forzarRed = false}) async {
     final requestId = ++_requestId;
     final termino = q ?? _searchController.text;
-    final primeraCarga = _productos.isEmpty;
 
-    if (primeraCarga) {
+    // Ruta rápida: catálogo cacheado → cero peticiones de red al abrir o buscar.
+    if (!forzarRed) {
+      final cache = await ProductosCache.leer(
+        storeId: _cacheStoreId,
+        businessMode: _cacheBusinessMode,
+        modulo: _cacheModulo,
+      );
+      if (!mounted || requestId != _requestId) return;
+      if (cache != null && cache.isNotEmpty) {
+        setState(() {
+          _productos = _aplicarFiltrosLocales(cache, termino);
+          _pendientesCount = cache.where((item) => item.faltaPrecio).length;
+          _catalogoCacheado = true;
+          _hayMas = false;
+          _cargando = false;
+          _buscando = false;
+          _error = null;
+        });
+        return;
+      }
+    }
+
+    if (_productos.isEmpty) {
       setState(() {
         _cargando = true;
         _error = null;
@@ -188,42 +278,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     try {
       final conFiltros =
-          termino.isNotEmpty || _soloPendientes || _soloSinCodigo || _categoriaFiltro != null;
+          termino.isNotEmpty ||
+          _soloPendientes ||
+          _soloSinCodigo ||
+          _categoriaFiltro != null;
       final productos = await _api.getProductos(
         q: termino,
         soloPendientes: _soloPendientes,
         category: _categoriaFiltro,
         // Mi Tienda ve su inventario (incluye los productos antiguos).
-        modulo: 'retail',
-        // Sin filtros se pagina de 50 en 50; con filtros vienen todos.
-        limit: conFiltros ? null : _limite,
+        modulo: _cacheModulo,
+        // Sin filtros se trae el catálogo completo para cachearlo una sola vez.
+        limit: conFiltros ? null : ProductosCache.maximoProductos,
       );
       if (!mounted || requestId != _requestId) {
         return;
       }
       final filtrados = _soloSinCodigo
-          ? productos
-              .where((p) => (p.barcode ?? '').trim().isEmpty)
-              .toList()
+          ? productos.where((p) => (p.barcode ?? '').trim().isEmpty).toList()
           : productos;
-      // Conteo discreto de productos pendientes de precio.
-      var pendientes = 0;
-      if (_soloPendientes || _soloSinCodigo || _categoriaFiltro != null || termino.isNotEmpty) {
-        try {
-          pendientes = (await _api.getProductos(soloPendientes: true)).length;
-        } catch (_) {
-          pendientes = 0;
-        }
-      } else {
-        pendientes = filtrados.where((item) => item.faltaPrecio).length;
-      }
-      if (!mounted || requestId != _requestId) {
-        return;
+      if (!conFiltros) {
+        _catalogoCacheado = true;
+        unawaited(_guardarCache(productos));
       }
       setState(() {
-        _productos = productos;
-        _pendientesCount = pendientes;
-        _hayMas = !conFiltros && productos.length >= _limite;
+        _productos = filtrados;
+        _pendientesCount = filtrados.where((item) => item.faltaPrecio).length;
+        _hayMas = false;
         _cargando = false;
         _buscando = false;
         _error = null;
@@ -262,20 +343,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  Future<void> _refrescar() => _cargar(q: _searchController.text);
+  Future<void> _refrescar() =>
+      _cargar(q: _searchController.text, forzarRed: true);
 
-  /// Pide la siguiente página de 50 productos (solo sin filtros).
-  Future<void> _cargarMas() async {
-    setState(() => _limite += 50);
-    await _cargar(q: _searchController.text);
-  }
+  Future<void> _cargarMas() => _refrescar();
 
   void _onBuscar(String value) {
     _debounce?.cancel();
-    // Debounce 280 ms: no se consulta al backend en cada tecla.
-    _debounce = Timer(const Duration(milliseconds: 280), () {
+    // Con caché el filtrado es local (≤90 ms, sin red); sin caché se espera
+    // un poco más antes de consultar al servidor.
+    _debounce = Timer(Duration(milliseconds: _catalogoCacheado ? 90 : 160), () {
       if (mounted) {
-        _cargar(q: value);
+        unawaited(_cargar(q: value));
       }
     });
   }
@@ -284,50 +363,77 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _debounce?.cancel();
     _searchController.clear();
     setState(() {});
-    _cargar(q: '');
+    unawaited(_cargar(q: ''));
   }
 
+  /// Ajusta stock de forma optimista: la tarjeta y la cuenta cambian al
+  /// instante en memoria; FastAPI se sincroniza en segundo plano.
   Future<void> _ajustar(Producto producto, int delta) async {
-    if (_ajustando.contains(producto.id)) {
-      return;
-    }
     if (delta < 0 && producto.sinStock) {
       _snack('${producto.nombre} no tiene existencias para quitar.');
       return;
     }
+    final index = _productos.indexWhere((item) => item.id == producto.id);
+    if (index < 0) return;
 
-    setState(() => _ajustando.add(producto.id));
+    final anterior = _productos[index];
+    final seq = (_ajustesEnCurso[producto.id] ?? 0) + 1;
+    _ajustesEnCurso[producto.id] = seq;
+    final optimista = anterior.copyWith(
+      cantidad: math.max(0, anterior.cantidad + delta),
+    );
+    setState(() {
+      _productos[index] = optimista;
+      _cuenta.sincronizar(optimista);
+    });
+    unawaited(_guardarCache(_productos));
+
+    Future<void> revertir() {
+      if (!mounted || (_ajustesEnCurso[producto.id] ?? 0) != seq) {
+        return Future.value();
+      }
+      final actualIndex = _productos.indexWhere(
+        (item) => item.id == producto.id,
+      );
+      if (actualIndex < 0) return Future.value();
+      final revertido = _productos[actualIndex].copyWith(
+        cantidad: math.max(0, _productos[actualIndex].cantidad - delta),
+      );
+      setState(() {
+        _productos[actualIndex] = revertido;
+        _cuenta.sincronizar(revertido);
+      });
+      unawaited(_guardarCache(_productos));
+      return Future.value();
+    }
+
     try {
       final actualizado = await _api.ajustarStock(producto.id, delta);
-      if (!mounted) {
+      if (!mounted || (_ajustesEnCurso[producto.id] ?? 0) != seq) {
         return;
       }
-      setState(() {
-        final index = _productos.indexWhere((item) => item.id == producto.id);
-        if (index >= 0) {
-          _productos[index] = actualizado;
-        }
-        _cuenta.sincronizar(actualizado);
-      });
+      final actualIndex = _productos.indexWhere(
+        (item) => item.id == producto.id,
+      );
+      if (actualIndex >= 0) {
+        setState(() {
+          _productos[actualIndex] = actualizado;
+          _cuenta.sincronizar(actualizado);
+        });
+        unawaited(_guardarCache(_productos));
+      }
     } on ApiException catch (error) {
-      if (!mounted) {
-        return;
-      }
+      await revertir();
+      if (!mounted) return;
       if (error.esNoAutorizado) {
         _manejarSesionExpirada();
       } else {
         _snack(error.message);
-        if (error.statusCode == 404) {
-          await _cargar(q: _searchController.text);
-        }
       }
     } catch (_) {
+      await revertir();
       if (mounted) {
         _snack('No se pudo ajustar el stock.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _ajustando.remove(producto.id));
       }
     }
   }
@@ -345,9 +451,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _importarNotaPdf() async {
-    final bytes = await elegirArchivoBytes(
-      accept: '.pdf,.json',
-    );
+    final bytes = await elegirArchivoBytes(accept: '.pdf,.json');
     if (bytes == null || !mounted) return;
     final filename = 'nota.pdf';
     final nota = await importarNotaPdf(context, _api, filename, bytes);
@@ -424,6 +528,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _cuenta.sincronizar(producto);
       }
     });
+    for (final id in eliminados) {
+      unawaited(_cacheEliminar(id));
+    }
+    for (final producto in cambiados) {
+      unawaited(_cacheActualizar(producto));
+    }
   }
 
   /// Agrega un producto del inventario a la cuenta de cobro actual.
@@ -473,6 +583,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
         _cuenta.sincronizar(actualizado);
       });
+      unawaited(_cacheActualizar(actualizado));
       _snack('Movido a ${actualizado.categoria}');
     } on ApiException catch (error) {
       if (!mounted) {
@@ -544,7 +655,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
       if (!mounted) return;
       setState(() {
-        final index = _productos.indexWhere((item) => item.id == actualizado.id);
+        final index = _productos.indexWhere(
+          (item) => item.id == actualizado.id,
+        );
         if (index >= 0) {
           if (_coincideFiltros(actualizado)) {
             _productos[index] = actualizado;
@@ -554,6 +667,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
         _cuenta.sincronizar(actualizado);
       });
+      unawaited(_cacheActualizar(actualizado));
       _snack('Código guardado en ${actualizado.nombre}');
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -612,6 +726,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       _cuenta.sincronizar(actualizado);
     });
+    unawaited(_cacheActualizar(actualizado));
     _snack(
       resultado.soloCodigo
           ? 'Código guardado en ${actualizado.nombre}'
@@ -625,6 +740,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     setState(() {
       _productos.removeWhere((item) => item.id == id);
     });
+    unawaited(_cacheEliminar(id));
     final enCuenta = _cuenta.itemDe(id);
     if (enCuenta != null) {
       _cuenta.quitar(enCuenta);
@@ -672,8 +788,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
     if (!mounted || mensaje == null) return;
     setState(() {
-      if ((_categoriaFiltro ?? '').toLowerCase() ==
-          item.nombre.toLowerCase()) {
+      if ((_categoriaFiltro ?? '').toLowerCase() == item.nombre.toLowerCase()) {
         _categoriaFiltro = null;
       }
     });
@@ -726,15 +841,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// Abre la cuenta de cobro con el escáner continuo.
   Future<void> _abrirCobrar() async {
-    final result = await CheckoutDialog.show(
-      context,
-      api: _api,
-      theme: _theme,
-      cuenta: _cuenta,
-      modulo: 'retail',
-      // Catálogo local para la pistola escáner (sin ir al servidor).
-      catalogo: _productos,
-    );
+    if (_checkoutAbierto) return;
+    if (mounted) setState(() => _checkoutAbierto = true);
+    CheckoutResult? result;
+    try {
+      result = await CheckoutDialog.show(
+        context,
+        api: _api,
+        theme: _theme,
+        cuenta: _cuenta,
+        modulo: 'retail',
+        // Catálogo local para la pistola escáner (sin ir al servidor).
+        catalogo: _productos,
+      );
+    } finally {
+      if (mounted) setState(() => _checkoutAbierto = false);
+    }
     if (!mounted) {
       return;
     }
@@ -747,9 +869,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
     }
 
+    // Una venta o alta cambia el inventario: se refresca la caché del catálogo.
     if (factura != null || (result?.inventarioCambiado ?? false)) {
-      await _cargar(q: _searchController.text);
+      await _cargar(q: _searchController.text, forzarRed: true);
     }
+  }
+
+  /// Pausa la micro-animación mientras se desplazan listas largas.
+  ///
+  /// El cambio se difiere al siguiente frame porque las listas `shrinkWrap`
+  /// despachan notificaciones durante el layout (p. ej. el menú de categorías).
+  bool _manejarScroll(ScrollNotification notificacion) {
+    final enMovimiento = notificacion is! ScrollEndNotification;
+    if (enMovimiento == _scrollEnCurso || !mounted) return false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _scrollEnCurso == enMovimiento) return;
+      setState(() => _scrollEnCurso = enMovimiento);
+    });
+    return false;
   }
 
   /// Abre la gestión de empleados (solo dueño).
@@ -791,7 +928,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
     try {
-      final productos = await _api.getProductos(limit: 500, modulo: 'retail');
+      final cache = _catalogoCacheado
+          ? await ProductosCache.leer(
+              storeId: _cacheStoreId,
+              businessMode: _cacheBusinessMode,
+              modulo: _cacheModulo,
+            )
+          : null;
+      final productos =
+          cache ??
+          await _api.getProductos(
+            limit: ProductosCache.maximoProductos,
+            modulo: _cacheModulo,
+          );
       if (!mounted) {
         return;
       }
@@ -877,91 +1026,95 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     return GlassThemeScope(
       theme: _theme,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: LandscapeBackground(
-          safeArea: true,
-          assetPath: _theme.assetPath,
-          scrimOverlay: _theme.scrimOverlay,
-          fallbackGradient: _theme.fallbackGradient,
-          child: Column(
-            children: [
-              ModeBanners(
-                onVolver: _volverANegocioReal,
-                api: _api,
-                conPadding: true,
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final desktop = constraints.maxWidth >= 900;
-                    final short = constraints.maxHeight < 560;
-                    final horizontalPadding = desktop ? 24.0 : 14.0;
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _manejarScroll,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: LandscapeBackground(
+            safeArea: true,
+            assetPath: _theme.assetPath,
+            scrimOverlay: _theme.scrimOverlay,
+            fallbackGradient: _theme.fallbackGradient,
+            child: Column(
+              children: [
+                ModeBanners(
+                  onVolver: _volverANegocioReal,
+                  api: _api,
+                  conPadding: true,
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final desktop = constraints.maxWidth >= 900;
+                      final short = constraints.maxHeight < 560;
+                      final horizontalPadding = desktop ? 24.0 : 14.0;
 
-                    // ---------------- Desktop: paneles fijos con scroll interno ----
-                    if (desktop) {
-                      return Padding(
+                      // ---------------- Desktop: paneles fijos con scroll interno ----
+                      if (desktop) {
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPadding,
+                            14,
+                            horizontalPadding,
+                            20,
+                          ),
+                          child: Column(
+                            children: [
+                              _buildTopBar(),
+                              const SizedBox(height: 18),
+                              Expanded(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    SizedBox(
+                                      width: 302,
+                                      child: _buildActionPanel(dense: short),
+                                    ),
+                                    const SizedBox(width: 18),
+                                    Expanded(
+                                      child: _buildProductsPanel(dense: short),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      // ---------------- Móvil: scroll unificado de toda la página ----
+                      return SingleChildScrollView(
+                        key: const PageStorageKey<String>(
+                          'inventory_scroll_view',
+                        ),
+                        controller: _inventoryScroll,
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: EdgeInsets.fromLTRB(
                           horizontalPadding,
                           14,
                           horizontalPadding,
-                          20,
+                          32, // padding inferior para no recortar nada
                         ),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _buildTopBar(),
-                            const SizedBox(height: 18),
-                            Expanded(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  SizedBox(
-                                    width: 302,
-                                    child: _buildActionPanel(dense: short),
-                                  ),
-                                  const SizedBox(width: 18),
-                                  Expanded(
-                                    child: _buildProductsPanel(dense: short),
-                                  ),
-                                ],
-                              ),
+                            const SizedBox(height: 12),
+                            _buildActionPanel(horizontal: true, dense: short),
+                            const SizedBox(height: 12),
+                            _buildProductsPanel(
+                              dense: short,
+                              scrollWithPage: true,
                             ),
                           ],
                         ),
                       );
-                    }
-
-                    // ---------------- Móvil: scroll unificado de toda la página ----
-                    return SingleChildScrollView(
-                      key: const PageStorageKey<String>(
-                        'inventory_scroll_view',
-                      ),
-                      controller: _inventoryScroll,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: EdgeInsets.fromLTRB(
-                        horizontalPadding,
-                        14,
-                        horizontalPadding,
-                        32, // padding inferior para no recortar nada
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildTopBar(),
-                          const SizedBox(height: 12),
-                          _buildActionPanel(horizontal: true, dense: short),
-                          const SizedBox(height: 12),
-                          _buildProductsPanel(
-                            dense: short,
-                            scrollWithPage: true,
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -976,109 +1129,116 @@ class _DashboardScreenState extends State<DashboardScreen> {
       blur: 0,
       child: Stack(
         children: [
-          const Positioned.fill(
+          Positioned.fill(
             child: ClipRRect(
               borderRadius: BorderRadius.all(Radius.circular(20)),
-              child: CountryAmbientAnimation(),
+              child: CountryAmbientAnimation(
+                activa: !_checkoutAbierto && !_scrollEnCurso,
+              ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
               children: [
-          Expanded(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const GlassContainer(
-                  padding: EdgeInsets.all(10),
-                  borderRadius: 16,
-                  child: MarcaIcono(size: 26),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Expanded(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        _tienda,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
-                          color: AppTheme.ivory,
-                        ),
+                      const GlassContainer(
+                        padding: EdgeInsets.all(10),
+                        borderRadius: 16,
+                        child: MarcaIcono(size: 26),
                       ),
-                      const SizedBox(height: 3),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Quién está en turno: "Dueño" o "Cajero: Ana".
-                          Flexible(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: acentoPais.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: acentoPais.withValues(alpha: 0.40),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.badge_outlined,
-                                    size: 10,
-                                    color: acentoPais,
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Flexible(
-                                    child: Text(
-                                      ApiConfig.isOwner
-                                          ? 'Dueño'
-                                          : 'Cajero: ${ApiConfig.employeeName}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: acentoPais,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _tienda,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                                color: AppTheme.ivory,
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 3),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Quién está en turno: "Dueño" o "Cajero: Ana".
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: acentoPais.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: acentoPais.withValues(
+                                          alpha: 0.40,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.badge_outlined,
+                                          size: 10,
+                                          color: acentoPais,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Flexible(
+                                          child: Text(
+                                            ApiConfig.isOwner
+                                                ? 'Dueño'
+                                                : 'Cajero: ${ApiConfig.employeeName}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: acentoPais,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Tooltip(message: 'Abrir cuenta de cobro', child: _buildCuentaChip()),
-          if (ApiConfig.proveedoresDisponibles) ...[
-            const SizedBox(width: 8),
-            GlassIconButton(
-              key: const ValueKey('proveedores-directo'),
-              icon: Icons.local_shipping_outlined,
-              tooltip: 'Proveedores',
-              onPressed: () =>
-                  Navigator.of(context).push(ProveedoresScreen.route()),
-            ),
-          ],
-          const SizedBox(width: 8),
-          _buildAjustesMenu(),
+                const SizedBox(width: 10),
+                Tooltip(
+                  message: 'Abrir cuenta de cobro',
+                  child: _buildCuentaChip(),
+                ),
+                if (ApiConfig.proveedoresDisponibles) ...[
+                  const SizedBox(width: 8),
+                  GlassIconButton(
+                    key: const ValueKey('proveedores-directo'),
+                    icon: Icons.local_shipping_outlined,
+                    tooltip: 'Proveedores',
+                    onPressed: () =>
+                        Navigator.of(context).push(ProveedoresScreen.route()),
+                  ),
+                ],
+                const SizedBox(width: 8),
+                _buildAjustesMenu(),
               ],
             ),
           ),
@@ -1546,11 +1706,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.cloud_off_rounded,
-                  size: 16,
-                  color: AppTheme.sand,
-                ),
+                Icon(Icons.cloud_off_rounded, size: 16, color: AppTheme.sand),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1665,71 +1821,74 @@ class _DashboardScreenState extends State<DashboardScreen> {
             builder: (context, detalles, _) {
               final nombres = detalles.map((item) => item.nombre).toList();
               return CategoryDropdown(
-              value: _soloPendientes
-                  ? '__pendientes__'
-                  : _soloSinCodigo
-                      ? '__sin_codigo__'
-                      : (_categoriaFiltro ?? '__todas__'),
-              hint: AppSettings.t('todas_categorias'),
-              icon: Icons.filter_list_rounded,
-              onCreate: () =>
-                  CreateCategoryDialog.show(context, api: _api, theme: _theme),
-              onDelete: _eliminarCategoria,
-              options: [
-                CategoryOption(
-                  value: '__todas__',
-                  label: AppSettings.t('todas_categorias'),
+                value: _soloPendientes
+                    ? '__pendientes__'
+                    : _soloSinCodigo
+                    ? '__sin_codigo__'
+                    : (_categoriaFiltro ?? '__todas__'),
+                hint: AppSettings.t('todas_categorias'),
+                icon: Icons.filter_list_rounded,
+                onCreate: () => CreateCategoryDialog.show(
+                  context,
+                  api: _api,
+                  theme: _theme,
                 ),
-                CategoryOption(
-                  value: '__pendientes__',
-                  label: AppSettings.t('pendientes_precio'),
-                  badge: _pendientesCount > 0,
-                ),
-                const CategoryOption(
-                  value: '__sin_codigo__',
-                  label: 'Sin código de barras',
-                ),
-                for (final item in detalles)
+                onDelete: _eliminarCategoria,
+                options: [
                   CategoryOption(
-                    value: item.nombre,
-                    label: item.nombre,
-                    deletable: item.esPersonalizada,
+                    value: '__todas__',
+                    label: AppSettings.t('todas_categorias'),
                   ),
-                // El valor activo siempre existe en los items (evita resets).
-                if (_categoriaFiltro != null &&
-                    !nombres.any(
-                      (nombre) =>
-                          nombre.toLowerCase() ==
-                          _categoriaFiltro!.toLowerCase(),
-                    ))
                   CategoryOption(
-                    value: _categoriaFiltro!,
-                    label: _categoriaFiltro!,
+                    value: '__pendientes__',
+                    label: AppSettings.t('pendientes_precio'),
+                    badge: _pendientesCount > 0,
                   ),
-              ],
-              onChanged: (v) {
-                setState(() {
-                  if (v == '__todas__') {
-                    _categoriaFiltro = null;
-                    _soloPendientes = false;
-                    _soloSinCodigo = false;
-                  } else if (v == '__pendientes__') {
-                    _categoriaFiltro = null;
-                    _soloPendientes = true;
-                    _soloSinCodigo = false;
-                  } else if (v == '__sin_codigo__') {
-                    _categoriaFiltro = null;
-                    _soloPendientes = false;
-                    _soloSinCodigo = true;
-                  } else {
-                    _categoriaFiltro = v;
-                    _soloPendientes = false;
-                    _soloSinCodigo = false;
-                  }
-                });
-                _cargar(q: _searchController.text);
-              },
-            );
+                  const CategoryOption(
+                    value: '__sin_codigo__',
+                    label: 'Sin código de barras',
+                  ),
+                  for (final item in detalles)
+                    CategoryOption(
+                      value: item.nombre,
+                      label: item.nombre,
+                      deletable: item.esPersonalizada,
+                    ),
+                  // El valor activo siempre existe en los items (evita resets).
+                  if (_categoriaFiltro != null &&
+                      !nombres.any(
+                        (nombre) =>
+                            nombre.toLowerCase() ==
+                            _categoriaFiltro!.toLowerCase(),
+                      ))
+                    CategoryOption(
+                      value: _categoriaFiltro!,
+                      label: _categoriaFiltro!,
+                    ),
+                ],
+                onChanged: (v) {
+                  setState(() {
+                    if (v == '__todas__') {
+                      _categoriaFiltro = null;
+                      _soloPendientes = false;
+                      _soloSinCodigo = false;
+                    } else if (v == '__pendientes__') {
+                      _categoriaFiltro = null;
+                      _soloPendientes = true;
+                      _soloSinCodigo = false;
+                    } else if (v == '__sin_codigo__') {
+                      _categoriaFiltro = null;
+                      _soloPendientes = false;
+                      _soloSinCodigo = true;
+                    } else {
+                      _categoriaFiltro = v;
+                      _soloPendientes = false;
+                      _soloSinCodigo = false;
+                    }
+                  });
+                  _cargar(q: _searchController.text);
+                },
+              );
             },
           ),
           SizedBox(height: dense ? 6 : 10),
@@ -1865,15 +2024,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         itemCount: _productos.length,
         itemBuilder: (context, index) {
           final producto = _productos[index];
-          final ajustando = _ajustando.contains(producto.id);
+          // Ajuste optimista: sin spinner que bloquee nuevos toques.
           return ProductCard(
             key: ValueKey(producto.id),
             producto: producto,
-            ajustando: ajustando,
-            onMenos: ajustando || producto.sinStock
-                ? null
-                : () => _ajustar(producto, -1),
-            onMas: ajustando ? null : () => _ajustar(producto, 1),
+            ajustando: false,
+            onMenos: producto.sinStock ? null : () => _ajustar(producto, -1),
+            onMas: () => _ajustar(producto, 1),
             onEditar: () => _editar(producto),
             onAgregar: () => _agregarACuenta(producto),
             onAsignarCodigo: () => _asignarCodigo(producto),

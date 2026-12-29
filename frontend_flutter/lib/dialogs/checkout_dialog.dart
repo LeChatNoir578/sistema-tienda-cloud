@@ -32,6 +32,7 @@ import 'voice_order_panel.dart';
 import 'search_add_panel.dart';
 import '../config/api_config.dart';
 import '../services/offline_queue.dart';
+import '../services/productos_cache.dart';
 import '../services/assistant_bridge.dart';
 
 /// Resultado de la ventana de cobro.
@@ -188,6 +189,18 @@ class _CheckoutDialogState extends State<CheckoutDialog>
     WidgetsBinding.instance.addObserver(this);
     _controller = createStoreScannerController();
     _catalogo = [...widget.catalogo];
+    // Completa el catálogo de escáner desde la caché local (sin esperar red).
+    final enCache = ProductosCache.memoria(
+      storeId: ApiConfig.storeId ?? 'anon',
+      businessMode: ApiConfig.effectiveBusinessMode,
+      modulo: widget.modulo ?? 'retail',
+    );
+    if (enCache != null && enCache.isNotEmpty) {
+      final ids = _catalogo.map((p) => p.id).toSet();
+      for (final producto in enCache) {
+        if (ids.add(producto.id)) _catalogo.add(producto);
+      }
+    }
 
     // Mientras el cobro está abierto, el asistente opera esta cuenta.
     AssistantBridge.instance.registrar(
@@ -358,6 +371,24 @@ class _CheckoutDialogState extends State<CheckoutDialog>
 
   Future<void> _agregarPorCodigo(String codigo) async {
     final limpio = cleanBarcode(codigo);
+    if (limpio.isEmpty) return;
+
+    // Despacho optimista: si el código está en el catálogo cacheado se agrega
+    // al carrito al instante, sin spinner ni viaje a la API.
+    final local = searchLocalCatalog(_catalogo, limpio);
+    if (local != null) {
+      _cuenta.agregar(local);
+      setState(() {
+        _error = null;
+        _scannerError = false;
+        _codigoNuevo = null;
+        _aviso = '+1 ${local.nombre}';
+        _tono = _Tono.ok;
+      });
+      unawaited(HapticFeedback.mediumImpact());
+      return;
+    }
+
     _procesando = true;
     _safetyTimer?.cancel();
     _safetyTimer = Timer(const Duration(milliseconds: 1500), () {
@@ -391,7 +422,16 @@ class _CheckoutDialogState extends State<CheckoutDialog>
         return;
       }
 
+      _catalogo.add(producto);
       _cuenta.agregar(producto);
+      unawaited(
+        ProductosCache.actualizarProducto(
+          storeId: ApiConfig.storeId ?? 'anon',
+          businessMode: ApiConfig.effectiveBusinessMode,
+          modulo: widget.modulo ?? 'retail',
+          producto: producto,
+        ),
+      );
       setState(() {
         // Sin validación de stock: siempre se agrega.
         _aviso = '+1 ${producto.nombre}';
