@@ -49,8 +49,281 @@ class ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // En grillas estrechas de tablet/laptop se usa una variante compacta sin
+    // chips ni filas largas; en móvil (tarjetas anchas) se conserva el layout
+    // original exacto.
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          constraints.maxWidth < 300 ? _buildCompacto() : _buildCompleto(),
+    );
+  }
+
+  Widget _buildCompacto() {
     final stockColor = AppTheme.stockColor(producto.cantidad);
     final specs = producto.especificacionesTexto;
+    final botones = <Widget>[
+      if (onAgregar != null)
+        GlassIconButton(
+          icon: Icons.add_shopping_cart_rounded,
+          size: 30,
+          iconSize: 14,
+          color: AppTheme.sand,
+          tooltip: 'Agregar a la cuenta',
+          onPressed: ajustando ? null : onAgregar,
+        ),
+      if (onAsignarCodigo != null)
+        GlassIconButton(
+          icon: Icons.qr_code_scanner_rounded,
+          size: 30,
+          iconSize: 14,
+          color: (producto.barcode == null || producto.barcode!.trim().isEmpty)
+              ? AppTheme.amber
+              : AppTheme.mint,
+          tooltip:
+              (producto.barcode == null || producto.barcode!.trim().isEmpty)
+              ? 'Asignar código de barras'
+              : 'Cambiar código de barras',
+          onPressed: ajustando ? null : onAsignarCodigo,
+        ),
+      if (onEditar != null)
+        GlassIconButton(
+          icon: Icons.edit_rounded,
+          size: 30,
+          iconSize: 14,
+          color: AppTheme.mint,
+          tooltip: 'Editar producto',
+          onPressed: ajustando ? null : onEditar,
+        ),
+      if (onEliminar != null)
+        GlassIconButton(
+          key: const ValueKey('producto-eliminar'),
+          icon: Icons.delete_outline_rounded,
+          size: 30,
+          iconSize: 14,
+          color: AppTheme.danger,
+          tooltip: 'Eliminar producto',
+          onPressed: ajustando ? null : onEliminar,
+        ),
+      if (onCambiarCategoria != null)
+        PopupMenuButton<String>(
+          tooltip: 'Cambiar categoría',
+          padding: EdgeInsets.zero,
+          color: const Color(0xF21C3D42),
+          onSelected: onCambiarCategoria,
+          itemBuilder: (context) => [
+            for (final categoria in categorias)
+              PopupMenuItem<String>(value: categoria, child: Text(categoria)),
+          ],
+          child: Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xCC1F3B40),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppTheme.glassBorder),
+            ),
+            child: const Icon(
+              Icons.label_outline_rounded,
+              size: 14,
+              color: AppTheme.mint,
+            ),
+          ),
+        ),
+      GlassIcon(
+        icon: producto.sinStock
+            ? Icons.remove_shopping_cart_outlined
+            : Icons.inventory_2_outlined,
+        size: 30,
+        iconSize: 14,
+        color: stockColor,
+      ),
+    ];
+
+    return GlassContainer(
+      padding: const EdgeInsets.all(8),
+      borderRadius: 14,
+      blur: 0,
+      showShadow: false,
+      borderColor: const Color(0x99526A6F),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xCC334B51), Color(0xB31F3B40)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            producto.nombre,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              height: 1.15,
+              color: AppTheme.ivory,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(spacing: 4, runSpacing: 4, children: botones),
+          const SizedBox(height: 4),
+          if (specs.isNotEmpty)
+            Text(
+              specs,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10, color: AppTheme.mint),
+            ),
+          const SizedBox(height: 4),
+          Text(
+            formatMoney(producto.precioVenta),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: producto.faltaPrecio ? AppTheme.amber : AppTheme.ivory,
+            ),
+          ),
+          Text(
+            'Stock ${producto.cantidad}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: stockColor,
+            ),
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: Container(
+              height: 3,
+              color: AppTheme.glassBorder,
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: stockRatio(producto.cantidad),
+                child: Container(color: stockColor),
+              ),
+            ),
+          ),
+          const Spacer(),
+          Row(
+            children: [
+              GlassIconButton(
+                icon: Icons.remove_rounded,
+                size: 32,
+                iconSize: 16,
+                color: AppTheme.terracottaLight,
+                tooltip: 'Quitar 1 unidad',
+                onPressed: onMenos,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Center(
+                  child: ajustando
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(
+                          '${producto.cantidad}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.mint,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              GlassIconButton(
+                icon: Icons.add_rounded,
+                size: 32,
+                iconSize: 16,
+                color: AppTheme.emeraldGlow,
+                tooltip: 'Agregar 1 unidad',
+                onPressed: onMas,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompleto() {
+    final stockColor = AppTheme.stockColor(producto.cantidad);
+    final specs = producto.especificacionesTexto;
+    final botones = <Widget>[
+      if (onAgregar != null)
+        GlassIconButton(
+          icon: Icons.add_shopping_cart_rounded,
+          size: 36,
+          iconSize: 17,
+          color: AppTheme.sand,
+          tooltip: 'Agregar a la cuenta',
+          onPressed: ajustando ? null : onAgregar,
+        ),
+      if (onAsignarCodigo != null)
+        GlassIconButton(
+          icon: Icons.qr_code_scanner_rounded,
+          size: 36,
+          iconSize: 17,
+          color: (producto.barcode == null || producto.barcode!.trim().isEmpty)
+              ? AppTheme.amber
+              : AppTheme.mint,
+          tooltip:
+              (producto.barcode == null || producto.barcode!.trim().isEmpty)
+              ? 'Asignar código de barras'
+              : 'Cambiar código de barras',
+          onPressed: ajustando ? null : onAsignarCodigo,
+        ),
+      if (onEditar != null)
+        GlassIconButton(
+          icon: Icons.edit_rounded,
+          size: 36,
+          iconSize: 17,
+          color: AppTheme.mint,
+          tooltip: 'Editar producto',
+          onPressed: ajustando ? null : onEditar,
+        ),
+      if (onEliminar != null)
+        GlassIconButton(
+          key: const ValueKey('producto-eliminar'),
+          icon: Icons.delete_outline_rounded,
+          size: 36,
+          iconSize: 17,
+          color: AppTheme.danger,
+          tooltip: 'Eliminar producto',
+          onPressed: ajustando ? null : onEliminar,
+        ),
+      GlassIcon(
+        icon: producto.sinStock
+            ? Icons.remove_shopping_cart_outlined
+            : Icons.inventory_2_outlined,
+        size: 36,
+        iconSize: 17,
+        color: stockColor,
+      ),
+    ];
+    final titulo = Text(
+      producto.nombre,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontSize: 15.5,
+        fontWeight: FontWeight.w800,
+        height: 1.15,
+        letterSpacing: -0.2,
+        color: AppTheme.ivory,
+      ),
+    );
 
     return GlassContainer(
       padding: const EdgeInsets.all(14),
@@ -67,84 +340,30 @@ class ProductCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  producto.nombre,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
-                    height: 1.15,
-                    letterSpacing: -0.2,
-                    color: AppTheme.ivory,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (onAgregar != null) ...[
-                GlassIconButton(
-                  icon: Icons.add_shopping_cart_rounded,
-                  size: 36,
-                  iconSize: 17,
-                  color: AppTheme.sand,
-                  tooltip: 'Agregar a la cuenta',
-                  onPressed: ajustando ? null : onAgregar,
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (onAsignarCodigo != null) ...[
-                GlassIconButton(
-                  icon: Icons.qr_code_scanner_rounded,
-                  size: 36,
-                  iconSize: 17,
-                  color: (producto.barcode == null ||
-                          producto.barcode!.trim().isEmpty)
-                      ? AppTheme.amber
-                      : AppTheme.mint,
-                  tooltip: (producto.barcode == null ||
-                          producto.barcode!.trim().isEmpty)
-                      ? 'Asignar código de barras'
-                      : 'Cambiar código de barras',
-                  onPressed: ajustando ? null : onAsignarCodigo,
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (onEditar != null) ...[
-                GlassIconButton(
-                  icon: Icons.edit_rounded,
-                  size: 36,
-                  iconSize: 17,
-                  color: AppTheme.mint,
-                  tooltip: 'Editar producto',
-                  onPressed: ajustando ? null : onEditar,
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (onEliminar != null) ...[
-                GlassIconButton(
-                  key: const ValueKey('producto-eliminar'),
-                  icon: Icons.delete_outline_rounded,
-                  size: 36,
-                  iconSize: 17,
-                  color: AppTheme.danger,
-                  tooltip: 'Eliminar producto',
-                  onPressed: ajustando ? null : onEliminar,
-                ),
-                const SizedBox(width: 6),
-              ],
-              GlassIcon(
-                icon: producto.sinStock
-                    ? Icons.remove_shopping_cart_outlined
-                    : Icons.inventory_2_outlined,
-                size: 36,
-                iconSize: 17,
-                color: stockColor,
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 300) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    titulo,
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 6, runSpacing: 6, children: botones),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: titulo),
+                  const SizedBox(width: 8),
+                  for (var i = 0; i < botones.length; i++) ...[
+                    botones[i],
+                    if (i < botones.length - 1) const SizedBox(width: 6),
+                  ],
+                ],
+              );
+            },
           ),
           const SizedBox(height: 8),
           Wrap(

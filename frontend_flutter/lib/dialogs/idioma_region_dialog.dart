@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/country_auto_currency.dart';
+import '../widgets/responsive_layout.dart';
 
 /// Selector de idioma y región (moneda, lada de WhatsApp y zona horaria).
 ///
@@ -79,130 +80,135 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
       backgroundColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 500,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
-        ),
-        child: SingleChildScrollView(
-          child: GlassContainer(
-            padding: const EdgeInsets.all(22),
-            borderRadius: 24,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    GlassIcon(
-                      icon: Icons.language_rounded,
-                      size: 52,
-                      iconSize: 26,
-                      color: acentoPais,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        AppSettings.t('idioma_region'),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ivory,
+      child: ResponsiveCenter(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: Responsive.anchoFormulario(
+              MediaQuery.sizeOf(context).width,
+              maxWidthMovil: 500,
+            ),
+            maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+          ),
+          child: SingleChildScrollView(
+            child: GlassContainer(
+              padding: const EdgeInsets.all(22),
+              borderRadius: 24,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      GlassIcon(
+                        icon: Icons.language_rounded,
+                        size: 52,
+                        iconSize: 26,
+                        color: acentoPais,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          AppSettings.t('idioma_region'),
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ivory,
+                          ),
                         ),
                       ),
-                    ),
-                    GlassIconButton(
-                      icon: Icons.close_rounded,
-                      tooltip: AppSettings.t('cerrar'),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Divider(color: AppTheme.glassBorder, height: 1),
-                const SizedBox(height: 14),
-                _Titulo(texto: 'IDIOMA / LANGUAGE'),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final idioma in AppStrings.idiomas)
-                      _Chip(
-                        label: AppStrings.nombresIdioma[idioma] ?? idioma,
-                        selected: _idioma == idioma,
-                        onTap: () => setState(() => _idioma = idioma),
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: AppSettings.t('cerrar'),
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                _Titulo(texto: 'PAÍS'),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final config in CountryConfig.all)
-                      _Chip(
-                        label: config.name,
-                        selected: _pais == config.code,
-                        accentColor: config.accentColor,
-                        onTap: () => setState(() => _pais = config.code),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                CountryAutoCurrencyNote(config: configPais),
-                const SizedBox(height: 10),
-                CountryPreviewBanner(config: configPais),
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.only(top: 1),
-                      child: Icon(
-                        Icons.schedule_rounded,
-                        size: 15,
-                        color: AppTheme.mint,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Zona horaria: ${configPais.timezone} '
-                        '· Lada +${configPais.phoneCode}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppTheme.roseMuted,
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Divider(color: AppTheme.glassBorder, height: 1),
+                  const SizedBox(height: 14),
+                  _Titulo(texto: 'IDIOMA / LANGUAGE'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final idioma in AppStrings.idiomas)
+                        _Chip(
+                          label: AppStrings.nombresIdioma[idioma] ?? idioma,
+                          selected: _idioma == idioma,
+                          onTap: () => setState(() => _idioma = idioma),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  _Titulo(texto: 'PAÍS'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final config in CountryConfig.all)
+                        _Chip(
+                          label: config.name,
+                          selected: _pais == config.code,
+                          accentColor: config.accentColor,
+                          onTap: () => setState(() => _pais = config.code),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  CountryAutoCurrencyNote(config: configPais),
+                  const SizedBox(height: 10),
+                  CountryPreviewBanner(config: configPais),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.schedule_rounded,
+                          size: 15,
+                          color: AppTheme.mint,
                         ),
                       ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Zona horaria: ${configPais.timezone} '
+                          '· Lada +${configPais.phoneCode}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.roseMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (ApiConfig.isAuthenticated) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.api == null
+                          ? 'Se guarda en este dispositivo.'
+                          : 'Se guarda aquí y en tu tienda.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.mint.withValues(alpha: 0.8),
+                      ),
                     ),
                   ],
-                ),
-                if (ApiConfig.isAuthenticated) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.api == null
-                        ? 'Se guarda en este dispositivo.'
-                        : 'Se guarda aquí y en tu tienda.',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.mint.withValues(alpha: 0.8),
-                    ),
+                  const SizedBox(height: 18),
+                  GlassButton(
+                    label: AppSettings.t('guardar'),
+                    icon: Icons.check_rounded,
+                    primary: true,
+                    fontSize: 16,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    loading: _guardando,
+                    onPressed: _guardando ? null : _guardar,
                   ),
                 ],
-                const SizedBox(height: 18),
-                GlassButton(
-                  label: AppSettings.t('guardar'),
-                  icon: Icons.check_rounded,
-                  primary: true,
-                  fontSize: 16,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  loading: _guardando,
-                  onPressed: _guardando ? null : _guardar,
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -258,9 +264,7 @@ class _Chip extends StatelessWidget {
                 ? acento.withValues(alpha: 0.92)
                 : const Color(0xCC1C3D42),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? acento : AppTheme.glassBorder,
-            ),
+            border: Border.all(color: selected ? acento : AppTheme.glassBorder),
           ),
           child: Text(
             label,

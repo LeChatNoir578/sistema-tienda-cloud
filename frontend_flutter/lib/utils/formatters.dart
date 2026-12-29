@@ -2,10 +2,11 @@ import 'dart:math' as math;
 
 import '../config/app_settings.dart';
 
-/// Formatea un número como moneda MXN: 1234.5 -> "$1,234.50".
+/// Formatea un monto con la moneda configurada (ej. "$1,234.50" o "₲ 15,000").
 String formatMoney(num value) {
   final negative = value < 0;
-  final fixed = value.abs().toStringAsFixed(2);
+  final decimales = AppSettings.currencyDecimals;
+  final fixed = value.abs().toStringAsFixed(decimales);
   final parts = fixed.split('.');
   final digits = parts[0];
   final buffer = StringBuffer();
@@ -20,7 +21,8 @@ String formatMoney(num value) {
 
   final simbolo = AppSettings.currencySymbol;
   final espacio = simbolo.length > 1 && !simbolo.endsWith(' ') ? ' ' : '';
-  return '${negative ? '-' : ''}$simbolo$espacio${buffer.toString()}.${parts[1]}';
+  final fraccion = decimales > 0 ? '.${parts[1]}' : '';
+  return '${negative ? '-' : ''}$simbolo$espacio${buffer.toString()}$fraccion';
 }
 
 /// Fecha corta local: 01/12/2026 14:35.

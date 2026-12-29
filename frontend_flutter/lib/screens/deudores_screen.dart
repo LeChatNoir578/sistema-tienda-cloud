@@ -19,6 +19,7 @@ import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
+import '../widgets/responsive_layout.dart';
 
 /// Fiado / Deudores con tres secciones: Deudores, Importes y Encargos.
 class DeudoresScreen extends StatefulWidget {
@@ -412,23 +413,25 @@ class _DeudoresScreenState extends State<DeudoresScreen> {
           assetPath: _theme.assetPath,
           scrimOverlay: _theme.scrimOverlay,
           fallbackGradient: _theme.fallbackGradient,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildTopBar(),
-                const SizedBox(height: 10),
-                _buildSeccionSelector(),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: switch (_seccion) {
-                    1 => _buildSeccionImportes(),
-                    2 => _buildSeccionEncargos(),
-                    _ => _buildSeccionDeudores(),
-                  },
-                ),
-              ],
+          child: ResponsiveCenter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildTopBar(),
+                  const SizedBox(height: 10),
+                  _buildSeccionSelector(),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: switch (_seccion) {
+                      1 => _buildSeccionImportes(),
+                      2 => _buildSeccionEncargos(),
+                      _ => _buildSeccionDeudores(),
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),

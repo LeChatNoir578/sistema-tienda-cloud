@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../config/app_settings.dart';
 import '../theme/app_colors.dart';
@@ -7,6 +9,7 @@ import '../utils/navigation.dart';
 import '../config/screen_theme.dart';
 import '../models/reporte.dart';
 import '../services/api_service.dart';
+import '../services/offline_snapshot.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/glass_button.dart';
@@ -85,6 +88,7 @@ class _ReportesDashboardScreenState extends State<ReportesDashboardScreen> {
       if (!mounted) {
         return;
       }
+      unawaited(OfflineSnapshot.guardar(ventasDelDia: resumen.ultimasCuentas));
       setState(() {
         _resumen = resumen;
         _cargando = false;

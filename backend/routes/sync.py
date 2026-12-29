@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
 from ..database import get_db
-from ..dependencies import get_current_tienda, get_current_user
+from ..dependencies import get_current_modo, get_current_tienda, get_current_user
 from ..models import (
     DeudorCargo,
     DeudorCreate,
@@ -31,6 +31,7 @@ from ..models import (
     VentaCobroRequest,
 )
 from . import deudores, extras, productos, ventas
+from .proveedores import _supplier_out
 
 logger = logging.getLogger("sistema_tienda.sync")
 
@@ -47,7 +48,7 @@ def _payload(op: SyncOperation) -> dict[str, Any]:
 
 
 async def _ejecutar(
-    op: SyncOperation, usuario: dict, tienda_id: str
+    op: SyncOperation, usuario: dict, tienda_id: str, modo: str
 ) -> Any:
     """Reutiliza la misma lógica de las rutas normales."""
     payload = _payload(op)
@@ -108,6 +109,41 @@ async def _ejecutar(
             tienda_id=tienda_id,
             usuario=usuario,
         )
+    if tipo == "abono":
+        # Marca como pagado: el saldo pendiente del proveedor pasa a cero.
+        supplier_id = str(payload.pop("id", ""))
+        if not supplier_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Falta id del proveedor",
+            )
+        db = get_db()
+        try:
+            oid = ObjectId(supplier_id)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Proveedor inválido",
+            )
+        actual = await db.suppliers.find_one(
+            {"_id": oid, "store_id": tienda_id}
+        )
+        if actual is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Proveedor no encontrado",
+            )
+        await db.suppliers.update_one(
+            {"_id": actual["_id"]},
+            {
+                "$set": {
+                    "monto_por_pagar": 0.0,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+        actual["monto_por_pagar"] = 0.0
+        return _supplier_out(actual)
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
         detail=f"Tipo de operación no soportado: {tipo}",
@@ -119,6 +155,7 @@ async def sincronizar_lote(
     payload: SyncBatchRequest,
     usuario: dict = Depends(get_current_user),
     tienda_id: str = Depends(get_current_tienda),
+    modo: str = Depends(get_current_modo),
 ) -> SyncBatchOut:
     """Aplica las operaciones pendientes del teléfono sin duplicarlas."""
     resultados: list[SyncOperationResult] = []
@@ -126,7 +163,7 @@ async def sincronizar_lote(
 
     for op in payload.operations:
         try:
-            resultado = await _ejecutar(op, usuario, tienda_id)
+            resultado = await _ejecutar(op, usuario, tienda_id, modo)
 
             # Las respuestas duplicadas (200 OK) vienen como Response: se
             # interpretan aquí para reportarlas como "duplicate".

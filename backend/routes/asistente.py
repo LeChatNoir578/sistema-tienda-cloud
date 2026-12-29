@@ -29,6 +29,13 @@ router = APIRouter(
 )
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+GEMINI_TIMEOUT = 10
+GEMINI_GENERATE_URL = (
+    "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+)
+MSG_ASISTENTE_NO_DISPONIBLE = (
+    "El asistente no está disponible en este momento, intenta en unos segundos"
+)
 
 TIPOS = {
     "add_to_cart",
@@ -57,6 +64,7 @@ def _sistema(
     carrito: list[dict],
     modo: str,
     lang: str,
+    moneda: str = "MXN ($)",
 ) -> str:
     lista = ", ".join(productos[:80]) if productos else "(sin productos)"
     carrito_txt = (
@@ -86,7 +94,7 @@ def _sistema(
         "quiere buscar o ver un producto; sort_cart para ordenar; "
         "open_checkout cuando pide cobrar o terminar; unknown si no se "
         "entiende (con reply corto). No inventes productos. "
-        f"Modo actual: {modo}. "
+        f"Modo actual: {modo}. Moneda de la tienda: {moneda}. "
         f"Productos de la tienda: {lista}. "
         f"Carrito actual: {carrito_txt}. "
         "IMPORTANTE: no verifiques si el producto existe ni respondas "
@@ -150,6 +158,60 @@ async def _llamar_groq_asistente(
         )
     contenido = respuesta.json()["choices"][0]["message"]["content"]
     return json.loads(contenido)
+
+
+async def _llamar_gemini_asistente(
+    texto: str, sistema: str
+) -> dict:
+    """Pide JSON al modelo de Gemini (REST, sin dependencias nuevas)."""
+    if not config.GEMINI_API_KEY:
+        raise RuntimeError("Falta GEMINI_API_KEY")
+    url = GEMINI_GENERATE_URL.format(model=config.GEMINI_MODEL)
+    cuerpo: dict[str, Any] = {
+        "system_instruction": {"parts": [{"text": sistema}]},
+        "contents": [{"role": "user", "parts": [{"text": texto}]}],
+        "generationConfig": {
+            "temperature": 0,
+            "response_mime_type": "application/json",
+        },
+    }
+    async with httpx.AsyncClient(timeout=GEMINI_TIMEOUT) as client:
+        respuesta = await client.post(
+            url,
+            params={"key": config.GEMINI_API_KEY},
+            json=cuerpo,
+        )
+    if respuesta.status_code != 200:
+        raise RuntimeError(
+            f"Gemini respondió {respuesta.status_code}: {respuesta.text[:200]}"
+        )
+    data = respuesta.json()
+    texto_json = (
+        data["candidates"][0]["content"]["parts"][0]["text"]
+    )
+    return json.loads(texto_json)
+
+
+class _ProveedoresNoDisponibles(Exception):
+    """Se lanzó cuando tanto Gemini como Groq fallaron."""
+
+
+async def _llamar_asistente(texto: str, sistema: str) -> dict:
+    """Gemini primero; si falla, Groq con la misma consulta."""
+    errores: list[str] = []
+    if config.GEMINI_API_KEY:
+        try:
+            return await _llamar_gemini_asistente(texto, sistema)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Gemini no disponible: %s", exc)
+            errores.append(f"Gemini: {exc}")
+    if config.GROQ_API_KEY:
+        try:
+            return await _llamar_groq_asistente(texto, sistema)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Groq no disponible: %s", exc)
+            errores.append(f"Groq: {exc}")
+    raise _ProveedoresNoDisponibles("; ".join(errores))
 
 
 NUMEROS_TEXTO = {
@@ -286,44 +348,57 @@ async def comando_asistente(
     payload: AssistantCommand,
     tienda_id: str = Depends(get_current_tienda),
 ) -> AssistantResponse:
-    """Clasifica la intención y devuelve acciones estructuradas."""
-    if not config.GROQ_API_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="El asistente no está configurado en el servidor.",
-        )
+    """Clasifica la intención y devuelve acciones estructuradas.
 
+    Usa Gemini primero y, si falla, Groq (fallback). Si ambos fallan,
+    responde con un mensaje amigable sin lanzar error.
+    """
+
+    db = get_db()
     documentos = (
-        await get_db()
+        await db
         .productos.find({"tienda_id": tienda_id}, {"nombre": 1})
         .sort("nombre", 1)
         .limit(80)
         .to_list(None)
     )
     productos = [str(d.get("nombre", "")) for d in documentos]
+    moneda = "MXN ($)"
+    try:
+        from bson import ObjectId as _OID
+        if _OID.is_valid(tienda_id):
+            tienda = await db.negocios.find_one(
+                {"_id": _OID(tienda_id)},
+                {"currency_code": 1, "currency_symbol": 1},
+            )
+            if tienda:
+                code = str(tienda.get("currency_code") or "MXN")
+                sym = str(tienda.get("currency_symbol") or "$")
+                moneda = f"{code} ({sym})"
+    except Exception:
+        pass
     lang = payload.lang if payload.lang in ("es", "en", "ur") else "es"
     sistema = _sistema(
         productos,
         payload.context.current_cart,
         payload.context.mode,
         lang,
+        moneda,
     )
 
     try:
-        datos = await _llamar_groq_asistente(payload.text, sistema)
-    except HTTPException:
-        raise
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="El asistente tardó demasiado. Intenta de nuevo.",
-        ) from exc
+        datos = await _llamar_asistente(payload.text, sistema)
+    except _ProveedoresNoDisponibles:
+        return AssistantResponse(
+            reply=MSG_ASISTENTE_NO_DISPONIBLE,
+            actions=[],
+        )
     except Exception as exc:  # noqa: BLE001
-        logger.exception("No se pudo interpretar el comando")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No se pudo interpretar el comando. Intenta de nuevo.",
-        ) from exc
+        logger.exception("No se pudo interpretar el comando: %s", exc)
+        return AssistantResponse(
+            reply=MSG_ASISTENTE_NO_DISPONIBLE,
+            actions=[],
+        )
 
     acciones: list[AssistantAction] = []
     for bruta in (datos.get("actions") or [])[:10]:

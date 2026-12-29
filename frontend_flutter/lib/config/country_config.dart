@@ -45,6 +45,7 @@ class CountryConfig {
     required this.timezone,
     required this.labels,
     this.accentColor,
+    this.decimals = 2,
   });
 
   /// Código ISO de dos letras (`MX`, `GT`, `SV`, `HN`, `CR`, `PA`, `NI`).
@@ -78,6 +79,9 @@ class CountryConfig {
   /// Acento sutil sobre la base oscura crystal-glass. `null` usa el acento
   /// neutral de la app. México conserva exactamente el acento actual.
   final Color? accentColor;
+
+  /// Decimales usados al formatear montos (0 para monedas como PYG).
+  final int decimals;
 
   /// Orden y país por defecto: México primero.
   static const String defaultCode = 'MX';
@@ -179,6 +183,30 @@ class CountryConfig {
         credit: 'Fiado',
       ),
       accentColor: Color(0xFF818CF8),
+    ),
+    'BO': CountryConfig(
+      code: 'BO',
+      name: 'Bolivia',
+      currencyCode: 'BOB',
+      currencyName: 'Boliviano',
+      currencySymbol: 'Bs.',
+      phoneCode: '591',
+      timezone: 'America/La_Paz',
+      labels: CountryLabels(store: 'Tienda', food: 'Comida', credit: 'Fiado'),
+      accentColor: Color(0xFF34D399),
+      decimals: 2,
+    ),
+    'PY': CountryConfig(
+      code: 'PY',
+      name: 'Paraguay',
+      currencyCode: 'PYG',
+      currencyName: 'Guaraní paraguayo',
+      currencySymbol: '₲',
+      phoneCode: '595',
+      timezone: 'America/Asuncion',
+      labels: CountryLabels(store: 'Tienda', food: 'Comida', credit: 'Fiado'),
+      accentColor: Color(0xFFF472B6),
+      decimals: 0,
     ),
   };
 

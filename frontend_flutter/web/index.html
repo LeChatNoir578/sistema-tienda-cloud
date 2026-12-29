@@ -45,6 +45,44 @@
       background: linear-gradient(135deg, #132E32 0%, #1C3D42 100%);
     }
     body { overflow: hidden; }
+
+    /* Splash ultraligero: mismo fondo que el body y acento de la paleta
+       (cautiousBlue #D6DEE5) mientras carga Flutter Web. */
+    #ma-life-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background: linear-gradient(135deg, #132E32 0%, #1C3D42 100%);
+      transition: opacity 0.35s ease;
+    }
+    #ma-life-splash.ma-life-splash-hidden { opacity: 0; pointer-events: none; }
+    #ma-life-splash .ma-life-splash-title {
+      color: #D6DEE5;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+    }
+    #ma-life-splash .ma-life-splash-sub {
+      color: #A8B7BF;
+      font-size: 13px;
+    }
+    #ma-life-splash .ma-life-splash-spinner {
+      width: 34px;
+      height: 34px;
+      border: 3px solid rgba(214, 222, 229, 0.25);
+      border-top-color: #D6DEE5;
+      border-radius: 50%;
+      animation: ma-life-splash-spin 0.9s linear infinite;
+    }
+    @keyframes ma-life-splash-spin {
+      to { transform: rotate(360deg); }
+    }
   </style>
   <script>
     // Web Speech API: unifica webkitSpeechRecognition (Safari/Chrome).
@@ -75,6 +113,34 @@
   </script>
 </head>
 <body>
+  <!-- Splash temporal: se oculta cuando Flutter renderiza su primer frame. -->
+  <div id="ma-life-splash">
+    <div class="ma-life-splash-title">MaLife</div>
+    <div class="ma-life-splash-sub">Punto de venta</div>
+    <div class="ma-life-splash-spinner"></div>
+  </div>
+  <script>
+    (function () {
+      var splash = document.getElementById('ma-life-splash');
+      if (!splash) { return; }
+      function ocultarSplash() {
+        if (!splash.parentNode) { return; }
+        splash.classList.add('ma-life-splash-hidden');
+        setTimeout(function () {
+          if (splash.parentNode) { splash.parentNode.removeChild(splash); }
+        }, 400);
+      }
+      // El motor de Flutter Web dibuja un canvas en el documento.
+      var intervalo = setInterval(function () {
+        if (document.querySelector('canvas')) {
+          clearInterval(intervalo);
+          ocultarSplash();
+        }
+      }, 50);
+      // Red de seguridad: nunca dejar el splash colgado.
+      setTimeout(ocultarSplash, 9000);
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

@@ -10,6 +10,7 @@ import '../utils/download_file.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import '../widgets/responsive_layout.dart';
 
 /// Sección "Respaldo de Datos": exporta JSON/CSV y guarda copias en la nube.
 ///
@@ -153,138 +154,143 @@ class _BackupDialogState extends State<BackupDialog> {
       backgroundColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 520,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.94,
-        ),
-        child: SingleChildScrollView(
-          child: GlassContainer(
-            padding: const EdgeInsets.all(24),
-            borderRadius: 24,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    GlassIcon(
-                      icon: Icons.backup_outlined,
-                      size: 52,
-                      iconSize: 26,
-                      color: AppTheme.sand,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            AppSettings.t('respaldo_titulo'),
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                              color: AppTheme.ivory,
-                            ),
-                          ),
-                          SizedBox(height: 3),
-                          Text(
-                            AppSettings.t('respaldo_subtitulo'),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppTheme.mint,
-                            ),
-                          ),
-                        ],
+      child: ResponsiveCenter(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: Responsive.anchoFormulario(
+              MediaQuery.sizeOf(context).width,
+              maxWidthMovil: 520,
+            ),
+            maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+          ),
+          child: SingleChildScrollView(
+            child: GlassContainer(
+              padding: const EdgeInsets.all(24),
+              borderRadius: 24,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      GlassIcon(
+                        icon: Icons.backup_outlined,
+                        size: 52,
+                        iconSize: 26,
+                        color: AppTheme.sand,
                       ),
-                    ),
-                    GlassIconButton(
-                      icon: Icons.close_rounded,
-                      tooltip: AppSettings.t('cerrar'),
-                      onPressed: _accion != null
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                    ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              AppSettings.t('respaldo_titulo'),
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: AppTheme.ivory,
+                              ),
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              AppSettings.t('respaldo_subtitulo'),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.mint,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: AppSettings.t('cerrar'),
+                        onPressed: _accion != null
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Divider(color: AppTheme.glassBorder, height: 1),
+                  const SizedBox(height: 16),
+                  if (_error != null) ...[
+                    GlassErrorBox(message: _error!),
+                    const SizedBox(height: 14),
                   ],
-                ),
-                const SizedBox(height: 16),
-                Divider(color: AppTheme.glassBorder, height: 1),
-                const SizedBox(height: 16),
-                if (_error != null) ...[
-                  GlassErrorBox(message: _error!),
-                  const SizedBox(height: 14),
+                  GlassButton(
+                    label: AppSettings.t('descargar_respaldo'),
+                    icon: Icons.download_rounded,
+                    primary: true,
+                    fontSize: 15,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    loading: _accion == 'json',
+                    onPressed: _accion == null ? _descargarJson : null,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    AppSettings.t('excel_csv'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                      color: AppTheme.mint.withValues(alpha: 0.85),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _BotonLigero(
+                    label: AppSettings.t('exportar_inventario'),
+                    icon: Icons.inventory_2_outlined,
+                    loading: _accion == 'products',
+                    onPressed: _accion == null
+                        ? () => _descargarCsv('products', 'inventario')
+                        : null,
+                  ),
+                  const SizedBox(height: 8),
+                  _BotonLigero(
+                    label: AppSettings.t('exportar_ventas'),
+                    icon: Icons.receipt_long_outlined,
+                    loading: _accion == 'invoices',
+                    onPressed: _accion == null
+                        ? () => _descargarCsv('invoices', 'ventas')
+                        : null,
+                  ),
+                  const SizedBox(height: 8),
+                  _BotonLigero(
+                    label: AppSettings.t('exportar_fiado'),
+                    icon: Icons.account_balance_wallet_outlined,
+                    loading: _accion == 'debtors',
+                    onPressed: _accion == null
+                        ? () => _descargarCsv('debtors', 'fiado_deudores')
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  Divider(color: AppTheme.glassBorder, height: 1),
+                  const SizedBox(height: 12),
+                  GlassButton(
+                    label: AppSettings.t('guardar_nube'),
+                    icon: Icons.cloud_upload_outlined,
+                    fontSize: 14.5,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    loading: _accion == 'snapshot',
+                    onPressed: _accion == null ? _guardarSnapshot : null,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _ultimoRespaldo == null
+                        ? 'Sin respaldos guardados en la nube.'
+                        : 'Último respaldo guardado: '
+                              '${_fechaBonita(_ultimoRespaldo!)}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.mint.withValues(alpha: 0.85),
+                    ),
+                  ),
                 ],
-                GlassButton(
-                  label: AppSettings.t('descargar_respaldo'),
-                  icon: Icons.download_rounded,
-                  primary: true,
-                  fontSize: 15,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  loading: _accion == 'json',
-                  onPressed: _accion == null ? _descargarJson : null,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  AppSettings.t('excel_csv'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.1,
-                    color: AppTheme.mint.withValues(alpha: 0.85),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _BotonLigero(
-                  label: AppSettings.t('exportar_inventario'),
-                  icon: Icons.inventory_2_outlined,
-                  loading: _accion == 'products',
-                  onPressed: _accion == null
-                      ? () => _descargarCsv('products', 'inventario')
-                      : null,
-                ),
-                const SizedBox(height: 8),
-                _BotonLigero(
-                  label: AppSettings.t('exportar_ventas'),
-                  icon: Icons.receipt_long_outlined,
-                  loading: _accion == 'invoices',
-                  onPressed: _accion == null
-                      ? () => _descargarCsv('invoices', 'ventas')
-                      : null,
-                ),
-                const SizedBox(height: 8),
-                _BotonLigero(
-                  label: AppSettings.t('exportar_fiado'),
-                  icon: Icons.account_balance_wallet_outlined,
-                  loading: _accion == 'debtors',
-                  onPressed: _accion == null
-                      ? () => _descargarCsv('debtors', 'fiado_deudores')
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                Divider(color: AppTheme.glassBorder, height: 1),
-                const SizedBox(height: 12),
-                GlassButton(
-                  label: AppSettings.t('guardar_nube'),
-                  icon: Icons.cloud_upload_outlined,
-                  fontSize: 14.5,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  loading: _accion == 'snapshot',
-                  onPressed: _accion == null ? _guardarSnapshot : null,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _ultimoRespaldo == null
-                      ? 'Sin respaldos guardados en la nube.'
-                      : 'Último respaldo guardado: '
-                            '${_fechaBonita(_ultimoRespaldo!)}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.mint.withValues(alpha: 0.85),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

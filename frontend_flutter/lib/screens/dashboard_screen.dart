@@ -46,6 +46,7 @@ import '../widgets/marca_icono.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/mode_banners.dart';
 import '../widgets/product_card.dart';
+import '../widgets/responsive_layout.dart';
 import '../widgets/scan_button.dart';
 import '../widgets/version_badge.dart';
 import 'deudores_screen.dart';
@@ -1030,94 +1031,430 @@ class _DashboardScreenState extends State<DashboardScreen> {
         onNotification: _manejarScroll,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: LandscapeBackground(
-            safeArea: true,
-            assetPath: _theme.assetPath,
-            scrimOverlay: _theme.scrimOverlay,
-            fallbackGradient: _theme.fallbackGradient,
-            child: Column(
-              children: [
-                ModeBanners(
-                  onVolver: _volverANegocioReal,
-                  api: _api,
-                  conPadding: true,
-                ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final desktop = constraints.maxWidth >= 900;
-                      final short = constraints.maxHeight < 560;
-                      final horizontalPadding = desktop ? 24.0 : 14.0;
+          body: ResponsiveRailScaffold(
+            selectedIndex: 0,
+            destinations: const <NavigationRailDestination>[
+              NavigationRailDestination(
+                icon: Icon(Icons.point_of_sale_outlined),
+                selectedIcon: Icon(Icons.point_of_sale_rounded),
+                label: Text('Ventas'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.shopping_cart_outlined),
+                selectedIcon: Icon(Icons.shopping_cart_rounded),
+                label: Text('Cuenta'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.menu_book_outlined),
+                label: Text('Fiado'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.bar_chart_rounded),
+                label: Text('Reportes'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.local_shipping_outlined),
+                label: Text('Proveedores'),
+              ),
+            ],
+            onDestinationSelected: _onRailSelect,
+            trailing: _buildAjustesMenu(),
+            child: LandscapeBackground(
+              safeArea: true,
+              assetPath: _theme.assetPath,
+              scrimOverlay: _theme.scrimOverlay,
+              fallbackGradient: _theme.fallbackGradient,
+              child: Column(
+                children: [
+                  ModeBanners(
+                    onVolver: _volverANegocioReal,
+                    api: _api,
+                    conPadding: true,
+                  ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final ancho = constraints.maxWidth;
+                        final tabletODesktop = !Responsive.esMovil(ancho);
+                        final desktop = Responsive.esDesktop(ancho);
+                        final short = constraints.maxHeight < 560;
+                        final horizontalPadding = tabletODesktop ? 20.0 : 14.0;
 
-                      // ---------------- Desktop: paneles fijos con scroll interno ----
-                      if (desktop) {
-                        return Padding(
+                        // ---- Tablet (600–1024) / Laptop (>1024): POS 2 columnas ----
+                        // Izquierda: buscador + catálogo adaptativo; derecha:
+                        // ticket fijo con el botón de cobro siempre visible.
+                        if (tabletODesktop) {
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              14,
+                              horizontalPadding,
+                              18,
+                            ),
+                            child: Column(
+                              children: [
+                                _buildTopBar(),
+                                const SizedBox(height: 12),
+                                Expanded(
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            _buildAccionesCompactas(),
+                                            const SizedBox(height: 10),
+                                            Expanded(
+                                              child: _buildProductsPanel(
+                                                dense: short,
+                                                tablet: true,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      SizedBox(
+                                        width: desktop ? 360 : 310,
+                                        child: _buildTicketFijo(),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+
+                        // ---------------- Móvil (<600): scroll unificado intacto ----
+                        return SingleChildScrollView(
+                          key: const PageStorageKey<String>(
+                            'inventory_scroll_view',
+                          ),
+                          controller: _inventoryScroll,
+                          physics: const AlwaysScrollableScrollPhysics(),
                           padding: EdgeInsets.fromLTRB(
                             horizontalPadding,
                             14,
                             horizontalPadding,
-                            20,
+                            32, // padding inferior para no recortar nada
                           ),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               _buildTopBar(),
-                              const SizedBox(height: 18),
-                              Expanded(
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    SizedBox(
-                                      width: 302,
-                                      child: _buildActionPanel(dense: short),
-                                    ),
-                                    const SizedBox(width: 18),
-                                    Expanded(
-                                      child: _buildProductsPanel(dense: short),
-                                    ),
-                                  ],
-                                ),
+                              const SizedBox(height: 12),
+                              _buildActionPanel(horizontal: true, dense: short),
+                              const SizedBox(height: 12),
+                              _buildProductsPanel(
+                                dense: short,
+                                scrollWithPage: true,
                               ),
                             ],
                           ),
                         );
-                      }
-
-                      // ---------------- Móvil: scroll unificado de toda la página ----
-                      return SingleChildScrollView(
-                        key: const PageStorageKey<String>(
-                          'inventory_scroll_view',
-                        ),
-                        controller: _inventoryScroll,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPadding,
-                          14,
-                          horizontalPadding,
-                          32, // padding inferior para no recortar nada
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildTopBar(),
-                            const SizedBox(height: 12),
-                            _buildActionPanel(horizontal: true, dense: short),
-                            const SizedBox(height: 12),
-                            _buildProductsPanel(
-                              dense: short,
-                              scrollWithPage: true,
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  void _onRailSelect(int indice) {
+    switch (indice) {
+      case 1:
+        unawaited(_abrirCobrar());
+      case 2:
+        unawaited(_abrirDeudores());
+      case 3:
+        unawaited(_abrirReportes());
+      case 4:
+        if (ApiConfig.proveedoresDisponibles) {
+          unawaited(Navigator.of(context).push(ProveedoresScreen.route()));
+        }
+    }
+  }
+
+  /// Barra compacta de acciones para tablet/laptop (sin estirar la pantalla).
+  Widget _buildAccionesCompactas() {
+    return GlassContainer(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      borderRadius: 16,
+      blur: 0,
+      showShadow: false,
+      child: Row(
+        children: [
+          Expanded(
+            child: GlassButton(
+              label: _etiquetaFiado(),
+              icon: Icons.menu_book_rounded,
+              fontSize: 12.5,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              onPressed: _abrirDeudores,
+            ),
+          ),
+          const SizedBox(width: 8),
+          GlassButton(
+            label: 'Nuevo producto',
+            icon: Icons.add_rounded,
+            expanded: false,
+            fontSize: 12.5,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            onPressed: _abrirAgregar,
+          ),
+          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            tooltip: 'Más acciones',
+            color: const Color(0xF21C3D42),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppTheme.glassBorder),
+            ),
+            onSelected: (valor) async {
+              switch (valor) {
+                case 'alta':
+                  await _abrirAltaRapida();
+                case 'quitar':
+                  await _abrirQuitar();
+                case 'nota':
+                  await _abrirEscanerNota();
+                case 'malife':
+                  await _importarNotaMalife();
+                case 'pdf':
+                  await _importarNotaPdf();
+                case 'proveedor':
+                  await _abrirCreadorNota();
+                case 'cortes':
+                  await _abrirReportes();
+                case 'empleados':
+                  await _abrirEmpleados();
+                case 'respaldo':
+                  await _abrirRespaldo();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'alta',
+                child: Text('Alta rápida con escáner'),
+              ),
+              PopupMenuItem(value: 'quitar', child: Text('Quitar producto')),
+              PopupMenuItem(
+                value: 'nota',
+                child: Text('Escanear nota de proveedor'),
+              ),
+              PopupMenuItem(
+                value: 'malife',
+                child: Text('Importar Nota de MaLife'),
+              ),
+              PopupMenuItem(value: 'pdf', child: Text('Importar PDF')),
+              PopupMenuItem(
+                value: 'proveedor',
+                child: Text('Generar Nota de Proveedor'),
+              ),
+              PopupMenuItem(value: 'cortes', child: Text('Ganancias y cortes')),
+              PopupMenuItem(value: 'empleados', child: Text('Empleados')),
+              PopupMenuItem(value: 'respaldo', child: Text('Respaldo')),
+            ],
+            child: GlassIcon(
+              icon: Icons.more_horiz_rounded,
+              size: 38,
+              iconSize: 20,
+              color: AppTheme.sand,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Ticket/carrito fijo a la derecha en tablet/laptop con cobro siempre visible.
+  Widget _buildTicketFijo() {
+    return ValueListenableBuilder<int>(
+      valueListenable: _cuenta.revision,
+      builder: (context, _, _) {
+        final vacia = _cuenta.vacia;
+        return GlassContainer(
+          padding: const EdgeInsets.all(12),
+          borderRadius: 20,
+          blur: 0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  GlassIcon(
+                    icon: Icons.receipt_long_outlined,
+                    size: 36,
+                    iconSize: 18,
+                    color: AppTheme.countryAccent,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Cuenta de cobro',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.ivory,
+                      ),
+                    ),
+                  ),
+                  GlassChip(
+                    label: '${_cuenta.unidades} u.',
+                    color: vacia ? AppTheme.mint : AppTheme.countryAccent,
+                    fontSize: 11,
+                  ),
+                ],
+              ),
+              const Divider(height: 14, color: AppTheme.glassBorder),
+              Expanded(
+                child: vacia
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text(
+                            'Agrega productos del catálogo o escanea '
+                            'un código para empezar la venta.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.mint,
+                            ),
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: EdgeInsets.zero,
+                        addAutomaticKeepAlives: false,
+                        scrollCacheExtent: ScrollCacheExtent.pixels(200),
+                        itemCount: _cuenta.items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 6),
+                        itemBuilder: (context, index) {
+                          final item = _cuenta.items[index];
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0x66101E21),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppTheme.glassBorder),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        item.producto.nombre,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.ivory,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${item.cantidad} × ${formatMoney(item.producto.precioVenta)}',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: AppTheme.mint.withValues(
+                                            alpha: 0.85,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  formatMoney(item.subtotal),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.sand,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                GlassIconButton(
+                                  icon: Icons.remove_rounded,
+                                  size: 28,
+                                  iconSize: 15,
+                                  color: AppTheme.terracottaLight,
+                                  tooltip: 'Quitar 1 unidad',
+                                  onPressed: () =>
+                                      setState(() => _cuenta.restar(item)),
+                                ),
+                                const SizedBox(width: 4),
+                                GlassIconButton(
+                                  icon: Icons.add_rounded,
+                                  size: 28,
+                                  iconSize: 15,
+                                  color: AppTheme.emeraldGlow,
+                                  tooltip: 'Agregar 1 unidad',
+                                  onPressed: item.isFreeItem
+                                      ? null
+                                      : () =>
+                                            setState(() => _cuenta.sumar(item)),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              const Divider(height: 14, color: AppTheme.glassBorder),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Total',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.mint,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    formatMoney(_cuenta.total),
+                    style: const TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.ivory,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              GlassButton(
+                label: vacia
+                    ? 'COBRAR'
+                    : 'COBRAR ${formatMoney(_cuenta.total)}',
+                icon: Icons.payments_rounded,
+                primary: true,
+                primaryColor: AppTheme.countryAccent,
+                fontSize: 15,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                onPressed: _abrirCobrar,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1759,6 +2096,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildProductsPanel({
     bool dense = false,
     bool scrollWithPage = false,
+    bool tablet = false,
   }) {
     return GlassContainer(
       padding: EdgeInsets.all(dense ? 12 : 16),
@@ -1942,13 +2280,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
           if (scrollWithPage)
             _buildProductos(scrollWithPage: true)
           else
-            Expanded(child: _buildProductos()),
+            Expanded(
+              child: _buildProductos(
+                columnasForzadas: tablet
+                    ? Responsive.columnasCatalogo(
+                        MediaQuery.sizeOf(context).width,
+                      )
+                    : null,
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildProductos({bool scrollWithPage = false}) {
+  Widget _buildProductos({bool scrollWithPage = false, int? columnasForzadas}) {
     if (_cargando && _productos.isEmpty) {
       return scrollWithPage
           ? const SizedBox(
@@ -2007,37 +2353,56 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     final grilla = RepaintBoundary(
-      child: GridView.builder(
-        shrinkWrap: scrollWithPage,
-        addAutomaticKeepAlives: false,
-        scrollCacheExtent: ScrollCacheExtent.pixels(250),
-        physics: scrollWithPage
-            ? const NeverScrollableScrollPhysics()
-            : const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 2, bottom: 4, right: 2),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 340,
-          mainAxisExtent: 304,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-        ),
-        itemCount: _productos.length,
-        itemBuilder: (context, index) {
-          final producto = _productos[index];
-          // Ajuste optimista: sin spinner que bloquee nuevos toques.
-          return ProductCard(
-            key: ValueKey(producto.id),
-            producto: producto,
-            ajustando: false,
-            onMenos: producto.sinStock ? null : () => _ajustar(producto, -1),
-            onMas: () => _ajustar(producto, 1),
-            onEditar: () => _editar(producto),
-            onAgregar: () => _agregarACuenta(producto),
-            onAsignarCodigo: () => _asignarCodigo(producto),
-            onEliminar: () => _eliminarProducto(producto),
-            categorias: CategoryService.instance.categorias.value,
-            onCambiarCategoria: (nueva) => _cambiarCategoria(producto, nueva),
-            onCrearCategoria: () => _crearCategoriaPara(producto),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final ancho = constraints.maxWidth;
+          final columnas = columnasForzadas;
+          final delegate = columnas == null
+              ? const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 340,
+                  mainAxisExtent: 304,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                )
+              : SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columnas,
+                  mainAxisExtent: (ancho - 12 * (columnas - 1)) / columnas < 300
+                      ? 352
+                      : 304,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                );
+          return GridView.builder(
+            shrinkWrap: scrollWithPage,
+            addAutomaticKeepAlives: false,
+            scrollCacheExtent: ScrollCacheExtent.pixels(250),
+            physics: scrollWithPage
+                ? const NeverScrollableScrollPhysics()
+                : const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(top: 2, bottom: 4, right: 2),
+            gridDelegate: delegate,
+            itemCount: _productos.length,
+            itemBuilder: (context, index) {
+              final producto = _productos[index];
+              // Ajuste optimista: sin spinner que bloquee nuevos toques.
+              return ProductCard(
+                key: ValueKey(producto.id),
+                producto: producto,
+                ajustando: false,
+                onMenos: producto.sinStock
+                    ? null
+                    : () => _ajustar(producto, -1),
+                onMas: () => _ajustar(producto, 1),
+                onEditar: () => _editar(producto),
+                onAgregar: () => _agregarACuenta(producto),
+                onAsignarCodigo: () => _asignarCodigo(producto),
+                onEliminar: () => _eliminarProducto(producto),
+                categorias: CategoryService.instance.categorias.value,
+                onCambiarCategoria: (nueva) =>
+                    _cambiarCategoria(producto, nueva),
+                onCrearCategoria: () => _crearCategoriaPara(producto),
+              );
+            },
           );
         },
       ),

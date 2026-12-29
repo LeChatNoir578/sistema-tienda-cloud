@@ -59,6 +59,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
     super.initState();
     AssistantBridge.instance.addListener(_reconstruir);
     ApiConfig.modeRevision.addListener(_reconstruir);
+    _campoTexto.addListener(_alinearScrollInput);
     _cargarPosicion();
   }
 
@@ -66,9 +67,20 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
   void dispose() {
     AssistantBridge.instance.removeListener(_reconstruir);
     ApiConfig.modeRevision.removeListener(_reconstruir);
+    _campoTexto.removeListener(_alinearScrollInput);
+    _campoTexto.dispose();
     _texto.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Al enfocar el input, baja la lista de mensajes al último turno.
+  void _alinearScrollInput() {
+    if (!_campoTexto.hasFocus) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   void _reconstruir() {
@@ -145,6 +157,7 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
 
   final TextEditingController _texto = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  final FocusNode _campoTexto = FocusNode();
 
   final List<_Turno> _turnos = [];
   final List<Map<String, String>> _historial = [];
@@ -563,8 +576,10 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
     return AnimatedPadding(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOut,
-      // Empuja todo el panel justo por encima del teclado.
-      padding: EdgeInsets.only(bottom: insets),
+      // El input de abajo se ajusta con el teclado (viewInsets); la
+      // lista de mensajes usa Expanded, así el bloque de escritura no
+      // queda tapado en móvil.
+      padding: EdgeInsets.zero,
       child: SafeArea(
         child: Padding(
           key: const ValueKey('assistant-panel'),
@@ -745,26 +760,37 @@ class _AssistantFloatingBubbleState extends State<AssistantFloatingBubble> {
                   ),
                 ),
               const SizedBox(height: 6),
-              // Barra de input SIEMPRE al final de la Column (sobre el teclado).
-              GlassTextField(
-                key: const ValueKey('assistant-texto'),
-                controller: _texto,
-                hint: _placeholder,
-                icon: Icons.chat_bubble_outline_rounded,
-                textInputAction: TextInputAction.send,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                onSubmitted: _enviar,
-                suffix: GlassIconButton(
-                  icon: _enviando
-                      ? Icons.hourglass_top_rounded
-                      : Icons.send_rounded,
-                  size: 38,
-                  iconSize: 18,
-                  tooltip: 'Enviar',
-                  onPressed: _enviando ? null : () => _enviar(_texto.text),
+              // Barra de input SIEMPRE al final de la Column (sobre el
+              // teclado). SafeArea(top: false) + padding con el inset del
+              // teclado para que el input nunca quede tapado en móvil.
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.of(context).viewInsets.bottom,
+                  ),
+                  child: GlassTextField(
+                    key: const ValueKey('assistant-texto'),
+                    controller: _texto,
+                    focusNode: _campoTexto,
+                    hint: _placeholder,
+                    icon: Icons.chat_bubble_outline_rounded,
+                    textInputAction: TextInputAction.send,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    onSubmitted: _enviar,
+                    suffix: GlassIconButton(
+                      icon: _enviando
+                          ? Icons.hourglass_top_rounded
+                          : Icons.send_rounded,
+                      size: 38,
+                      iconSize: 18,
+                      tooltip: 'Enviar',
+                      onPressed: _enviando ? null : () => _enviar(_texto.text),
+                    ),
+                  ),
                 ),
               ),
             ],

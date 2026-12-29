@@ -22,6 +22,7 @@ from ..models import (
     SupplierCreate,
     SupplierOut,
     SupplierStatusUpdate,
+    SupplierUpdate,
 )
 from ..serializers import doc_to_api
 
@@ -74,6 +75,9 @@ def _supplier_out(doc: dict[str, Any]) -> SupplierOut:
         missed_count=int(data.get("missed_count", 0) or 0),
         last_visit_note=data.get("last_visit_note"),
         last_visit_at=data.get("last_visit_at"),
+        monto_por_pagar=float(data.get("monto_por_pagar", 0.0) or 0.0),
+        fecha_proximo_pago=data.get("fecha_proximo_pago"),
+        nota_deuda=data.get("nota_deuda"),
         created_at=data.get("created_at"),
         updated_at=data.get("updated_at"),
     )
@@ -134,6 +138,9 @@ async def crear_proveedor(
         "missed_count": 0,
         "last_visit_note": payload.last_visit_note,
         "last_visit_at": None,
+        "monto_por_pagar": payload.monto_por_pagar,
+        "fecha_proximo_pago": _utc(payload.fecha_proximo_pago),
+        "nota_deuda": payload.nota_deuda,
         "created_at": ahora,
         "updated_at": ahora,
     }
@@ -190,6 +197,53 @@ async def cambiar_estado_proveedor(
     actualizado = await db.suppliers.find_one_and_update(
         _filtro(tienda_id, modo, {"_id": oid}),
         update,
+        return_document=ReturnDocument.AFTER,
+    )
+    if actualizado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Proveedor no encontrado",
+        )
+    return _supplier_out(actualizado)
+
+
+@router.patch("/{supplier_id}", response_model=SupplierOut)
+async def actualizar_proveedor(
+    supplier_id: str,
+    payload: SupplierUpdate,
+    tienda_id: str = Depends(get_current_tienda),
+    modo: str = Depends(get_current_modo),
+) -> SupplierOut:
+    """Actualización parcial: saldo (monto por pagar), fecha de pago y nota.
+
+    Permite registrar un abono (monto a 0) o editar el saldo/deuda.
+    """
+    oid: ObjectId = object_id_or_400(supplier_id)
+    campos = payload.model_fields_set
+    if (
+        "monto_por_pagar" in campos
+        and payload.monto_por_pagar is not None
+        and payload.monto_por_pagar < 0
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El monto por pagar no puede ser negativo.",
+        )
+    cambios: dict[str, Any] = {"updated_at": _ahora()}
+    if "monto_por_pagar" in campos and payload.monto_por_pagar is not None:
+        cambios["monto_por_pagar"] = float(payload.monto_por_pagar)
+    if (
+        "fecha_proximo_pago" in campos
+        and payload.fecha_proximo_pago is not None
+    ):
+        cambios["fecha_proximo_pago"] = _utc(payload.fecha_proximo_pago)
+    if "nota_deuda" in campos and payload.nota_deuda is not None:
+        cambios["nota_deuda"] = (
+            " ".join(str(payload.nota_deuda).split()) or None
+        )
+    actualizado = await get_db().suppliers.find_one_and_update(
+        _filtro(tienda_id, modo, {"_id": oid}),
+        {"$set": cambios},
         return_document=ReturnDocument.AFTER,
     )
     if actualizado is None:

@@ -31,6 +31,7 @@ import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import '../widgets/mode_banners.dart';
+import '../widgets/responsive_layout.dart';
 import '../widgets/version_badge.dart';
 import 'dashboard_screen.dart';
 import 'empleados_screen.dart';
@@ -747,40 +748,42 @@ class _HardwareScreenState extends State<HardwareScreen> {
           assetPath: _theme.assetPath,
           scrimOverlay: _theme.scrimOverlay,
           fallbackGradient: _theme.fallbackGradient,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ModeBanners(onVolver: _volverANegocioReal, api: _api),
-                _buildTopBar(),
-                const SizedBox(height: 10),
-                _buildSelector(),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: _cargando
-                      ? const GlassLoading(message: 'Cargando ferretería...')
-                      : _error != null &&
-                            _productos.isEmpty &&
-                            _cotizaciones.isEmpty
-                      ? GlassEmptyState(
-                          icon: Icons.cloud_off_rounded,
-                          title: 'No se pudo conectar',
-                          message: _error!,
-                          action: SizedBox(
-                            width: 180,
-                            child: GlassButton(
-                              label: 'Reintentar',
-                              icon: Icons.refresh_rounded,
-                              onPressed: _cargar,
+          child: ResponsiveCenter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ModeBanners(onVolver: _volverANegocioReal, api: _api),
+                  _buildTopBar(),
+                  const SizedBox(height: 10),
+                  _buildSelector(),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: _cargando
+                        ? const GlassLoading(message: 'Cargando ferretería...')
+                        : _error != null &&
+                              _productos.isEmpty &&
+                              _cotizaciones.isEmpty
+                        ? GlassEmptyState(
+                            icon: Icons.cloud_off_rounded,
+                            title: 'No se pudo conectar',
+                            message: _error!,
+                            action: SizedBox(
+                              width: 180,
+                              child: GlassButton(
+                                label: 'Reintentar',
+                                icon: Icons.refresh_rounded,
+                                onPressed: _cargar,
+                              ),
                             ),
-                          ),
-                        )
-                      : _seccion == 0
-                      ? _buildCotizaciones()
-                      : _buildInventario(),
-                ),
-              ],
+                          )
+                        : _seccion == 0
+                        ? _buildCotizaciones()
+                        : _buildInventario(),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

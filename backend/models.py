@@ -20,7 +20,7 @@ Especificaciones = Union[str, Dict[str, str]]
 CATEGORIA_GENERAL = "General / Otros"
 
 # Códigos ISO soportados para configurar la tienda por país.
-CountryCode = Literal["MX", "GT", "SV", "HN", "CR", "PA", "NI"]
+CountryCode = Literal["MX", "GT", "SV", "HN", "CR", "PA", "NI", "BO", "PY"]
 
 
 def _normalizar_pais(value: Any) -> Any:
@@ -1959,6 +1959,10 @@ class SupplierCreate(BaseModel):
     )
     recurrence: Literal["once", "weekly", "biweekly", "monthly"] = "once"
     last_visit_note: Optional[str] = Field(default=None, max_length=240)
+    # Monto pendiente (cuentas por pagar) y datos de la deuda.
+    monto_por_pagar: float = Field(default=0.0)
+    fecha_proximo_pago: Optional[datetime] = Field(default=None)
+    nota_deuda: Optional[str] = Field(default=None, max_length=240)
 
     @field_validator("name")
     @classmethod
@@ -1968,12 +1972,21 @@ class SupplierCreate(BaseModel):
             raise ValueError("El nombre del proveedor no puede estar vacío")
         return limpio
 
-    @field_validator("phone", "products_note", "last_visit_note")
+    @field_validator("phone", "products_note", "last_visit_note", "nota_deuda")
     @classmethod
     def _texto_limpio(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
         return " ".join(str(value).split()) or None
+
+
+class SupplierUpdate(BaseModel):
+    """Actualización parcial de un proveedor (saldo, fecha y nota de deuda)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+    monto_por_pagar: Optional[float] = None
+    fecha_proximo_pago: Optional[datetime] = None
+    nota_deuda: Optional[str] = Field(default=None, max_length=240)
 
 
 class SupplierStatusUpdate(BaseModel):
@@ -1993,6 +2006,10 @@ class SupplierOut(BaseModel):
     missed_count: int = 0
     last_visit_note: Optional[str] = None
     last_visit_at: Optional[datetime] = None
+    # Cuentas por pagar (monto pendiente, fecha de pago y nota de la deuda).
+    monto_por_pagar: float = 0.0
+    fecha_proximo_pago: Optional[datetime] = None
+    nota_deuda: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

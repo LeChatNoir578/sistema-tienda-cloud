@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/glass_feedback.dart';
+import '../widgets/responsive_layout.dart';
 
 /// Margen por defecto y redondeo comercial de la tienda.
 class PricingSettingsDialog extends StatefulWidget {
@@ -109,87 +110,97 @@ class _PricingSettingsDialogState extends State<PricingSettingsDialog> {
       backgroundColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(
-          child: GlassContainer(
-            padding: const EdgeInsets.all(18),
-            borderRadius: 22,
-            blur: 0,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.percent_rounded, color: acento, size: 22),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Margen de precios',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ivory,
+      child: ResponsiveCenter(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: Responsive.anchoFormulario(
+              MediaQuery.sizeOf(context).width,
+              maxWidthMovil: 460,
+            ),
+          ),
+          child: SingleChildScrollView(
+            child: GlassContainer(
+              padding: const EdgeInsets.all(18),
+              borderRadius: 22,
+              blur: 0,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.percent_rounded, color: acento, size: 22),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Margen de precios',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ivory,
+                          ),
                         ),
                       ),
-                    ),
-                    GlassIconButton(
-                      icon: Icons.close_rounded,
-                      tooltip: 'Cerrar',
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (_error != null) ...[
-                  GlassErrorBox(message: _error!),
-                  const SizedBox(height: 8),
-                ],
-                GlassTextField(
-                  controller: _multiplicador,
-                  hint: 'Multiplicador (ej. 1.22)',
-                  icon: Icons.calculate_outlined,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Redondear el precio de venta hacia arriba a .50',
-                        style: TextStyle(fontSize: 12.5, color: AppTheme.ivory),
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: 'Cerrar',
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                    ),
-                    Switch(
-                      value: _redondear,
-                      activeThumbColor: acento,
-                      onChanged: (v) => setState(() => _redondear = v),
-                    ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (_error != null) ...[
+                    GlassErrorBox(message: _error!),
+                    const SizedBox(height: 8),
                   ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Ejemplo: costo 10.00 × ${_multiplicador.text} = '
-                  '${_ejemplo()}',
-                  style: const TextStyle(fontSize: 11, color: AppTheme.mint),
-                ),
-                const SizedBox(height: 12),
-                GlassButton(
-                  label: 'Guardar margen',
-                  icon: Icons.save_outlined,
-                  filled: true,
-                  tint: acento,
-                  foreground: AppTheme.onAccentActual,
-                  fontSize: 14,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  loading: _guardando || _cargando,
-                  onPressed: _guardando || _cargando ? null : _guardar,
-                ),
-              ],
+                  GlassTextField(
+                    controller: _multiplicador,
+                    hint: 'Multiplicador (ej. 1.22)',
+                    icon: Icons.calculate_outlined,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Redondear el precio de venta hacia arriba a .50',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.ivory,
+                          ),
+                        ),
+                      ),
+                      Switch(
+                        value: _redondear,
+                        activeThumbColor: acento,
+                        onChanged: (v) => setState(() => _redondear = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Ejemplo: costo 10.00 × ${_multiplicador.text} = '
+                    '${_ejemplo()}',
+                    style: const TextStyle(fontSize: 11, color: AppTheme.mint),
+                  ),
+                  const SizedBox(height: 12),
+                  GlassButton(
+                    label: 'Guardar margen',
+                    icon: Icons.save_outlined,
+                    filled: true,
+                    tint: acento,
+                    foreground: AppTheme.onAccentActual,
+                    fontSize: 14,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    loading: _guardando || _cargando,
+                    onPressed: _guardando || _cargando ? null : _guardar,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

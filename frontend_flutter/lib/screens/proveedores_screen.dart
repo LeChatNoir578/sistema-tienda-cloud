@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -5,6 +7,9 @@ import '../config/screen_theme.dart';
 import '../models/proveedor.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../services/offline_queue.dart';
+import '../services/offline_snapshot.dart';
+import '../utils/formatters.dart';
 import '../utils/navigation.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
@@ -59,6 +64,7 @@ class _ProveedoresScreenState extends State<ProveedoresScreen> {
     try {
       final lista = await _api.getProveedores();
       if (!mounted) return;
+      unawaited(OfflineSnapshot.guardar(proveedores: lista));
       setState(() {
         _proveedores = lista;
         _ordenar();
@@ -96,6 +102,9 @@ class _ProveedoresScreenState extends State<ProveedoresScreen> {
         notaProductos: datos.nota,
         proximaVisita: datos.fecha,
         recurrencia: datos.recurrencia,
+        montoPorPagar: datos.monto,
+        fechaProximoPago: datos.fechaProximoPago,
+        notaDeuda: datos.notaDeuda,
       );
       if (!mounted) return;
       setState(() {
@@ -105,6 +114,52 @@ class _ProveedoresScreenState extends State<ProveedoresScreen> {
       _snack('${creado.nombre} agregado a la agenda.');
     } on ApiException catch (error) {
       _snack(error.message);
+    }
+  }
+
+  Future<void> _editar(Proveedor proveedor) async {
+    final datos = await _ProveedorFormDialog.show(
+      context,
+      proveedor: proveedor,
+    );
+    if (!mounted || datos == null) return;
+    try {
+      final actualizado = await _api.actualizarProveedor(
+        proveedor.id,
+        montoPorPagar: datos.monto,
+        fechaProximoPago: datos.fechaProximoPago,
+        notaDeuda: datos.notaDeuda,
+      );
+      if (!mounted) return;
+      setState(() {
+        final i = _proveedores.indexWhere((p) => p.id == actualizado.id);
+        if (i >= 0) _proveedores[i] = actualizado;
+        _ordenar();
+      });
+      _snack('${actualizado.nombre} actualizado.');
+    } on ApiException catch (error) {
+      _snack(error.message);
+    }
+  }
+
+  Future<void> _abonar(Proveedor proveedor) async {
+    try {
+      final actualizado = await _api.abonarProveedor(proveedor.id);
+      if (!mounted) return;
+      setState(() {
+        final i = _proveedores.indexWhere((p) => p.id == actualizado.id);
+        if (i >= 0) _proveedores[i] = actualizado;
+        _ordenar();
+      });
+      _snack('Abono registrado: ${actualizado.nombre}');
+    } on ApiException {
+      // Sin conexión: el abono queda en la cola local.
+      unawaited(
+        OfflineQueue.instance.enqueue('abono', <String, dynamic>{
+          'id': proveedor.id,
+        }),
+      );
+      _snack('Sin conexión: el abono se guardó en la cola.');
     }
   }
 
@@ -339,6 +394,8 @@ class _ProveedoresScreenState extends State<ProveedoresScreen> {
             ocupado: _ocupados.contains(proveedor.id),
             onLlegada: () => _llegada(proveedor),
             onNoLlegada: () => _noLlegada(proveedor),
+            onEditar: () => _editar(proveedor),
+            onAbonar: () => _abonar(proveedor),
             onEliminar: () => _eliminar(proveedor),
           ),
         );
@@ -363,6 +420,8 @@ class _ProveedorCard extends StatelessWidget {
     required this.onLlegada,
     required this.onNoLlegada,
     required this.onEliminar,
+    this.onEditar,
+    this.onAbonar,
   });
 
   final Proveedor proveedor;
@@ -370,6 +429,8 @@ class _ProveedorCard extends StatelessWidget {
   final VoidCallback onLlegada;
   final VoidCallback onNoLlegada;
   final VoidCallback onEliminar;
+  final VoidCallback? onEditar;
+  final VoidCallback? onAbonar;
 
   @override
   Widget build(BuildContext context) {
@@ -444,6 +505,16 @@ class _ProveedorCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onEditar != null)
+                GlassIconButton(
+                  icon: Icons.edit_outlined,
+                  size: 34,
+                  iconSize: 17,
+                  color: AppTheme.sand,
+                  tooltip: 'Editar proveedor',
+                  onPressed: () => onEditar!(),
+                ),
+              const SizedBox(width: 6),
               GlassIconButton(
                 icon: Icons.delete_outline_rounded,
                 size: 34,
@@ -493,6 +564,13 @@ class _ProveedorCard extends StatelessWidget {
               style: const TextStyle(fontSize: 11, color: AppTheme.mint),
             ),
           ],
+          if (proveedor.montoPorPagar > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Saldo pendiente: ${formatMoney(proveedor.montoPorPagar)}',
+              style: const TextStyle(fontSize: 11.5, color: AppTheme.amber),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
@@ -519,6 +597,21 @@ class _ProveedorCard extends StatelessWidget {
                   onPressed: ocupado ? null : onNoLlegada,
                 ),
               ),
+              if (onAbonar != null && proveedor.montoPorPagar > 0) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: GlassButton(
+                    label: 'Abonar / Marcar pagado',
+                    icon: Icons.payments_outlined,
+                    filled: true,
+                    tint: AppTheme.accentActual,
+                    foreground: AppTheme.onAccentActual,
+                    fontSize: 12,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    onPressed: onAbonar,
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -527,9 +620,11 @@ class _ProveedorCard extends StatelessWidget {
   }
 }
 
-/// Formulario corto de un proveedor nuevo.
+/// Formulario corto de un proveedor nuevo o editado.
 class _ProveedorFormDialog extends StatefulWidget {
-  const _ProveedorFormDialog();
+  const _ProveedorFormDialog({this.proveedor});
+
+  final Proveedor? proveedor;
 
   static Future<
     ({
@@ -538,9 +633,12 @@ class _ProveedorFormDialog extends StatefulWidget {
       String? nota,
       DateTime fecha,
       String recurrencia,
+      double monto,
+      String? notaDeuda,
+      DateTime? fechaProximoPago,
     })?
   >
-  show(BuildContext context) {
+  show(BuildContext context, {Proveedor? proveedor}) {
     return showDialog<
       ({
         String nombre,
@@ -548,11 +646,14 @@ class _ProveedorFormDialog extends StatefulWidget {
         String? nota,
         DateTime fecha,
         String recurrencia,
+        double monto,
+        String? notaDeuda,
+        DateTime? fechaProximoPago,
       })
     >(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.62),
-      builder: (_) => const _ProveedorFormDialog(),
+      builder: (_) => _ProveedorFormDialog(proveedor: proveedor),
     );
   }
 
@@ -565,14 +666,35 @@ class _ProveedorFormDialogState extends State<_ProveedorFormDialog> {
   final _nombre = TextEditingController();
   final _telefono = TextEditingController();
   final _nota = TextEditingController();
+  final _monto = TextEditingController();
+  final _notaDeuda = TextEditingController();
   DateTime _fecha = DateTime.now().add(const Duration(days: 1));
   String _recurrencia = 'once';
+  DateTime? _fechaProximoPago;
+
+  @override
+  void initState() {
+    super.initState();
+    final proveedor = widget.proveedor;
+    if (proveedor != null) {
+      _nombre.text = proveedor.nombre;
+      _telefono.text = proveedor.telefono ?? '';
+      _nota.text = proveedor.notaProductos ?? '';
+      _monto.text = proveedor.montoPorPagar.toString();
+      _notaDeuda.text = proveedor.notaDeuda ?? '';
+      _fecha = proveedor.proximaVisita;
+      _recurrencia = proveedor.recurrencia;
+      _fechaProximoPago = proveedor.fechaProximoPago;
+    }
+  }
 
   @override
   void dispose() {
     _nombre.dispose();
     _telefono.dispose();
     _nota.dispose();
+    _monto.dispose();
+    _notaDeuda.dispose();
     super.dispose();
   }
 
@@ -586,6 +708,19 @@ class _ProveedorFormDialogState extends State<_ProveedorFormDialog> {
     if (elegida != null && mounted) setState(() => _fecha = elegida);
   }
 
+  Future<void> _elegirFechaProximoPago() async {
+    final base = _fechaProximoPago ?? _fecha;
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: base,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 3650)),
+    );
+    if (elegida != null && mounted) {
+      setState(() => _fechaProximoPago = elegida);
+    }
+  }
+
   void _guardar() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     Navigator.of(context).pop((
@@ -594,6 +729,9 @@ class _ProveedorFormDialogState extends State<_ProveedorFormDialog> {
       nota: _nota.text.trim().isEmpty ? null : _nota.text.trim(),
       fecha: _fecha,
       recurrencia: _recurrencia,
+      monto: double.tryParse(_monto.text.trim()) ?? 0.0,
+      notaDeuda: _notaDeuda.text.trim().isEmpty ? null : _notaDeuda.text.trim(),
+      fechaProximoPago: _fechaProximoPago,
     ));
   }
 
@@ -601,7 +739,9 @@ class _ProveedorFormDialogState extends State<_ProveedorFormDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppTheme.glassSurface,
-      title: const Text('Nuevo proveedor'),
+      title: Text(
+        widget.proveedor == null ? 'Nuevo proveedor' : 'Editar proveedor',
+      ),
       content: SizedBox(
         width: 400,
         child: SingleChildScrollView(
@@ -635,6 +775,31 @@ class _ProveedorFormDialogState extends State<_ProveedorFormDialog> {
                   hint: 'Qué surte (opcional, ej. Refrescos, agua)',
                   icon: Icons.notes_rounded,
                   textInputAction: TextInputAction.done,
+                ),
+                const SizedBox(height: 8),
+                GlassTextField(
+                  controller: _monto,
+                  hint: '¿Cuánto se le debe? (0 si no debe)',
+                  icon: Icons.money_outlined,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 8),
+                GlassTextField(
+                  controller: _notaDeuda,
+                  hint: 'Nota de la deuda (opcional)',
+                  icon: Icons.receipt_long_outlined,
+                  textInputAction: TextInputAction.done,
+                ),
+                const SizedBox(height: 8),
+                GlassButton(
+                  label: _fechaProximoPago == null
+                      ? 'Sin fecha de pago'
+                      : 'Fecha de pago: ${_fechaCorta(_fechaProximoPago!)}',
+                  icon: Icons.event_rounded,
+                  fontSize: 13,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  onPressed: _elegirFechaProximoPago,
                 ),
                 const SizedBox(height: 8),
                 GlassButton(

@@ -23,6 +23,7 @@ class AppSettings {
   static String currencySymbol = r'$';
   static String countryPhoneCode = '52';
   static String timezone = 'America/Mexico_City';
+  static int currencyDecimals = 2;
 
   /// Configuración activa del país (México por defecto).
   static CountryConfig get countryConfig => CountryConfig.byCode(country);
@@ -72,6 +73,14 @@ class AppSettings {
         countryPhoneCode = (data['country_phone_code'] ?? countryPhoneCode)
             .toString();
         timezone = (data['timezone'] ?? timezone).toString();
+        final dec = data['currency_decimals'];
+        if (dec is int) {
+          currencyDecimals = dec;
+        } else if (CountryConfig.isSupported(country)) {
+          currencyDecimals = CountryConfig.byCode(country).decimals;
+        }
+      } else if (CountryConfig.isSupported(country)) {
+        currencyDecimals = CountryConfig.byCode(country).decimals;
       }
     } catch (_) {
       // Sin storage se usan los valores por defecto.
@@ -86,6 +95,7 @@ class AppSettings {
     String? currencySymbol,
     String? countryPhoneCode,
     String? timezone,
+    int? currencyDecimals,
   }) async {
     if (language != null) AppSettings.language = language;
     if (country != null && country.trim().isNotEmpty) {
@@ -97,6 +107,7 @@ class AppSettings {
       AppSettings.countryPhoneCode = countryPhoneCode;
     }
     if (timezone != null) AppSettings.timezone = timezone;
+    if (currencyDecimals != null) AppSettings.currencyDecimals = currencyDecimals;
     revision.value += 1;
     await _persistir();
   }
@@ -133,12 +144,16 @@ class AppSettings {
       currencySymbol: config.currencySymbol,
       countryPhoneCode: config.phoneCode,
       timezone: config.timezone,
+      currencyDecimals: config.decimals,
     );
   }
 
   /// Sincroniza con el backend al iniciar sesión o reanudarla.
   static Future<void> aplicarDelServidor(Map<String, dynamic> data) async {
     final pais = data['country']?.toString().trim().toUpperCase();
+    final config = (pais != null && pais.isNotEmpty)
+        ? CountryConfig.byCode(pais)
+        : null;
     await configure(
       language: data['language']?.toString(),
       country: (pais != null && pais.isNotEmpty) ? pais : null,
@@ -146,6 +161,7 @@ class AppSettings {
       currencySymbol: data['currency_symbol']?.toString(),
       countryPhoneCode: data['country_phone_code']?.toString(),
       timezone: data['timezone']?.toString(),
+      currencyDecimals: config?.decimals,
     );
   }
 
@@ -180,6 +196,7 @@ class AppSettings {
           'currency_symbol': currencySymbol,
           'country_phone_code': countryPhoneCode,
           'timezone': timezone,
+          'currency_decimals': currencyDecimals,
         }),
       );
     } catch (_) {

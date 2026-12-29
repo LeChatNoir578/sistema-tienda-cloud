@@ -796,8 +796,8 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida al eliminar la categoría.');
     }
     return CategoriaEliminada(
-      mensaje:
-          (data['mensaje'] ?? 'Categoría eliminada correctamente.').toString(),
+      mensaje: (data['mensaje'] ?? 'Categoría eliminada correctamente.')
+          .toString(),
       productosReasignados:
           (data['productos_reasignados'] as num?)?.toInt() ?? 0,
     );
@@ -1566,6 +1566,9 @@ class ApiService {
     String recurrencia = 'once',
     String? telefono,
     String? notaProductos,
+    double montoPorPagar = 0.0,
+    DateTime? fechaProximoPago,
+    String? notaDeuda,
   }) async {
     final data = await _request(
       'POST',
@@ -1576,6 +1579,9 @@ class ApiService {
         'products_note': ?notaProductos?.trim(),
         'next_visit_date': proximaVisita.toUtc().toIso8601String(),
         'recurrence': recurrencia,
+        'monto_por_pagar': montoPorPagar,
+        'fecha_proximo_pago': fechaProximoPago?.toUtc().toIso8601String(),
+        'nota_deuda': notaDeuda?.trim(),
       },
     );
     if (data is! Map) {
@@ -1604,6 +1610,33 @@ class ApiService {
       throw ApiException(500, 'Respuesta inválida al actualizar el proveedor.');
     }
     return Proveedor.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Actualización parcial de un proveedor (saldo, fecha de pago, nota).
+  Future<Proveedor> actualizarProveedor(
+    String id, {
+    double? montoPorPagar,
+    DateTime? fechaProximoPago,
+    String? notaDeuda,
+  }) async {
+    final data = await _request(
+      'PATCH',
+      '/suppliers/$id',
+      body: {
+        'monto_por_pagar': montoPorPagar,
+        'fecha_proximo_pago': fechaProximoPago?.toUtc().toIso8601String(),
+        'nota_deuda': notaDeuda?.trim(),
+      },
+    );
+    if (data is! Map) {
+      throw ApiException(500, 'Respuesta inválida al actualizar el proveedor.');
+    }
+    return Proveedor.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  /// Abono / marca como pagado: el saldo pendiente pasa a cero.
+  Future<Proveedor> abonarProveedor(String id) async {
+    return actualizarProveedor(id, montoPorPagar: 0.0);
   }
 
   Future<String> eliminarProveedor(String id) async {

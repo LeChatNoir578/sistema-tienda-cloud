@@ -17,6 +17,7 @@ import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/marca_icono.dart';
+import '../widgets/responsive_layout.dart';
 import '../widgets/glass_feedback.dart';
 import '../widgets/landscape_background.dart';
 import 'admin_screen.dart';
@@ -266,157 +267,170 @@ class _LoginScreenState extends State<LoginScreen> {
                   horizontal: 20,
                   vertical: 28,
                 ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 470),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton.icon(
-                          onPressed: () => IdiomaRegionDialog.show(context),
-                          icon: const Icon(
-                            Icons.language_rounded,
-                            size: 16,
-                            color: AppTheme.mint,
-                          ),
-                          label: Text(
-                            '${AppStrings.nombresIdioma[AppSettings.language] ?? AppSettings.language}'
-                            ' · ${AppSettings.currencyCode}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.mint,
+                child: ResponsiveCenter(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: Responsive.anchoFormulario(
+                          constraints.maxWidth,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: TextButton.icon(
+                              onPressed: () => IdiomaRegionDialog.show(context),
+                              icon: const Icon(
+                                Icons.language_rounded,
+                                size: 16,
+                                color: AppTheme.mint,
+                              ),
+                              label: Text(
+                                '${AppStrings.nombresIdioma[AppSettings.language] ?? AppSettings.language}'
+                                ' · ${AppSettings.currencyCode}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.mint,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      GlassContainer(
-                        padding: const EdgeInsets.all(28),
-                        borderRadius: 26,
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Center(
-                                // La luna abre el acceso de super administrador.
-                                child: Tooltip(
-                                  message: 'Administración',
-                                  child: InkWell(
-                                    customBorder: const CircleBorder(),
-                                    onTap: _cargando ? null : _abrirAdmin,
-                                    child: const GlassContainer(
-                                      padding: EdgeInsets.all(14),
-                                      borderRadius: 24,
-                                      child: MarcaIcono(size: 40),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                AppSettings.t('app_nombre'),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.8,
-                                  color: AppTheme.sand,
-                                ),
-                              ),
-                              const SizedBox(height: 22),
-                              Divider(color: AppTheme.glassBorder, height: 1),
-                              const SizedBox(height: 22),
-                              if (_error != null) ...[
-                                GlassErrorBox(message: _error!),
-                                const SizedBox(height: 14),
-                              ],
-                              GlassTextField(
-                                controller: _usuario,
-                                hint: AppSettings.t('usuario'),
-                                icon: Icons.person_outline_rounded,
-                                textInputAction: TextInputAction.next,
-                                autofocus: _usuario.text.isEmpty,
-                                validator: (value) {
-                                  if (value == null || value.trim().isEmpty) {
-                                    return AppSettings.t('escribe_usuario');
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 13),
-                              GlassTextField(
-                                controller: _password,
-                                hint: AppSettings.t('contrasena'),
-                                icon: Icons.lock_outline_rounded,
-                                obscureText: !_verPassword,
-                                autofocus: _usuario.text.isNotEmpty,
-                                textInputAction: TextInputAction.done,
-                                onSubmitted: (_) => _entrar(),
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) {
-                                    return AppSettings.t('escribe_contra');
-                                  }
-                                  return null;
-                                },
-                                suffix: GlassIconButton(
-                                  icon: _verPassword
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                  size: 34,
-                                  iconSize: 17,
-                                  tooltip: _verPassword
-                                      ? AppSettings.t('ocultar_contra')
-                                      : AppSettings.t('mostrar_contra'),
-                                  onPressed: () => setState(
-                                    () => _verPassword = !_verPassword,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              GlassButton(
-                                label: AppSettings.t('entrar_panel'),
-                                icon: Icons.login_rounded,
-                                primary: true,
-                                loading: _cargando,
-                                onPressed: _cargando ? null : _entrar,
-                              ),
-                              if (_cargando && _conectando) ...[
-                                const SizedBox(height: 12),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                          const SizedBox(height: 4),
+                          GlassContainer(
+                            padding: const EdgeInsets.all(28),
+                            borderRadius: 26,
+                            child: Form(
+                              key: _formKey,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Center(
+                                    // La luna abre el acceso de super administrador.
+                                    child: Tooltip(
+                                      message: 'Administración',
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: _cargando ? null : _abrirAdmin,
+                                        child: const GlassContainer(
+                                          padding: EdgeInsets.all(14),
+                                          borderRadius: 24,
+                                          child: MarcaIcono(size: 40),
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      'Conectando con el servidor...',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: AppTheme.mint,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    AppSettings.t('app_nombre'),
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.8,
+                                      color: AppTheme.sand,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 22),
+                                  Divider(
+                                    color: AppTheme.glassBorder,
+                                    height: 1,
+                                  ),
+                                  const SizedBox(height: 22),
+                                  if (_error != null) ...[
+                                    GlassErrorBox(message: _error!),
+                                    const SizedBox(height: 14),
+                                  ],
+                                  GlassTextField(
+                                    controller: _usuario,
+                                    hint: AppSettings.t('usuario'),
+                                    icon: Icons.person_outline_rounded,
+                                    textInputAction: TextInputAction.next,
+                                    autofocus: _usuario.text.isEmpty,
+                                    validator: (value) {
+                                      if (value == null ||
+                                          value.trim().isEmpty) {
+                                        return AppSettings.t('escribe_usuario');
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                  const SizedBox(height: 13),
+                                  GlassTextField(
+                                    controller: _password,
+                                    hint: AppSettings.t('contrasena'),
+                                    icon: Icons.lock_outline_rounded,
+                                    obscureText: !_verPassword,
+                                    autofocus: _usuario.text.isNotEmpty,
+                                    textInputAction: TextInputAction.done,
+                                    onSubmitted: (_) => _entrar(),
+                                    validator: (value) {
+                                      if (value == null || value.isEmpty) {
+                                        return AppSettings.t('escribe_contra');
+                                      }
+                                      return null;
+                                    },
+                                    suffix: GlassIconButton(
+                                      icon: _verPassword
+                                          ? Icons.visibility_off_rounded
+                                          : Icons.visibility_rounded,
+                                      size: 34,
+                                      iconSize: 17,
+                                      tooltip: _verPassword
+                                          ? AppSettings.t('ocultar_contra')
+                                          : AppSettings.t('mostrar_contra'),
+                                      onPressed: () => setState(
+                                        () => _verPassword = !_verPassword,
                                       ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  GlassButton(
+                                    label: AppSettings.t('entrar_panel'),
+                                    icon: Icons.login_rounded,
+                                    primary: true,
+                                    loading: _cargando,
+                                    onPressed: _cargando ? null : _entrar,
+                                  ),
+                                  if (_cargando && _conectando) ...[
+                                    const SizedBox(height: 12),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          'Conectando con el servidor...',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: AppTheme.mint,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
-                                ),
-                              ],
-                              const SizedBox(height: 10),
-                              GlassButton(
-                                label: AppSettings.t('crear_negocio'),
-                                icon: Icons.add_business_rounded,
-                                onPressed: _cargando ? null : _crearNegocio,
+                                  const SizedBox(height: 10),
+                                  GlassButton(
+                                    label: AppSettings.t('crear_negocio'),
+                                    icon: Icons.add_business_rounded,
+                                    onPressed: _cargando ? null : _crearNegocio,
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),

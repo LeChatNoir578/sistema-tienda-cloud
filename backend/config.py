@@ -62,6 +62,10 @@ GROQ_VISION_MODEL: str = os.getenv(
     "GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct"
 ).strip()
 
+# Gemini (Google AI Studio) como IA principal; sin clave el backend usa Groq.
+GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
+
 def _origenes_cors() -> list[str]:
     """ALLOWED_ORIGINS separado por comas; nunca ``*`` por defecto."""
     crudo = os.getenv("ALLOWED_ORIGINS", "").strip()

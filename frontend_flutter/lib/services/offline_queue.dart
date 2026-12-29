@@ -38,6 +38,9 @@ class OfflineQueue {
 
   bool _cargado = false;
 
+  /// Bandera explícita para no lanzar `sync()` concurrentes.
+  bool _isSyncing = false;
+
   List<Map<String, dynamic>> get operaciones =>
       List<Map<String, dynamic>>.unmodifiable(_ops);
 
@@ -83,7 +86,12 @@ class OfflineQueue {
   /// Guarda una operación para enviarla cuando haya conexión.
   Future<String> enqueue(String type, Map<String, dynamic> payload) async {
     final txId = nuevoTxId();
-    _ops.add({'client_tx_id': txId, 'type': type, 'payload': payload});
+    _ops.add({
+      'client_tx_id': txId,
+      'id_local': txId,
+      'type': type,
+      'payload': payload,
+    });
     _actualizar();
     await _persistir();
     return txId;
@@ -93,15 +101,17 @@ class OfflineQueue {
   ///
   /// Devuelve cuántas quedan pendientes.
   Future<int> sync(ApiService api) async {
-    if (_ops.isEmpty || sincronizando.value) {
+    if (_ops.isEmpty || _isSyncing) {
       return _ops.length;
     }
+    _isSyncing = true;
     sincronizando.value = true;
     try {
       final copia = _ops
           .map(
             (op) => {
               'client_tx_id': op['client_tx_id'],
+              'id_local': op['id_local'] ?? op['client_tx_id'],
               'type': op['type'],
               'payload': op['payload'],
             },
@@ -130,6 +140,7 @@ class OfflineQueue {
     } catch (_) {
       // Cualquier fallo deja la cola intacta.
     } finally {
+      _isSyncing = false;
       sincronizando.value = false;
     }
     return _ops.length;
