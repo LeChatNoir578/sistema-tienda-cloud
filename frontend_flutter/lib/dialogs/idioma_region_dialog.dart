@@ -149,7 +149,7 @@ class _IdiomaRegionDialogState extends State<IdiomaRegionDialog> {
                     children: [
                       for (final config in CountryConfig.all)
                         _Chip(
-                          label: config.name,
+                          label: '${config.animalEmoji} ${config.name}',
                           selected: _pais == config.code,
                           accentColor: config.accentColor,
                           onTap: () => setState(() => _pais = config.code),

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../config/country_config.dart';
 import '../theme/app_theme.dart';
-import 'country_ambient_animation.dart';
 
 /// Etiqueta informativa con la moneda derivada automáticamente del país.
 ///
@@ -66,14 +65,14 @@ class CountryPreviewBanner extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: CountryAmbientAnimation(country: config.code, opacity: 0.20),
-          ),
-          Positioned.fill(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  Icon(Icons.auto_awesome_rounded, size: 15, color: acento),
+                  Text(
+                    config.animalEmoji,
+                    style: const TextStyle(fontSize: 20, height: 1),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -85,6 +84,17 @@ class CountryPreviewBanner extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                         color: AppTheme.ivory,
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    config.animalName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: acento,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],

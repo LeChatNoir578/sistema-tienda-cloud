@@ -496,10 +496,9 @@ class _PaisChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.public_rounded,
-                size: 14,
-                color: selected ? acento : AppTheme.mint,
+              Text(
+                config.animalEmoji,
+                style: const TextStyle(fontSize: 14, height: 1),
               ),
               const SizedBox(width: 6),
               Text(

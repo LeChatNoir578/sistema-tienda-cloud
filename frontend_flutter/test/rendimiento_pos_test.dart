@@ -69,9 +69,8 @@ void main() {
   );
 
   testWidgets(
-    'CountryAmbientAnimation aísla su pintura y se pausa al pedirlo',
+    'CountryAmbientAnimation muestra el animal del país de forma estática',
     (tester) async {
-      final key = GlobalKey<CountryAmbientAnimationState>();
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -83,86 +82,41 @@ void main() {
           ),
         ),
       );
-      expect(
-        find.descendant(
-          of: find.byType(CountryAmbientAnimation),
-          matching: find.byType(RepaintBoundary),
-        ),
-        findsOneWidget,
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 320,
-              height: 80,
-              child: CountryAmbientAnimation(key: key, country: 'MX'),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(key.currentState!.isAnimating, isTrue);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 320,
-              height: 80,
-              child: CountryAmbientAnimation(
-                key: key,
-                country: 'MX',
-                activa: false,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(key.currentState!.isAnimating, isFalse);
-
-      await tester.pumpWidget(const SizedBox.shrink());
+      expect(find.byType(CountryAmbientAnimation), findsOneWidget);
+      expect(find.text('🦅'), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsNothing);
     },
   );
 
   testWidgets(
-    'CountryAmbientAnimation se detiene mientras hay un cobro encima',
+    'CountryAmbientAnimation es estático (sin ticker) y cambia por país',
     (tester) async {
-      final key = GlobalKey<CountryAmbientAnimationState>();
-      final navigator = GlobalKey<NavigatorState>();
-
       await tester.pumpWidget(
-        MaterialApp(
-          navigatorKey: navigator,
+        const MaterialApp(
           home: Scaffold(
             body: SizedBox(
               width: 320,
               height: 80,
-              child: CountryAmbientAnimation(key: key, country: 'SV'),
+              child: CountryAmbientAnimation(country: 'BO'),
             ),
           ),
         ),
       );
-      await tester.pump();
-      expect(key.currentState!.isAnimating, isTrue);
+      expect(find.text('🦙'), findsOneWidget);
 
-      navigator.currentState!.push<void>(
-        DialogRoute<void>(
-          context: navigator.currentContext!,
-          builder: (_) => const AlertDialog(title: Text('Cobrando')),
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              height: 80,
+              child: CountryAmbientAnimation(country: 'PY'),
+            ),
+          ),
         ),
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(key.currentState!.isAnimating, isFalse);
-
-      navigator.currentState!.pop();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(key.currentState!.isAnimating, isTrue);
-      await tester.pumpWidget(const SizedBox.shrink());
+      expect(find.text('🐆'), findsOneWidget);
+      expect(find.text('🦙'), findsNothing);
     },
   );
 

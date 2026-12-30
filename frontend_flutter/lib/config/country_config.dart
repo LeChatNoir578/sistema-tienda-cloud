@@ -46,6 +46,8 @@ class CountryConfig {
     required this.labels,
     this.accentColor,
     this.decimals = 2,
+    this.animalEmoji = '🦅',
+    this.animalName = '',
   });
 
   /// Código ISO de dos letras (`MX`, `GT`, `SV`, `HN`, `CR`, `PA`, `NI`).
@@ -83,12 +85,20 @@ class CountryConfig {
   /// Decimales usados al formatear montos (0 para monedas como PYG).
   final int decimals;
 
+  /// Animal representativo del país (emoji estático, sin animación).
+  final String animalEmoji;
+
+  /// Nombre del animal representativo.
+  final String animalName;
+
   /// Orden y país por defecto: México primero.
   static const String defaultCode = 'MX';
 
   static const Map<String, CountryConfig> countries = <String, CountryConfig>{
     'MX': CountryConfig(
       code: 'MX',
+      animalEmoji: '🦅',
+      animalName: 'Águila real',
       name: 'México',
       currencyCode: 'MXN',
       currencyName: 'Peso mexicano',
@@ -100,6 +110,8 @@ class CountryConfig {
     ),
     'GT': CountryConfig(
       code: 'GT',
+      animalEmoji: '🦜',
+      animalName: 'Quetzal',
       name: 'Guatemala',
       currencyCode: 'GTQ',
       currencyName: 'Quetzal',
@@ -115,6 +127,8 @@ class CountryConfig {
     ),
     'SV': CountryConfig(
       code: 'SV',
+      animalEmoji: '🐦',
+      animalName: 'Torogoz',
       name: 'El Salvador',
       currencyCode: 'USD',
       currencyName: 'Dólar estadounidense',
@@ -130,6 +144,8 @@ class CountryConfig {
     ),
     'HN': CountryConfig(
       code: 'HN',
+      animalEmoji: '🦜',
+      animalName: 'Guacamaya roja',
       name: 'Honduras',
       currencyCode: 'HNL',
       currencyName: 'Lempira',
@@ -145,6 +161,8 @@ class CountryConfig {
     ),
     'CR': CountryConfig(
       code: 'CR',
+      animalEmoji: '🦥',
+      animalName: 'Perezoso',
       name: 'Costa Rica',
       currencyCode: 'CRC',
       currencyName: 'Colón costarricense',
@@ -160,6 +178,8 @@ class CountryConfig {
     ),
     'PA': CountryConfig(
       code: 'PA',
+      animalEmoji: '🦅',
+      animalName: 'Águila harpía',
       name: 'Panamá',
       currencyCode: 'USD',
       currencyName: 'Balboa / Dólar',
@@ -171,6 +191,8 @@ class CountryConfig {
     ),
     'NI': CountryConfig(
       code: 'NI',
+      animalEmoji: '🐦',
+      animalName: 'Guardabarranco',
       name: 'Nicaragua',
       currencyCode: 'NIO',
       currencyName: 'Córdoba',
@@ -186,6 +208,8 @@ class CountryConfig {
     ),
     'BO': CountryConfig(
       code: 'BO',
+      animalEmoji: '🦙',
+      animalName: 'Llama',
       name: 'Bolivia',
       currencyCode: 'BOB',
       currencyName: 'Boliviano',
@@ -198,6 +222,8 @@ class CountryConfig {
     ),
     'PY': CountryConfig(
       code: 'PY',
+      animalEmoji: '🐆',
+      animalName: 'Yaguareté',
       name: 'Paraguay',
       currencyCode: 'PYG',
       currencyName: 'Guaraní paraguayo',
