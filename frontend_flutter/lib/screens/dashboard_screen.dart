@@ -351,9 +351,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _onBuscar(String value) {
     _debounce?.cancel();
-    // Con caché el filtrado es local (≤90 ms, sin red); sin caché se espera
-    // un poco más antes de consultar al servidor.
-    _debounce = Timer(Duration(milliseconds: _catalogoCacheado ? 90 : 160), () {
+    // Debounce para no reconstruir la lista en cada tecla (móvil 2 GB).
+    _debounce = Timer(const Duration(milliseconds: 250), () {
       if (mounted) {
         unawaited(_cargar(q: value));
       }
@@ -1130,31 +1129,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         }
 
                         // ---------------- Móvil (<600): scroll unificado intacto ----
-                        return SingleChildScrollView(
+                        // CustomScrollView + SliverGrid: virtualiza los 500
+                        // productos (solo se construyen los visibles).
+                        return CustomScrollView(
                           key: const PageStorageKey<String>(
                             'inventory_scroll_view',
                           ),
                           controller: _inventoryScroll,
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPadding,
-                            14,
-                            horizontalPadding,
-                            32, // padding inferior para no recortar nada
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _buildTopBar(),
-                              const SizedBox(height: 12),
-                              _buildActionPanel(horizontal: true, dense: short),
-                              const SizedBox(height: 12),
-                              _buildProductsPanel(
-                                dense: short,
-                                scrollWithPage: true,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+                          slivers: [
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                horizontalPadding,
+                                14,
+                                horizontalPadding,
+                                0,
                               ),
-                            ],
-                          ),
+                              sliver: SliverToBoxAdapter(
+                                child: _buildTopBar(),
+                              ),
+                            ),
+                            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                            SliverPadding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: horizontalPadding,
+                              ),
+                              sliver: SliverToBoxAdapter(
+                                child: _buildActionPanel(
+                                  horizontal: true,
+                                  dense: short,
+                                ),
+                              ),
+                            ),
+                            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                            ..._buildProductsSlivers(
+                              horizontalPadding: horizontalPadding,
+                              dense: short,
+                            ),
+                            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+                          ],
                         );
                       },
                     ),
@@ -2093,17 +2107,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildProductsPanel({
-    bool dense = false,
-    bool scrollWithPage = false,
-    bool tablet = false,
-  }) {
-    return GlassContainer(
-      padding: EdgeInsets.all(dense ? 12 : 16),
-      borderRadius: 20,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+  Widget _buildProductsHeader({required bool dense}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
           if (!dense) ...[
             Row(
               children: [
@@ -2277,6 +2284,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           SizedBox(height: dense ? 6 : 8),
+        ],
+    );
+  }
+
+  List<Widget> _buildProductsSlivers({
+    required double horizontalPadding,
+    required bool dense,
+  }) {
+    final header = GlassContainer(
+      padding: EdgeInsets.all(dense ? 12 : 16),
+      borderRadius: 20,
+      child: _buildProductsHeader(dense: dense),
+    );
+    return [
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        sliver: SliverToBoxAdapter(child: header),
+      ),
+      const SliverToBoxAdapter(child: SizedBox(height: 10)),
+      ..._buildProductosGridSlivers(horizontalPadding: horizontalPadding),
+    ];
+  }
+
+  Widget _buildProductsPanel({
+    bool dense = false,
+    bool scrollWithPage = false,
+    bool tablet = false,
+  }) {
+    return GlassContainer(
+      padding: EdgeInsets.all(dense ? 12 : 16),
+      borderRadius: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildProductsHeader(dense: dense),
           if (scrollWithPage)
             _buildProductos(scrollWithPage: true)
           else
@@ -2292,6 +2334,143 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
     );
+  }
+
+  List<Widget> _buildProductosGridSlivers({
+    required double horizontalPadding,
+  }) {
+    if (_cargando && _productos.isEmpty) {
+      return [
+        const SliverToBoxAdapter(
+          child: SizedBox(
+            height: 240,
+            child: GlassLoading(message: 'Cargando inventario...'),
+          ),
+        ),
+      ];
+    }
+
+    if (_error != null && _productos.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 300,
+            child: GlassEmptyState(
+              icon: Icons.cloud_off_rounded,
+              title: 'No se pudo conectar',
+              message: _error!,
+              action: SizedBox(
+                width: 180,
+                child: GlassButton(
+                  label: 'Reintentar',
+                  icon: Icons.refresh_rounded,
+                  onPressed: _refrescar,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    if (_productos.isEmpty) {
+      final buscando = _searchController.text.trim().isNotEmpty;
+      return [
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 300,
+            child: GlassEmptyState(
+              icon: buscando
+                  ? Icons.search_off_rounded
+                  : Icons.inventory_2_outlined,
+              title: buscando ? 'Sin resultados' : 'Sin productos',
+              message: buscando
+                  ? 'No hay productos que coincidan con "${_searchController.text.trim()}".'
+                  : 'Aún no hay productos. Agrega el primero para empezar a vender.',
+              action: buscando
+                  ? SizedBox(
+                      width: 190,
+                      child: GlassButton(
+                        label: 'Limpiar búsqueda',
+                        icon: Icons.close_rounded,
+                        onPressed: _limpiarBusqueda,
+                      ),
+                    )
+                  : SizedBox(
+                      width: 210,
+                      child: GlassButton(
+                        label: 'Agregar producto',
+                        icon: Icons.add_rounded,
+                        primary: true,
+                        onPressed: _abrirAgregar,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    final slivers = <Widget>[
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        sliver: SliverGrid(
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 340,
+            mainAxisExtent: 304,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          ),
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              final producto = _productos[index];
+              return RepaintBoundary(
+                child: ProductCard(
+                  key: ValueKey(producto.id),
+                  producto: producto,
+                  ajustando: false,
+                  onMenos: producto.sinStock
+                      ? null
+                      : () => _ajustar(producto, -1),
+                  onMas: () => _ajustar(producto, 1),
+                  onEditar: () => _editar(producto),
+                  onAgregar: () => _agregarACuenta(producto),
+                  onAsignarCodigo: () => _asignarCodigo(producto),
+                  onEliminar: () => _eliminarProducto(producto),
+                  categorias: CategoryService.instance.categorias.value,
+                  onCambiarCategoria: (nueva) =>
+                      _cambiarCategoria(producto, nueva),
+                  onCrearCategoria: () => _crearCategoriaPara(producto),
+                ),
+              );
+            },
+            childCount: _productos.length,
+            addAutomaticKeepAlives: false,
+          ),
+        ),
+      ),
+    ];
+
+    if (_hayMas) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              12,
+              horizontalPadding,
+              4,
+            ),
+            child: GlassButton(
+              label: AppSettings.t('cargar_mas'),
+              icon: Icons.expand_more_rounded,
+              onPressed: _buscando ? null : _cargarMas,
+            ),
+          ),
+        ),
+      );
+    }
+    return slivers;
   }
 
   Widget _buildProductos({bool scrollWithPage = false, int? columnasForzadas}) {
