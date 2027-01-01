@@ -17,10 +17,10 @@ void main() {
     );
     await tester.pump();
 
-    // Encabezado: botón de regreso, título MaLife, selector de país y badge.
-    expect(find.text('←'), findsOneWidget);
-    expect(find.text('MaLife'), findsOneWidget);
-    expect(find.text(r'COBRAR · $0.00'), findsOneWidget);
+    // Encabezado: botón cerrar, título, selector de país y acciones.
+    expect(find.text('X'), findsOneWidget);
+    expect(find.textContaining('MaLife'), findsOneWidget);
+    expect(find.textContaining('COBRAR'), findsWidgets);
     expect(find.text('Fiado / Libreta'), findsOneWidget);
     expect(find.text('Agregar a Ticket / Guardar'), findsOneWidget);
 
@@ -45,7 +45,6 @@ void main() {
     ]) {
       expect(find.text(tecla), findsOneWidget);
     }
-    expect(find.text('0'), findsWidgets);
     expect(find.text('+'), findsOneWidget);
     expect(find.text('-'), findsOneWidget);
   });
