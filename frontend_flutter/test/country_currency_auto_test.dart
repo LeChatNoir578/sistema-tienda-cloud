@@ -216,9 +216,9 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.ensureVisible(find.text('Costa Rica'));
+    await tester.ensureVisible(find.textContaining('Costa Rica'));
     await tester.pump();
-    await tester.tap(find.text('Costa Rica'));
+    await tester.tap(find.textContaining('Costa Rica'));
     await tester.pump();
     expect(
       find.text('Moneda automática: ₡ (Colón costarricense)'),

@@ -22,7 +22,10 @@ void main() {
   });
 
   test('mapa central contiene los países soportados con moneda y etiquetas', () {
-    expect(CountryConfig.codes, ['MX', 'GT', 'SV', 'HN', 'CR', 'PA', 'NI']);
+    expect(
+      CountryConfig.codes,
+      ['MX', 'GT', 'SV', 'HN', 'CR', 'PA', 'NI', 'BO', 'PY'],
+    );
     expect(countryConfigs['MX']!.currencySymbol, r'$');
     expect(countryConfigs['GT']!.currencySymbol, 'Q');
     expect(countryConfigs['SV']!.currencySymbol, r'$');

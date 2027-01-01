@@ -193,14 +193,10 @@ void main() {
     await pumpDashboard(tester, const Size(390, 844));
 
     expect(find.byType(NavigationRail), findsNothing);
-    expect(find.byType(SingleChildScrollView), findsWidgets);
+    // La lista móvil usa CustomScrollView con slivers (virtualización).
+    expect(find.byType(CustomScrollView), findsWidgets);
     expect(find.text('Cuenta de cobro'), findsNothing);
-    expect(find.byType(GridView), findsOneWidget);
-    final grilla = tester.widget<GridView>(find.byType(GridView));
-    expect(
-      grilla.gridDelegate,
-      isA<SliverGridDelegateWithMaxCrossAxisExtent>(),
-    );
+    expect(find.byType(GridView), findsNothing);
     expect(find.text('Refresco Lunar'), findsOneWidget);
   });
 

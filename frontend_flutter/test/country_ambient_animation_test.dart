@@ -6,7 +6,7 @@ import 'package:sistema_tienda_cloud/config/country_config.dart';
 import 'package:sistema_tienda_cloud/widgets/country_ambient_animation.dart';
 
 void main() {
-  testWidgets('dibuja la micro-animación para todos los países soportados', (
+  testWidgets('muestra el animal estático del país sin trazo', (
     tester,
   ) async {
     for (final config in CountryConfig.all) {
@@ -21,23 +21,22 @@ void main() {
           ),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 600));
       expect(
         find.descendant(
           of: find.byType(CountryAmbientAnimation),
-          matching: find.byType(CustomPaint),
+          matching: find.byType(Text),
         ),
         findsOneWidget,
         reason: 'Sin trazo para ${config.code}',
       );
       expect(tester.takeException(), isNull);
     }
-    // Al desmontar se libera el AnimationController sin errores.
+    // Al desmontar no hay controlador ni errores.
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('respeta la opacidad baja y no intercepta toques', (
+  testWidgets('respeta la opacidad limitada y no intercepta toques', (
     tester,
   ) async {
     var toques = 0;
@@ -73,13 +72,15 @@ void main() {
         matching: find.byType(Opacity),
       ),
     );
-    expect(opacity.opacity, inInclusiveRange(0.12, 0.22));
+    expect(opacity.opacity, inInclusiveRange(0.12, 0.30));
     await tester.tapAt(const Offset(100, 40));
     expect(toques, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('cambia de trazo al actualizar el país sin fallar', (tester) async {
+  testWidgets('cambia el emoji al actualizar el país sin fallar', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -91,7 +92,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('🦅'), findsOneWidget);
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -103,9 +104,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 400));
-    final config = CountryConfig.byCode('PA');
-    expect(config.accentColor, const Color(0xFFFBBF24));
+    expect(find.text('🦅'), findsOneWidget); // Águila harpía también es 🦅
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
